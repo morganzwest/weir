@@ -53,7 +53,8 @@ pnpm check                     everything CI runs; must pass before you say a ta
 - The production stack is Docker Compose and Caddy on one Linux VM (`infra/compose/docker-compose.yml`, `infra/README.md`). Caddy serves `app.` console, `api.` API v1 and SSE, `hooks.` webhooks, `mcp.` MCP and the bare domain for the website, all under `WEIR_DOMAIN`.
 - This repository never deploys to a server. CI checks every pull request and push to `main`; a version tag builds and publishes images.
 - Configuration and secrets live on the host, never in the repository.
-- A new service needs an image in the `ci.yml` matrix, a service in the production compose file that passes the `weir-deploy` policy, and (if public) a Caddy block.
+- People install Weir on their own 8 GB server with `infra/selfhost` (`install.sh`, `weirctl`, ADR 0005).
+- A new service needs an image in the `ci.yml` matrix, a service in the production compose file that passes the `weir-deploy` policy and in `infra/selfhost/docker-compose.yml`, and (if public) a Caddy block.
 
 ## Golden rules (never break these)
 1. **Tenancy**: every DB access goes through `withTenant()`. Never import a raw client outside `packages/db`. Every new tenant table gets RLS policies and an isolation test in the same PR.

@@ -19,6 +19,11 @@ services:
 
   web:
     image: weir-console:gate
+    environment:
+      # The gate signs up a second organisation, which a real install refuses (SH2.1). Disposable
+      # stacks only: never set these in a production compose file.
+      WEIR_ORGANISATIONS: "many"
+      WEIR_ALLOW_MANY_ORGANISATIONS: "true"
   api:
     image: weir-api:gate
   sandbox:

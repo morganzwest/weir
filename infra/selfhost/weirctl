@@ -1,0 +1,1271 @@
+#!/usr/bin/env bash
+# weirctl: installs and looks after Weir on one Linux server (SH3.2, docs/adr/0005-self-host-install.md).
+#
+# install.sh downloads a release bundle (this file, the compose files and the Caddy files), checks it
+# and runs `weirctl install` from it. After that this file is /opt/weir/weirctl, linked as
+# /usr/local/bin/weirctl. Run `weirctl help` for the commands.
+#
+# Rules this script keeps:
+#   - Generated secrets are written to root-only files, never printed or logged. The one exception
+#     is the one-time set-up link, which is the point of the installer.
+#   - An existing encryption key, settings file or database is never overwritten.
+#   - Anything that replaces data (restore, update) keeps the old data until the new data works.
+
+set -Eeuo pipefail
+umask 077
+
+readonly WEIR_DIR="${WEIR_DIR:-/opt/weir}"
+readonly RELEASE_URL="${WEIR_RELEASE_URL:-https://github.com/morganzwest/weir/releases}"
+readonly BIN_LINK="${WEIR_BIN_LINK:-/usr/local/bin/weirctl}"
+readonly WAIT_TIMEOUT_S="${WEIR_WAIT_TIMEOUT_S:-300}"
+readonly LOCK_FILE="${WEIR_LOCK_FILE:-/var/lock/weirctl.lock}"
+readonly MIN_MEMORY_MB=7000 # what an "8 GB" server reports after the kernel takes its share
+readonly MIN_DISK_GB=20
+readonly MIN_COMPOSE=2.24.4 # !override in docker-compose.local.yml
+readonly APP_UID=65532      # the user web, api and engine run as
+readonly VERSION_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+$'
+readonly KEY_FILE=kek/kek
+# Files a release owns, relative to WEIR_DIR. Everything else there belongs to this server.
+readonly MANAGED_FILES=(
+  docker-compose.yml
+  docker-compose.local.yml
+  caddy/common.caddy
+  caddy/Caddyfile
+  caddy/Caddyfile.local
+  weirctl
+)
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd -P)"
+readonly SCRIPT_DIR
+
+# --- Output and small helpers ---------------------------------------------------------------------
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+ok() { printf '  ok    %s\n' "$*"; }
+warn() { printf '  warn  %s\n' "$*" >&2; }
+die() {
+  printf '\nError: %s\n' "$*" >&2
+  exit 1
+}
+
+need_root() { [[ "${EUID}" -eq 0 ]] || die "run this as root, for example: sudo weirctl $*"; }
+
+# Writes stdin to $1 with mode $2 through a rename, so nobody ever reads half a file.
+write_atomic() {
+  local dest="$1" mode="$2" tmp
+  tmp="$(mktemp "$(dirname "${dest}")/.$(basename "${dest}").XXXXXX")" || return 1
+  if cat >"${tmp}" && chmod "${mode}" "${tmp}" && mv -fT "${tmp}" "${dest}"; then return 0; fi
+  rm -f "${tmp}"
+  return 1
+}
+
+# Last value of KEY in the env file $2 (default .env), without surrounding quotes.
+env_value() {
+  local value
+  value="$(sed -n "s/^$1=//p" "${2:-${WEIR_DIR}/.env}" 2>/dev/null | tail -n 1)"
+  value="${value#\'}"
+  printf '%s' "${value%\'}"
+}
+
+# Adds or replaces KEY=VALUE in .env. The value goes through stdin and never through a command line.
+env_set() {
+  local key="$1" value="$2" file="${WEIR_DIR}/.env"
+  { [[ ! -f "${file}" ]] || grep -v "^${key}=" "${file}" || true; printf '%s=%s\n' "${key}" "${value}"; } |
+    write_atomic "${file}" 0600
+}
+
+# True when version $1 is older than $2 (v1.2.3 or 2.24.4).
+older() {
+  [[ "${1#v}" != "${2#v}" ]] &&
+    [[ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -V | head -n 1)" == "${1#v}" ]]
+}
+
+# Runs in WEIR_DIR, where compose finds .env and COMPOSE_FILE. Variables of the caller's shell win over
+# .env in compose, so the names .env sets are cleared first.
+compose() (
+  cd "${WEIR_DIR}" 2>/dev/null || exit 1
+  unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
+  if [[ -f .env ]]; then
+    # shellcheck disable=SC2046 # one name per word is the point
+    unset $(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env)
+  fi
+  exec docker compose "$@"
+)
+postgres_sql() { compose exec -T postgres psql -U postgres -d "$1" -v ON_ERROR_STOP=1 -AtqX -c "$2" </dev/null; }
+# Statements against the maintenance database, each in its own transaction unless --single-transaction.
+admin_sql() {
+  local args=() statement
+  if [[ "$1" == --single-transaction ]]; then args+=("$1"); shift; fi
+  for statement in 'set client_min_messages = warning' "$@"; do args+=(-c "${statement}"); done
+  compose exec -T postgres psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 "${args[@]}" </dev/null >/dev/null
+}
+
+installed_version() { [[ -f "${WEIR_DIR}/VERSION" ]] && head -n 1 "${WEIR_DIR}/VERSION"; }
+need_installed() {
+  [[ -n "$(installed_version)" && -f "${WEIR_DIR}/.env" ]] ||
+    die "Weir is not installed in ${WEIR_DIR}. If an install stopped half way, run the installer again."
+}
+is_local() { [[ -z "$(env_value WEIR_DOMAIN)" ]]; }
+has_data() { [[ -d "${WEIR_DIR}/data/postgres" && -n "$(ls -A "${WEIR_DIR}/data/postgres" 2>/dev/null)" ]]; }
+
+# One weirctl change at a time.
+take_lock() {
+  exec 9>"${LOCK_FILE}"
+  flock -n 9 || die "another weirctl command is still running"
+}
+
+# --- Questions ------------------------------------------------------------------------------------
+
+ASSUME_YES=false
+# `curl ... | sh` uses stdin for the script, so questions go to the terminal itself.
+have_tty() { [[ "${ASSUME_YES}" != true ]] && { : >/dev/tty; } 2>/dev/null; }
+
+ask() { # ask <variable> <question> [default]
+  local __answer
+  printf '%s%s: ' "$2" "${3:+ [$3]}" >/dev/tty
+  IFS= read -r __answer </dev/tty || die "no answer given"
+  printf -v "$1" '%s' "${__answer:-${3:-}}"
+}
+ask_secret() {
+  local __answer
+  printf '%s (not shown): ' "$2" >/dev/tty
+  IFS= read -rs __answer </dev/tty || die "no answer given"
+  printf '\n' >/dev/tty
+  printf -v "$1" '%s' "${__answer}"
+}
+confirm() { # confirm <question>; Enter means yes
+  local answer
+  [[ "${ASSUME_YES}" == true ]] && return 0
+  have_tty || return 1
+  ask answer "$1 [Y/n]"
+  [[ -z "${answer}" || "${answer}" =~ ^[Yy]([Ee][Ss])?$ ]]
+}
+
+url_encode() {
+  local LC_ALL=C text="$1" out="" char i
+  for ((i = 0; i < ${#text}; i++)); do
+    char="${text:i:1}"
+    case "${char}" in
+      [A-Za-z0-9._~-]) out+="${char}" ;;
+      *) printf -v char '%%%02X' "'${char}"; out+="%${char: -2}" ;;
+    esac
+  done
+  printf '%s' "${out}"
+}
+
+# --- Server checks --------------------------------------------------------------------------------
+
+os_release() { env_value "$1" /etc/os-release | tr -d '"'; }
+memory_mb() { awk '/^MemTotal:/ {print int($2 / 1024)}' "${WEIR_MEMINFO:-/proc/meminfo}"; }
+free_disk_gb() {
+  local dir="$1"
+  while [[ ! -d "${dir}" ]]; do dir="$(dirname "${dir}")"; done
+  df -Pk "${dir}" | awk 'NR == 2 {print int($4 / 1024 / 1024)}'
+}
+port_in_use() {
+  cat /proc/net/tcp /proc/net/tcp6 2>/dev/null |
+    awk -v port="$(printf ':%04X' "$1")" '$4 == "0A" && substr($2, length($2) - 4) == port {found = 1} END {exit !found}'
+}
+
+CHECK_FAILURES=0
+check_fail() {
+  printf '  FAIL  %s\n' "$*" >&2
+  CHECK_FAILURES=$((CHECK_FAILURES + 1))
+}
+
+check_system() {
+  local id version_id memory disk cpus
+  id="$(os_release ID)"
+  version_id="$(os_release VERSION_ID)"
+  case "${id}" in
+    ubuntu) if older "${version_id}" 22.04; then check_fail "Ubuntu ${version_id} is too old; use 22.04 or later"; else ok "Ubuntu ${version_id}"; fi ;;
+    debian) if older "${version_id:-99}" 12; then check_fail "Debian ${version_id} is too old; use 12 or later"; else ok "Debian ${version_id:-testing}"; fi ;;
+    *) warn "${id:-this system} is not tested. Ubuntu 22.04 or later and Debian 12 or later are" ;;
+  esac
+
+  case "$(uname -m)" in
+    x86_64 | aarch64 | arm64) ok "$(uname -m) processor" ;;
+    *) check_fail "a $(uname -m) processor is not supported; Weir needs x86_64 or 64-bit ARM" ;;
+  esac
+  cpus="$(nproc)"
+  if ((cpus < 2)); then check_fail "${cpus} processor core; Weir needs at least 2"; else ok "${cpus} processor cores"; fi
+
+  memory="$(memory_mb)"
+  if ((memory < MIN_MEMORY_MB)); then
+    check_fail "$((memory / 1000)) GB of memory; Weir needs an 8 GB server"
+  else
+    ok "${memory} MB of memory"
+  fi
+
+  disk="$(free_disk_gb "${WEIR_DIR}")"
+  if [[ -d /var/lib/docker ]] && (($(free_disk_gb /var/lib/docker) < disk)); then disk="$(free_disk_gb /var/lib/docker)"; fi
+  if ((disk < MIN_DISK_GB)); then
+    check_fail "${disk} GB of free disk space; Weir needs at least ${MIN_DISK_GB} GB"
+  else
+    ok "${disk} GB of free disk space"
+  fi
+}
+
+check_ports() {
+  local port
+  for port in "$@"; do
+    if port_in_use "${port}"; then
+      check_fail "port ${port} is already used by another program (see: ss -ltnp 'sport = :${port}')"
+    else
+      ok "port ${port} is free"
+    fi
+  done
+}
+
+finish_checks() {
+  ((CHECK_FAILURES == 0)) && return 0
+  if [[ "${SKIP_CHECKS}" == true ]]; then
+    warn "continuing although ${CHECK_FAILURES} check(s) failed (--skip-checks)"
+    CHECK_FAILURES=0
+    return 0
+  fi
+  die "this server is not ready. Fix the points marked FAIL and run the installer again; nothing has been installed"
+}
+
+# This server's public address. Only asked of an outside service when the addresses on this machine
+# do not already answer the question (most cloud servers sit behind address translation).
+public_ip() { curl -fsS --max-time 10 "${WEIR_IP_LOOKUP_URL:-https://checkip.amazonaws.com}" 2>/dev/null | tr -d '[:space:]'; }
+
+DNS_PROBLEMS=()
+check_dns() {
+  local domain="$1" host found addresses public="" address match
+  DNS_PROBLEMS=()
+  addresses="$(hostname -I | tr ' ' '\n')"
+  for host in app api hooks mcp; do
+    found="$(getent ahosts "${host}.${domain}" 2>/dev/null | awk '{print $1}' | sort -u || true)"
+    if [[ -z "${found}" ]]; then
+      DNS_PROBLEMS+=("${host}.${domain} has no DNS record")
+      continue
+    fi
+    match=false
+    for address in ${found}; do
+      if grep -qxF -- "${address}" <<<"${addresses}"; then match=true; fi
+    done
+    if [[ "${match}" == false ]]; then
+      [[ -n "${public}" ]] || public="$(public_ip || true)"
+      if [[ -n "${public}" ]] && grep -qxF -- "${public}" <<<"${found}"; then match=true; fi
+    fi
+    if [[ "${match}" == true ]]; then
+      ok "${host}.${domain} points at this server"
+    else
+      DNS_PROBLEMS+=("${host}.${domain} points at $(tr '\n' ' ' <<<"${found}")and not at this server${public:+ (${public})}")
+    fi
+  done
+  ((${#DNS_PROBLEMS[@]} == 0))
+}
+
+require_dns() {
+  local domain="$1" answer
+  [[ "${SKIP_DNS}" == true ]] && { warn "DNS not checked (--skip-dns-check)"; return 0; }
+  until check_dns "${domain}"; do
+    printf '  FAIL  %s\n' "${DNS_PROBLEMS[@]}" >&2
+    say ""
+    say "Add these four DNS records where ${domain} is managed, pointing at this server:"
+    printf '  %-28s A\n' "app.${domain}" "api.${domain}" "hooks.${domain}" "mcp.${domain}"
+    say "Certificates cannot be issued until they work. Changes can take a few minutes."
+    have_tty || die "DNS is not ready. Run the installer again when it is, or add --skip-dns-check"
+    ask answer "Press Enter to check again, or type skip to continue without it"
+    [[ "${answer}" == skip ]] && return 0
+  done
+  return 0
+}
+
+# --- Docker ---------------------------------------------------------------------------------------
+
+install_docker() {
+  local id codename
+  id="$(os_release ID)"
+  codename="$(os_release VERSION_CODENAME)"
+  [[ "${id}" =~ ^(ubuntu|debian)$ && -n "${codename}" ]] ||
+    die "Docker is not installed. Install Docker Engine for your system (https://docs.docker.com/engine/install/) and run the installer again"
+  confirm "Docker is not installed. Install it from Docker's own package repository?" ||
+    die "Docker is needed. Install it, or run the installer again with --yes to have it installed"
+  step "Installing Docker"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -yqq --no-install-recommends ca-certificates curl >/dev/null
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL "https://download.docker.com/linux/${id}/gpg" -o /etc/apt/keyrings/docker.asc
+  chmod 0644 /etc/apt/keyrings/docker.asc
+  printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
+    "$(dpkg --print-architecture)" "${id}" "${codename}" >/etc/apt/sources.list.d/docker.list
+  chmod 0644 /etc/apt/sources.list.d/docker.list
+  apt-get update -qq || die "Docker publishes no packages for ${id} ${codename}. Install Docker yourself and run the installer again"
+  apt-get install -yqq --no-install-recommends docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
+  systemctl enable --now docker >/dev/null 2>&1 || true
+}
+
+require_docker() {
+  local version
+  command -v docker >/dev/null || install_docker
+  [[ "$(readlink -f "$(command -v docker)")" != /snap/* && "$(readlink -f "$(command -v docker)")" != */snap ]] ||
+    die "Docker is installed as a snap, which cannot read ${WEIR_DIR}. Remove it (snap remove docker) and run the installer again"
+  docker info >/dev/null 2>&1 || die "Docker is installed but not running. Start it (systemctl start docker) and try again"
+  version="$(docker compose version --short 2>/dev/null || true)"
+  [[ -n "${version}" ]] || die "the Docker Compose plugin is missing. Install docker-compose-plugin and try again"
+  if older "${version%%[-+]*}" "${MIN_COMPOSE}"; then
+    die "Docker Compose ${version} is too old; Weir needs ${MIN_COMPOSE} or later"
+  fi
+  for version in openssl curl flock; do
+    command -v "${version}" >/dev/null || die "${version} is missing. Install it (apt-get install openssl curl util-linux) and try again"
+  done
+  ok "Docker $(docker version --format '{{.Server.Version}}') with Compose $(docker compose version --short)"
+}
+
+# --- Settings, secrets and the encryption key -----------------------------------------------------
+
+random_hex() { openssl rand -hex 32; }
+
+# Adds every generated secret that is missing and leaves the others alone, so it is safe on a first
+# install, on a second run and on an update that needs a new secret.
+ensure_secrets() {
+  local key der value
+  for key in POSTGRES_SUPERUSER_PASSWORD WEIR_OWNER_PASSWORD WEIR_APP_PASSWORD SANDBOX_SECRET \
+    ENGINE_CAPABILITY_SECRET BETTER_AUTH_SECRET WEIR_SETUP_TOKEN; do
+    [[ -n "$(env_value "${key}")" ]] && continue
+    value="$(random_hex)"
+    [[ "${value}" =~ ^[0-9a-f]{64}$ ]] || die "openssl could not generate a secret"
+    env_set "${key}" "${value}"
+  done
+  # Browser alerts: a P-256 pair as the raw base64url values Web Push uses. In the DER form the
+  # private key is the 32 bytes after a 7-byte header and the public key is the last 65 bytes.
+  if [[ -z "$(env_value WEIR_VAPID_PRIVATE_KEY)" ]]; then
+    der="$(mktemp)"
+    openssl ecparam -name prime256v1 -genkey -noout -outform DER >"${der}" 2>/dev/null
+    env_set WEIR_VAPID_PUBLIC_KEY "$(tail -c 65 "${der}" | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+    env_set WEIR_VAPID_PRIVATE_KEY "$(tail -c +8 "${der}" | head -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+    rm -f "${der}"
+  fi
+}
+
+key_is_valid() { [[ -f "$1" ]] && grep -Eqx '[0-9a-f]{64}' "$1"; }
+# Identifies the key without revealing it: the same fingerprint Weir stores next to each secret.
+key_fingerprint() { hex_to_bytes <"$1" | sha256sum | cut -c1-16; }
+# Hex text on stdin to bytes; not every server has xxd.
+hex_to_bytes() {
+  local escaped
+  escaped="$(tr -d '[:space:]' | sed 's/../\\x&/g')"
+  printf '%b' "${escaped}"
+}
+
+ensure_key() {
+  local file="${WEIR_DIR}/${KEY_FILE}"
+  install -d -m 0750 -o root -g "${APP_UID}" "${WEIR_DIR}/kek"
+  if [[ -e "${file}" ]]; then
+    ok "kept the existing encryption key"
+    return 0
+  fi
+  ! has_data || die "there is a database but no encryption key in ${file}; not creating a new one"
+  random_hex | write_atomic "${file}" 0440
+  chown "root:${APP_UID}" "${file}"
+  key_is_valid "${file}" || die "could not create the encryption key"
+  ok "created the encryption key"
+}
+
+write_app_env() { # write_app_env <smtp url> <from>
+  [[ -e "${WEIR_DIR}/app.env" ]] && return 0
+  {
+    cat <<'EOF'
+# Your settings for Weir. weirctl never changes this file after the first install.
+# After editing it run: sudo weirctl restart
+
+# Email: any SMTP server. smtps:// for implicit TLS (port 465), smtp:// otherwise. Percent-encode
+# special characters in the user name and password. Without these two lines Weir sends no email.
+EOF
+    if [[ -n "$1" ]]; then
+      printf "SMTP_URL='%s'\nEMAIL_FROM='%s'\n" "$1" "$2"
+    else
+      printf "# SMTP_URL='smtp://user:password@smtp.example.com:587'\n# EMAIL_FROM='Weir <no-reply@example.com>'\n"
+    fi
+    cat <<'EOF'
+
+# Telemetry (traces and metrics) is off. To send it to your own OpenTelemetry backend, set this to
+# false and add its address. Weir never sends telemetry to its authors.
+OTEL_SDK_DISABLED=true
+# OTEL_EXPORTER_OTLP_ENDPOINT=https://otel.example.com
+# OTEL_EXPORTER_OTLP_HEADERS=
+
+# Checks new passwords against known breaches (haveibeenpwned.com; only the first five characters
+# of a hash are sent). Set to false on a server without internet access.
+HIBP_ENABLED=true
+
+# Private systems that flow steps may call, as comma-separated exact host names.
+# WEIR_EGRESS_PRIVATE_HOSTS=
+EOF
+  } | write_atomic "${WEIR_DIR}/app.env" 0600
+}
+
+SMTP=""
+FROM=""
+ask_smtp() {
+  local domain="$1" host port user password scheme=smtp
+  SMTP="${SMTP_URL:-}"
+  FROM="${EMAIL_FROM:-Weir <no-reply@${domain:-localhost}>}"
+  if [[ -z "${SMTP}" ]] && have_tty; then
+    say ""
+    say "Weir sends invitations, password resets and alerts by email. You can add this later."
+    ask host "SMTP server (leave empty to skip)"
+    if [[ -n "${host}" ]]; then
+      ask port "Port" 587
+      ask user "User name (leave empty if none)"
+      if [[ -n "${user}" ]]; then ask_secret password "Password"; fi
+      ask FROM "From address" "${FROM}"
+      [[ "${port}" == 465 ]] && scheme=smtps
+      SMTP="${scheme}://${user:+$(url_encode "${user}"):$(url_encode "${password}")@}${host}:${port}"
+    fi
+  fi
+  [[ -z "${SMTP}" || "${SMTP}" =~ ^smtps?://[^[:space:]\']+$ ]] || die "SMTP_URL must look like smtp://user:password@host:587"
+  [[ "${FROM}" != *[\'$'\n']* ]] || die "the From address must not contain a quote or a line break"
+}
+
+# --- Files, images and starting -------------------------------------------------------------------
+
+install_files() { # install_files <bundle dir>
+  local file mode
+  install -d -m 0755 "${WEIR_DIR}" "${WEIR_DIR}/caddy"
+  install -d -m 0700 "${WEIR_DIR}/backups"
+  install -d -m 0755 "${WEIR_DIR}/data" "${WEIR_DIR}/data/postgres"
+  for file in "${MANAGED_FILES[@]}"; do
+    [[ -f "$1/${file}" ]] || die "the release bundle has no ${file}"
+    mode=0644
+    [[ "${file}" == weirctl ]] && mode=0755
+    cmp -s "$1/${file}" "${WEIR_DIR}/${file}" || write_atomic "${WEIR_DIR}/${file}" "${mode}" <"$1/${file}"
+  done
+  ln -sfn "${WEIR_DIR}/weirctl" "${BIN_LINK}"
+}
+
+read_release() { # read_release <bundle dir>: sets NEW_VERSION and NEW_IMAGE_PREFIX
+  NEW_VERSION="$(env_value WEIR_VERSION "$1/release.env")"
+  NEW_IMAGE_PREFIX="$(env_value IMAGE_PREFIX "$1/release.env")"
+  [[ "${NEW_VERSION}" =~ ${VERSION_PATTERN} && -n "${NEW_IMAGE_PREFIX}" ]] ||
+    die "this is not a Weir release bundle (no usable release.env in $1)"
+}
+
+# Progress bars on a terminal; only errors in a log.
+pull_quietly() {
+  if [[ -t 2 ]]; then compose --profile tools pull; else compose --progress quiet --profile tools pull; fi
+}
+pull_images() {
+  step "Downloading Weir (about 1.3 GB, a few minutes)"
+  pull_quietly || die "could not download the images. Check the internet connection and run this again"
+  ok "images downloaded"
+}
+
+wait_for_postgres() {
+  compose up -d --wait --wait-timeout "${WAIT_TIMEOUT_S}" postgres >/dev/null 2>&1 ||
+    die "the database did not start. See: weirctl logs postgres"
+}
+
+# Roles, passwords and extensions, from the image's own idempotent script. Postgres runs it on the
+# first start; running it again heals a first start that was cut off and a freshly restored database.
+apply_roles() {
+  compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U postgres -d weir \
+    -f /docker-entrypoint-initdb.d/00-roles.sql </dev/null >/dev/null 2>&1 || die "could not prepare the database roles"
+}
+
+has_schema() { [[ "$(postgres_sql weir "select to_regclass('public.organisations') is not null")" == t ]]; }
+run_migrations() { compose --progress quiet run --rm -T migrate </dev/null >/dev/null; }
+
+start_all() {
+  # Data first in, clients last out: the database is already running, compose orders the rest.
+  compose up -d --remove-orphans --wait --wait-timeout "${WAIT_TIMEOUT_S}" >/dev/null 2>&1
+}
+
+all_healthy() {
+  local expected running
+  expected="$(compose config --services 2>/dev/null | sort)"
+  running="$(compose ps --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null |
+    awk '$2 == "running" && $3 != "unhealthy" && $3 != "starting" {print $1}' | sort -u)"
+  [[ -n "${expected}" && "${expected}" == "${running}" ]]
+}
+
+show_unhealthy() {
+  compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null |
+    awk '$2 != "running" || $3 == "unhealthy" || $3 == "starting" {print "  " $0}' >&2 || true
+}
+
+# Set-up is finished once an organisation exists.
+setup_finished() { [[ "$(postgres_sql weir 'select exists (select 1 from organisations)' 2>/dev/null)" == t ]]; }
+
+setup_link() { printf '%s/setup?token=%s' "$(env_value WEIR_CONSOLE_URL)" "$(env_value WEIR_SETUP_TOKEN)"; }
+
+print_next_steps() {
+  local console api
+  console="$(env_value WEIR_CONSOLE_URL)"
+  api="$(env_value WEIR_PUBLIC_API_URL)"
+  say ""
+  if setup_finished; then
+    say "Sign in at ${console}"
+  else
+    say "Next: open this link to create the first account. It works once, so keep it to yourself."
+    say ""
+    say "  $(setup_link)"
+    if is_local; then
+      say ""
+      say "This trial listens on this machine only. From another computer, first run:"
+      say "  ssh -L ${console##*:}:${console#http://} -L ${api##*:}:${api#http://} <user>@<this server>"
+    fi
+  fi
+}
+
+check_https() {
+  # Straight to this machine: many networks cannot reach their own public address from inside. The
+  # certificate is still checked against the public name.
+  local url host i
+  url="$(env_value WEIR_CONSOLE_URL)"
+  host="${url#*://}"
+  for ((i = 0; i < ${1:-24}; i++)); do
+    curl -fsS --max-time 10 --resolve "${host%:*}:443:127.0.0.1" -o /dev/null "${url}/health" 2>/dev/null && return 0
+    sleep 5
+  done
+  return 1
+}
+
+is_domain() { [[ "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$ ]]; }
+
+# --- install --------------------------------------------------------------------------------------
+
+SKIP_CHECKS=false
+SKIP_DNS=false
+
+cmd_install() {
+  local domain="" local_mode=false current previous had_data=false
+  local console_port="${WEIR_LOCAL_CONSOLE_PORT:-8080}" api_port="${WEIR_LOCAL_API_PORT:-8081}"
+  need_root install
+  while (($# > 0)); do
+    case "$1" in
+      --domain) domain="${2:-}"; [[ -n "${domain}" ]] || die "--domain needs a value"; shift ;;
+      --domain=*) domain="${1#*=}" ;;
+      --local) local_mode=true ;;
+      --yes | -y) ASSUME_YES=true ;;
+      --skip-checks) SKIP_CHECKS=true ;;
+      --skip-dns-check) SKIP_DNS=true ;;
+      *) die "unknown option $1. See: weirctl help" ;;
+    esac
+    shift
+  done
+  domain="${domain,,}"
+  domain="${domain%.}"
+  [[ "${local_mode}" == false || -z "${domain}" ]] || die "use either --local or --domain, not both"
+  read_release "${SCRIPT_DIR}"
+  take_lock
+
+  [[ ! -e "${WEIR_DIR}/config/compose-env" && ! -e "${WEIR_DIR}/RELEASE" ]] ||
+    die "${WEIR_DIR} is managed by weir-deploy (infra/README.md). weirctl would replace its files, so it stops here"
+
+  # A second run on a finished install changes nothing.
+  current="$(installed_version || true)"
+  if [[ -n "${current}" && -f "${WEIR_DIR}/.env" ]]; then
+    say "Weir ${current} is already installed in ${WEIR_DIR}. Nothing was changed."
+    if [[ -n "${domain}" && "${domain}" != "$(env_value WEIR_DOMAIN)" ]] || { [[ "${local_mode}" == true ]] && ! is_local; }; then
+      warn "it keeps its address, $(env_value WEIR_CONSOLE_URL)"
+    fi
+    older "${current}" "${NEW_VERSION}" && say "To move to ${NEW_VERSION} run: sudo weirctl update"
+    if ! docker info >/dev/null 2>&1 || ! all_healthy; then
+      warn "not everything is running. Try: sudo weirctl restart, then: sudo weirctl doctor"
+      return 0
+    fi
+    print_next_steps
+    return 0
+  fi
+
+  if [[ ! -f "${WEIR_DIR}/.env" ]] && has_data; then
+    die "there is a database in ${WEIR_DIR}/data but no settings file ${WEIR_DIR}/.env, which holds its passwords.
+Put the settings file back, or move ${WEIR_DIR}/data away and restore a backup. Nothing was changed"
+  fi
+
+  if has_data; then
+    had_data=true
+    [[ -e "${WEIR_DIR}/${KEY_FILE}" ]] ||
+      die "there is a database in ${WEIR_DIR}/data but no encryption key in ${WEIR_DIR}/${KEY_FILE}.
+A new key could not read the secrets saved in it. Put your copy of the key back. Nothing was changed"
+  fi
+  previous="$(env_value TAG)"
+  if [[ "${had_data}" == true && "${previous}" =~ ${VERSION_PATTERN} ]] && older "${NEW_VERSION}" "${previous}"; then
+    die "the data in ${WEIR_DIR} was last used by Weir ${previous}, newer than ${NEW_VERSION}. Install ${previous} or later"
+  fi
+
+  step "Checking this server"
+  check_system
+  if [[ -f "${WEIR_DIR}/.env" ]]; then
+    ok "found the settings of an earlier install; keeping them"
+    if [[ -n "${domain}" && "${domain}" != "$(env_value WEIR_DOMAIN)" ]] || { [[ "${local_mode}" == true ]] && ! is_local; }; then
+      die "${WEIR_DIR}/.env already holds an install for $(env_value WEIR_CONSOLE_URL). Run the installer without --domain or --local to continue it"
+    fi
+    domain="$(env_value WEIR_DOMAIN)"
+    [[ -n "${domain}" ]] || local_mode=true
+  fi
+  if ! command -v docker >/dev/null || [[ -z "$(compose ps -q caddy 2>/dev/null)" ]]; then
+    if [[ "${local_mode}" == true ]]; then check_ports "${console_port}" "${api_port}"; else check_ports 80 443; fi
+  fi
+  finish_checks
+
+  if [[ "${local_mode}" == false && -z "${domain}" ]]; then
+    have_tty || die "give the domain with --domain weir.example.com, or use --local for a trial without one"
+    say ""
+    say "Weir uses four names under one domain. For weir.example.com they are app.weir.example.com,"
+    say "api., hooks. and mcp. The domain itself is not used, so it can keep its own website."
+    while true; do
+      ask domain "Domain"
+      domain="${domain,,}"
+      domain="${domain%.}"
+      ! is_domain "${domain}" || break
+      say "  Give only the name, such as weir.example.com: no https:// and no app."
+    done
+  fi
+  if [[ "${local_mode}" == false ]]; then
+    is_domain "${domain}" ||
+      die "'${domain}' is not a domain name such as weir.example.com (without https:// and without app.)"
+    step "Checking DNS for ${domain}"
+    require_dns "${domain}"
+  fi
+  [[ -e "${WEIR_DIR}/app.env" ]] || ask_smtp "${domain}"
+
+  require_docker
+
+  step "Installing Weir ${NEW_VERSION} in ${WEIR_DIR}"
+  install -d -m 0755 "${WEIR_DIR}"
+  if [[ ! -f "${WEIR_DIR}/.env" ]]; then
+    {
+      say "# Written by weirctl. It holds this server's secrets: keep it private and do not edit it."
+      say "# Your own settings belong in app.env."
+      if [[ "${local_mode}" == true ]]; then
+        say "WEIR_CONSOLE_URL=http://localhost:${console_port}"
+        say "WEIR_PUBLIC_API_URL=http://localhost:${api_port}"
+        say "WEIR_LOCAL_CONSOLE_PORT=${console_port}"
+        say "WEIR_LOCAL_API_PORT=${api_port}"
+        say "COMPOSE_FILE=docker-compose.yml:docker-compose.local.yml"
+      else
+        say "WEIR_DOMAIN=${domain}"
+        say "WEIR_CONSOLE_URL=https://app.${domain}"
+        say "WEIR_PUBLIC_API_URL=https://api.${domain}"
+      fi
+    } | write_atomic "${WEIR_DIR}/.env" 0600
+  fi
+  env_set IMAGE_PREFIX "${NEW_IMAGE_PREFIX}"
+  env_set TAG "${NEW_VERSION}"
+  install_files "${SCRIPT_DIR}"
+  ensure_key
+  ensure_secrets
+  write_app_env "${SMTP}" "${FROM}"
+  ok "settings and secrets are in ${WEIR_DIR} (readable by root only)"
+
+  pull_images
+  step "Starting Weir"
+  wait_for_postgres
+  apply_roles
+  if [[ "${had_data}" == true && "${previous}" != "${NEW_VERSION}" ]] && has_schema; then
+    make_backup "${WEIR_DIR}/backups/$(backup_name "${previous}-before-update")" "${previous}" ||
+      die "could not back up the existing data before updating it"
+    ok "backed up the existing data"
+  fi
+  run_migrations || die "could not prepare the database. Run the installer again; it continues where it stopped"
+  ok "database ready"
+  if ! start_all; then
+    show_unhealthy
+    die "Weir did not start completely. Run: sudo weirctl doctor. Running the installer again is safe"
+  fi
+  ok "all services running"
+  printf '%s\n' "${NEW_VERSION}" | write_atomic "${WEIR_DIR}/VERSION" 0644
+
+  if [[ "${local_mode}" == false ]]; then
+    say "  waiting for the HTTPS certificate (up to two minutes)"
+    if check_https 24; then
+      ok "$(env_value WEIR_CONSOLE_URL) answers over HTTPS"
+    else
+      warn "$(env_value WEIR_CONSOLE_URL) does not answer over HTTPS yet."
+      warn "Check that DNS points here and that your firewall lets ports 80 and 443 in. Weir keeps"
+      warn "trying by itself; see: sudo weirctl logs caddy"
+    fi
+  fi
+
+  step "Weir ${NEW_VERSION} is installed"
+  print_next_steps
+  say ""
+  say "Keep a copy of your keys somewhere safe, away from this server. Without them a backup cannot"
+  say "read your saved connections or sign people in with two-factor codes:"
+  say "  sudo weirctl backup --keys /root/weir-keys.env"
+  say ""
+  say "Day to day: weirctl status, logs, backup, update, doctor. All commands: weirctl help"
+}
+
+# --- status, logs, restart, setup-link --------------------------------------------------------------
+
+cmd_status() {
+  local latest hours
+  need_root status
+  need_installed
+  say "Weir $(installed_version) at $(env_value WEIR_CONSOLE_URL)"
+  say ""
+  compose ps -a --format 'table {{.Service}}\t{{.Status}}'
+  say ""
+  if ! all_healthy; then
+    say "Not everything is running. See: sudo weirctl doctor"
+    return 1
+  fi
+  setup_finished || say "Nobody has set Weir up yet. Show the link with: sudo weirctl setup-link"
+  latest="$(latest_backup)"
+  if [[ -n "${latest}" ]]; then
+    hours=$((($(date +%s) - $(stat -c %Y "${latest}")) / 3600))
+    say "Last backup: ${latest##*/} (${hours} hours ago)"
+  else
+    say "No backup yet. Make one with: sudo weirctl backup"
+  fi
+}
+
+cmd_logs() {
+  need_root logs
+  need_installed
+  (($# > 0)) || set -- --tail 100
+  # A bare service name shows its recent lines, not its whole history.
+  [[ "$*" == *--tail* || "$*" == *-n* ]] || set -- --tail 200 "$@"
+  compose logs "$@"
+}
+
+cmd_restart() {
+  need_root restart
+  need_installed
+  take_lock
+  # Recreates only what changed (for example after editing app.env); starts whatever is stopped.
+  start_all || { show_unhealthy; die "Weir did not start completely. See: sudo weirctl doctor"; }
+  ok "Weir is running"
+}
+
+cmd_setup_link() {
+  need_root setup-link
+  need_installed
+  setup_finished && { say "Weir is already set up. Sign in at $(env_value WEIR_CONSOLE_URL)"; return 0; }
+  print_next_steps
+}
+
+# --- backup and restore ---------------------------------------------------------------------------
+
+latest_backup() { find "${WEIR_DIR}/backups" -maxdepth 1 -name 'weir-*.tar' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2-; }
+
+# The keys a backup needs on another server: the encryption key and the sign-in secret (which also
+# protects two-factor codes). Kept apart from backups so that one leaked backup reveals no secrets.
+write_keys() {
+  local file="$1"
+  [[ ! -e "${file}" ]] || die "${file} already exists; choose another name"
+  {
+    say "# Weir keys for $(env_value WEIR_CONSOLE_URL). Anyone with this file and a backup can read"
+    say "# your saved connections. Keep it off the server, for example in a password manager."
+    printf 'WEIR_KEK=%s\n' "$(tr -d '[:space:]' <"${WEIR_DIR}/${KEY_FILE}")"
+    printf 'BETTER_AUTH_SECRET=%s\n' "$(env_value BETTER_AUTH_SECRET)"
+    printf 'WEIR_VAPID_PUBLIC_KEY=%s\n' "$(env_value WEIR_VAPID_PUBLIC_KEY)"
+    printf 'WEIR_VAPID_PRIVATE_KEY=%s\n' "$(env_value WEIR_VAPID_PRIVATE_KEY)"
+  } | write_atomic "${file}" 0600
+}
+
+# Writes one backup of the data of Weir $2 (default: the installed version) to $1: a tar with the
+# database dump and a small description. pg_dump sees one consistent moment, so Weir can stay up.
+make_backup() {
+  local work status=0
+  rm -rf "${WEIR_DIR}"/backups/.partial.*
+  work="$(mktemp -d "${WEIR_DIR}/backups/.partial.XXXXXX")"
+  write_backup "${work}" "$1" "${2:-$(installed_version)}" || status=1
+  rm -rf "${work}"
+  return "${status}"
+}
+write_backup() {
+  local work="$1" dest="$2" version="$3"
+  compose exec -T postgres pg_dump -U postgres -d weir -Fc </dev/null >"${work}/database.dump" || return 1
+  # Reads the whole archive back: a dump cut short by a full disk fails here, not at restore time.
+  compose exec -T postgres pg_restore --file=/dev/null <"${work}/database.dump" || return 1
+  {
+    printf 'FORMAT=1\nWEIR_VERSION=%s\n' "${version}"
+    printf 'CREATED_AT=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'KEY_FINGERPRINT=%s\n' "$(key_fingerprint "${WEIR_DIR}/${KEY_FILE}")"
+    printf 'DATABASE_SHA256=%s\n' "$(sha256sum <"${work}/database.dump" | cut -d' ' -f1)"
+  } >"${work}/backup.env" || return 1
+  tar -cf "${work}/backup.tar" -C "${work}" backup.env database.dump || return 1
+  chmod 0600 "${work}/backup.tar" || return 1
+  mv -T "${work}/backup.tar" "${dest}"
+}
+
+backup_name() { printf 'weir-%s-%s.tar' "$(date -u +%Y%m%dT%H%M%SZ)" "$1"; }
+
+cmd_backup() {
+  local dest="" keys=""
+  need_root backup
+  need_installed
+  while (($# > 0)); do
+    case "$1" in
+      --keys) keys="${2:-}"; [[ -n "${keys}" ]] || die "--keys needs a file name"; shift ;;
+      -*) die "unknown option $1. See: weirctl help" ;;
+      *) dest="$1" ;;
+    esac
+    shift
+  done
+  if [[ -n "${keys}" ]]; then
+    write_keys "${keys}"
+    say "Wrote the keys to ${keys}. Move it off this server, somewhere private."
+    [[ -n "${dest}" ]] || return 0
+  fi
+  take_lock
+  [[ -n "${dest}" ]] || dest="${WEIR_DIR}/backups/$(backup_name "$(installed_version)")"
+  [[ -d "${dest}" ]] && dest="${dest%/}/$(backup_name "$(installed_version)")"
+  [[ ! -e "${dest}" ]] || die "${dest} already exists"
+  make_backup "${dest}" || die "the backup failed; nothing was saved. See: weirctl logs postgres"
+  say "Saved ${dest} ($(du -h "${dest}" | cut -f1))."
+  say "It is on this server, so copy it somewhere else too. It does not contain your keys: if you have"
+  say "not saved those yet, run: sudo weirctl backup --keys /root/weir-keys.env"
+}
+
+# Loads the dump $1 next to the live database and swaps the two only when it loaded completely.
+# The replaced database is kept as weir_replaced until the caller drops it.
+load_database() {
+  admin_sql 'drop database if exists weir_incoming with (force)' \
+    'create database weir_incoming template template0' || return 1
+  compose exec -T postgres pg_restore -U postgres -d weir_incoming --exit-on-error <"$1" || {
+    drop_database weir_incoming || true
+    return 1
+  }
+  drop_database weir_replaced || return 1
+  admin_sql --single-transaction \
+    "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'weir'" \
+    'alter database weir rename to weir_replaced' \
+    'alter database weir_incoming rename to weir' || return 1
+  apply_roles
+}
+
+# Puts the database that load_database replaced back.
+undo_load_database() {
+  admin_sql --single-transaction \
+    "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'weir'" \
+    'alter database weir rename to weir_incoming' \
+    'alter database weir_replaced rename to weir'
+  drop_database weir_incoming
+}
+drop_database() { admin_sql "drop database if exists $1 with (force)" 2>/dev/null; }
+
+stop_apps() { compose stop caddy web api engine >/dev/null 2>&1; }
+
+# Extracts and checks the backup $1 into the directory $2.
+open_backup() {
+  local listed
+  listed="$(tar -tf "$1" 2>/dev/null | sort | tr '\n' ' ')" || true
+  [[ "${listed}" == "backup.env database.dump " ]] || die "$1 is not a Weir backup"
+  tar -xf "$1" -C "$2" --no-same-owner backup.env database.dump
+  [[ "$(env_value FORMAT "$2/backup.env")" == 1 ]] || die "$1 was made by a newer weirctl; update Weir first"
+  [[ "$(sha256sum <"$2/database.dump" | cut -d' ' -f1)" == "$(env_value DATABASE_SHA256 "$2/backup.env")" ]] ||
+    die "$1 is damaged: its contents do not match its checksum"
+}
+
+RESTORE_WORK=""
+cmd_restore() {
+  local file="" keys="" work version made answer fingerprint new_key="" saved=""
+  need_root restore
+  need_installed
+  while (($# > 0)); do
+    case "$1" in
+      --keys) keys="${2:-}"; [[ -f "${keys}" ]] || die "--keys needs the file written by: weirctl backup --keys"; shift ;;
+      --yes | -y) ASSUME_YES=true ;;
+      -*) die "unknown option $1. See: weirctl help" ;;
+      *) file="$1" ;;
+    esac
+    shift
+  done
+  [[ -n "${file}" ]] || die "which backup? For example: sudo weirctl restore $(latest_backup)"
+  [[ -f "${file}" ]] || die "${file} does not exist"
+  take_lock
+  work="$(mktemp -d "${WEIR_DIR}/backups/.restore.XXXXXX")"
+  RESTORE_WORK="${work}"
+  trap 'rm -rf "${RESTORE_WORK}"' EXIT
+  open_backup "${file}" "${work}"
+  version="$(env_value WEIR_VERSION "${work}/backup.env")"
+  made="$(env_value CREATED_AT "${work}/backup.env")"
+  if older "$(installed_version)" "${version}"; then
+    die "this backup is from Weir ${version}, newer than the installed $(installed_version). Run: sudo weirctl update"
+  fi
+
+  # The database only makes sense with the key it was sealed with, so settle that before touching it.
+  fingerprint="$(env_value KEY_FINGERPRINT "${work}/backup.env")"
+  if [[ -n "${keys}" ]]; then
+    env_value WEIR_KEK "${keys}" | write_atomic "${work}/kek" 0600
+    key_is_valid "${work}/kek" || die "${keys} holds no usable encryption key"
+    [[ "$(key_fingerprint "${work}/kek")" == "${fingerprint}" ]] || die "${keys} belongs to a different Weir than this backup"
+    new_key="${work}/kek"
+  elif [[ "$(key_fingerprint "${WEIR_DIR}/${KEY_FILE}")" != "${fingerprint}" ]]; then
+    die "this backup was made with another encryption key. Add its keys file:
+  sudo weirctl restore ${file} --keys <file made by weirctl backup --keys>
+Nothing was changed"
+  fi
+
+  if [[ "${ASSUME_YES}" != true ]]; then
+    have_tty || die "restoring replaces all current data. Add --yes to do it without a question"
+    say "This replaces everything in Weir with the backup of ${made} (Weir ${version})."
+    say "Weir is offline while it runs. A backup of the current data is made first."
+    ask answer "Type restore to continue"
+    [[ "${answer}" == restore ]] || die "nothing was changed"
+  fi
+
+  wait_for_postgres
+  step "Saving the current data first"
+  stop_apps
+  saved="${WEIR_DIR}/backups/$(backup_name before-restore)"
+  if ! make_backup "${saved}"; then
+    start_all || true
+    die "could not back up the current data, so nothing was restored"
+  fi
+  ok "${saved}"
+
+  step "Restoring the backup of ${made}"
+  if ! load_database "${work}/database.dump"; then
+    start_all || true
+    die "the backup did not load; the current data is unchanged"
+  fi
+  if [[ -n "${new_key}" ]]; then
+    use_keys "${keys}" "${new_key}"
+  fi
+  if ! run_migrations || ! start_all; then
+    show_unhealthy
+    warn "Weir did not start with the restored data; putting the previous data back"
+    stop_apps
+    undo_load_database
+    [[ -z "${new_key}" ]] || restore_keys
+    start_all || true
+    die "nothing was restored. The backup is unchanged; see: weirctl logs"
+  fi
+  drop_database weir_replaced
+  ok "restored"
+  say ""
+  say "Weir now holds the data of ${made}. The data it replaced is in"
+  say "${saved}"
+  [[ -z "${new_key}" ]] || say "The keys it replaced are in ${WEIR_DIR}/kek/replaced-*."
+}
+
+REPLACED_KEYS=""
+# Moves this server's keys aside (never deletes them) and installs the ones from the keys file $1,
+# whose encryption key is in $2.
+use_keys() {
+  local name value
+  REPLACED_KEYS="${WEIR_DIR}/kek/replaced-$(date -u +%Y%m%dT%H%M%SZ)-$(openssl rand -hex 3)"
+  write_keys "${REPLACED_KEYS}"
+  install -m 0440 -o root -g "${APP_UID}" "$2" "${WEIR_DIR}/kek/.next"
+  mv -fT "${WEIR_DIR}/kek/.next" "${WEIR_DIR}/${KEY_FILE}"
+  for name in BETTER_AUTH_SECRET WEIR_VAPID_PUBLIC_KEY WEIR_VAPID_PRIVATE_KEY; do
+    value="$(env_value "${name}" "$1")"
+    [[ -z "${value}" ]] || env_set "${name}" "${value}"
+  done
+}
+restore_keys() {
+  local previous="${REPLACED_KEYS}" work
+  work="$(mktemp)"
+  env_value WEIR_KEK "${previous}" >"${work}"
+  use_keys "${previous}" "${work}"
+  rm -f "${work}"
+}
+
+# --- update ---------------------------------------------------------------------------------------
+
+UPDATE_WORK=""
+cmd_update() {
+  local version="" base current file
+  need_root update
+  need_installed
+  while (($# > 0)); do
+    case "$1" in
+      --version) version="${2:-}"; shift ;;
+      --yes | -y) ASSUME_YES=true ;;
+      *) die "unknown option $1. See: weirctl help" ;;
+    esac
+    shift
+  done
+  [[ -z "${version}" || "${version}" =~ ${VERSION_PATTERN} ]] || die "--version needs a version such as v1.2.3"
+  take_lock
+  base="${RELEASE_URL}/latest/download"
+  [[ -z "${version}" ]] || base="${RELEASE_URL}/download/${version}"
+  UPDATE_WORK="$(mktemp -d)"
+  trap 'rm -rf "${UPDATE_WORK}"' EXIT
+  step "Looking for a new version"
+  for file in SHA256SUMS weir-selfhost.tar.gz; do
+    curl -fsSL --retry 3 -o "${UPDATE_WORK}/${file}" "${base}/${file}" ||
+      die "could not download the release. Check the internet connection; nothing was changed"
+  done
+  (cd "${UPDATE_WORK}" && grep -E ' [ *]?weir-selfhost\.tar\.gz$' SHA256SUMS | sha256sum --check --status) ||
+    die "the download does not match its checksum; nothing was changed"
+  mkdir "${UPDATE_WORK}/bundle"
+  tar -xzf "${UPDATE_WORK}/weir-selfhost.tar.gz" -C "${UPDATE_WORK}/bundle" --no-same-owner
+  read_release "${UPDATE_WORK}/bundle"
+  current="$(installed_version)"
+  if [[ "${NEW_VERSION}" == "${current}" ]]; then
+    say "Weir ${current} is already installed and nothing newer was asked for or found. Nothing to do."
+    return 0
+  fi
+  older "${current}" "${NEW_VERSION}" ||
+    die "${NEW_VERSION} is older than the installed ${current}. To go back, restore the backup made before that update"
+  confirm "Update Weir from ${current} to ${NEW_VERSION}? It is offline for a few minutes and backed up first" ||
+    die "nothing was changed. Add --yes to update without a question"
+  # The new version knows best how to install itself. It inherits the lock (descriptor 9).
+  bash "${UPDATE_WORK}/bundle/weirctl" apply-update "${current}"
+}
+
+# Run from the new bundle by the installed weirctl. Not for people.
+cmd_apply_update() {
+  local current="$1" file snapshot backup migrated=false
+  need_root update
+  need_installed
+  read_release "${SCRIPT_DIR}"
+  snapshot="$(mktemp -d "${WEIR_DIR}/.update-previous.XXXXXX")"
+  for file in "${MANAGED_FILES[@]}" .env; do
+    [[ -f "${WEIR_DIR}/${file}" ]] || continue
+    install -d -m 0700 "$(dirname "${snapshot}/${file}")"
+    cp -p "${WEIR_DIR}/${file}" "${snapshot}/${file}"
+  done
+
+  put_files_back() {
+    local saved
+    for saved in "${MANAGED_FILES[@]}" .env; do
+      [[ ! -f "${snapshot}/${saved}" ]] || cp -p "${snapshot}/${saved}" "${WEIR_DIR}/${saved}"
+    done
+  }
+  roll_back() {
+    warn "$1; going back to ${current}"
+    stop_apps || true
+    put_files_back
+    wait_for_postgres
+    if [[ "${migrated}" == true ]]; then
+      local work
+      work="$(mktemp -d "${WEIR_DIR}/backups/.restore.XXXXXX")"
+      open_backup "${backup}" "${work}"
+      load_database "${work}/database.dump" ||
+        die "could not put the data back by itself. It is safe in ${backup}. Run: sudo weirctl restore ${backup}"
+      drop_database weir_replaced
+      rm -rf "${work}"
+    fi
+    start_all || die "${current} did not start again. See: sudo weirctl doctor"
+    rm -rf "${snapshot}"
+    die "the update to ${NEW_VERSION} failed. Weir ${current} is running again with its data"
+  }
+
+  env_set IMAGE_PREFIX "${NEW_IMAGE_PREFIX}"
+  env_set TAG "${NEW_VERSION}"
+  install_files "${SCRIPT_DIR}"
+  ensure_secrets
+  step "Downloading Weir ${NEW_VERSION}"
+  if ! pull_quietly; then
+    put_files_back
+    rm -rf "${snapshot}"
+    die "could not download the images. Weir ${current} is still running; nothing was changed"
+  fi
+  ok "images downloaded"
+
+  step "Backing up"
+  # Stopped first, so that going back to this backup loses nothing.
+  stop_apps
+  backup="${WEIR_DIR}/backups/$(backup_name "${current}-before-update")"
+  make_backup "${backup}" || roll_back "the backup failed"
+  ok "${backup}"
+
+  step "Updating"
+  compose up -d --wait --wait-timeout "${WAIT_TIMEOUT_S}" postgres >/dev/null 2>&1 || roll_back "the database did not start"
+  migrated=true
+  run_migrations || roll_back "the database could not be updated"
+  if ! start_all; then
+    show_unhealthy
+    roll_back "${NEW_VERSION} did not start"
+  fi
+  printf '%s\n' "${NEW_VERSION}" | write_atomic "${WEIR_DIR}/VERSION" 0644
+  rm -rf "${snapshot}"
+  remove_old_images "${NEW_VERSION}"
+  ok "Weir ${NEW_VERSION} is running"
+}
+
+# Removes Weir's own images, except those of version $1 if given; never anyone else's.
+remove_old_images() {
+  local prefix keep="${1:-}" image
+  prefix="$(env_value IMAGE_PREFIX)"
+  while read -r image; do
+    [[ "${image}" == "${prefix}/weir-"* ]] || continue
+    [[ -z "${keep}" || "${image}" != *":${keep}" && "${image}" != *":16-${keep}" ]] || continue
+    docker image rm "${image}" >/dev/null 2>&1 || true
+  done < <(docker image ls --format '{{.Repository}}:{{.Tag}}')
+}
+
+# --- doctor ---------------------------------------------------------------------------------------
+
+cmd_doctor() {
+  local service state health restarts oom container disk age latest
+  need_root doctor
+  need_installed
+  step "Server"
+  if ! docker info >/dev/null 2>&1; then
+    check_fail "Docker is not running. Start it: systemctl start docker"
+    die "1 problem found"
+  fi
+  if (($(memory_mb) < MIN_MEMORY_MB)); then check_fail "only $(memory_mb) MB of memory; Weir needs an 8 GB server"; else ok "$(memory_mb) MB of memory"; fi
+  disk="$(free_disk_gb "${WEIR_DIR}")"
+  if ((disk < 2)); then check_fail "${disk} GB of free disk space"; elif ((disk < 5)); then warn "${disk} GB of free disk space"; else ok "${disk} GB of free disk space"; fi
+  if command -v timedatectl >/dev/null && [[ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" == no ]]; then
+    warn "the clock is not synchronised, which breaks two-factor codes (timedatectl set-ntp true)"
+  else
+    ok "clock"
+  fi
+
+  step "Services"
+  for service in $(compose config --services | sort); do
+    container="$(compose ps -aq "${service}" 2>/dev/null | head -n 1)"
+    if [[ -z "${container}" ]]; then
+      check_fail "${service} has no container. Try: sudo weirctl restart"
+      continue
+    fi
+    read -r state health restarts oom < <(docker inspect --format \
+      '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}} {{.State.OOMKilled}}' "${container}")
+    if [[ "${state}" != running || "${health}" == unhealthy ]]; then
+      check_fail "${service} is ${state} (${health}). See: weirctl logs ${service}"
+    elif [[ "${oom}" == true ]]; then
+      warn "${service} ran out of memory and was restarted"
+    elif ((restarts > 0)); then
+      warn "${service} has restarted ${restarts} time(s). See: weirctl logs ${service}"
+    else
+      ok "${service}"
+    fi
+  done
+
+  step "Data and keys"
+  if postgres_sql weir 'select 1' >/dev/null 2>&1; then ok "database answers"; else check_fail "the database does not answer. See: weirctl logs postgres"; fi
+  if ! key_is_valid "${WEIR_DIR}/${KEY_FILE}"; then
+    check_fail "the encryption key ${WEIR_DIR}/${KEY_FILE} is missing or damaged. Put your copy back; do not create a new one"
+  elif [[ "$(stat -c '%a %u:%g' "${WEIR_DIR}/${KEY_FILE}")" != "440 0:${APP_UID}" ]]; then
+    check_fail "the encryption key has the wrong permissions. Run: chown 0:${APP_UID} ${WEIR_DIR}/${KEY_FILE} && chmod 440 ${WEIR_DIR}/${KEY_FILE}"
+  else
+    ok "encryption key"
+  fi
+  if [[ "$(stat -c %a "${WEIR_DIR}/.env")" == 600 ]]; then ok "settings are private"; else check_fail "${WEIR_DIR}/.env can be read by others. Run: chmod 600 ${WEIR_DIR}/.env"; fi
+  latest="$(latest_backup)"
+  if [[ -z "${latest}" ]]; then
+    warn "no backup yet. Run: sudo weirctl backup"
+  else
+    age=$((($(date +%s) - $(stat -c %Y "${latest}")) / 86400))
+    if ((age > 7)); then warn "the last backup is ${age} days old"; else ok "last backup ${age} day(s) ago"; fi
+  fi
+  if [[ -n "$(env_value SMTP_URL "${WEIR_DIR}/app.env")" ]]; then ok "email is configured"; else warn "no email: SMTP_URL is not set in ${WEIR_DIR}/app.env"; fi
+
+  step "Network"
+  if ! is_local; then
+    check_dns "$(env_value WEIR_DOMAIN)" || for service in "${DNS_PROBLEMS[@]}"; do warn "${service}"; done
+  fi
+  if check_https 1; then
+    ok "$(env_value WEIR_CONSOLE_URL) answers"
+  else
+    check_fail "$(env_value WEIR_CONSOLE_URL) does not answer from this server. See: weirctl logs caddy"
+  fi
+
+  say ""
+  ((CHECK_FAILURES == 0)) || die "${CHECK_FAILURES} problem(s) found"
+  say "No problems found."
+}
+
+# --- uninstall ------------------------------------------------------------------------------------
+
+cmd_uninstall() {
+  local delete=false confirmation="" name answer file
+  need_root uninstall
+  while (($# > 0)); do
+    case "$1" in
+      --delete-data) delete=true ;;
+      --confirm) confirmation="${2:-}"; shift ;;
+      --yes | -y) ASSUME_YES=true ;;
+      *) die "unknown option $1. See: weirctl help" ;;
+    esac
+    shift
+  done
+  [[ -f "${WEIR_DIR}/docker-compose.yml" && -f "${WEIR_DIR}/.env" ]] || die "Weir is not installed in ${WEIR_DIR}"
+  take_lock
+  name="$(env_value WEIR_DOMAIN)"
+  name="${name:-localhost}"
+  if [[ "${delete}" == true ]]; then
+    if [[ -z "${confirmation}" ]]; then
+      have_tty || die "deleting data needs --confirm ${name}"
+      say "This deletes Weir, its database, every backup in ${WEIR_DIR}/backups and the encryption key."
+      say "It cannot be undone. Copies you keep elsewhere are not touched."
+      ask confirmation "Type ${name} to delete everything"
+    fi
+    [[ "${confirmation}" == "${name}" ]] || die "'${confirmation}' is not '${name}'; nothing was deleted"
+  elif [[ "${ASSUME_YES}" != true ]]; then
+    have_tty || die "add --yes to uninstall without a question"
+    ask answer "Stop and remove Weir from this server? Your data, keys and backups are kept [y/N]"
+    [[ "${answer}" =~ ^[Yy]([Ee][Ss])?$ ]] || die "nothing was changed"
+  fi
+
+  step "Removing Weir"
+  if [[ "${delete}" == true ]]; then
+    compose --profile tools down --remove-orphans --volumes >/dev/null 2>&1 || die "could not stop Weir; nothing was deleted"
+  else
+    compose --profile tools down --remove-orphans >/dev/null 2>&1 || die "could not stop Weir; nothing was removed"
+  fi
+  remove_old_images
+  if [[ -L "${BIN_LINK}" && "$(readlink "${BIN_LINK}")" == "${WEIR_DIR}/weirctl" ]]; then rm -f "${BIN_LINK}"; fi
+  if [[ "${delete}" == true ]]; then
+    for file in data backups kek caddy; do rm -rf "${WEIR_DIR:?}/${file}"; done
+    for file in "${MANAGED_FILES[@]}" .env app.env VERSION; do rm -f "${WEIR_DIR}/${file}"; done
+    rmdir "${WEIR_DIR}" 2>/dev/null || say "Other files in ${WEIR_DIR} were left alone."
+    ok "Weir and all its data are gone from this server"
+  else
+    for file in "${MANAGED_FILES[@]}" VERSION; do rm -f "${WEIR_DIR}/${file}"; done
+    rmdir "${WEIR_DIR}/caddy" 2>/dev/null || true
+    ok "Weir is removed"
+    say ""
+    say "Your data, settings, keys and backups are still in ${WEIR_DIR}."
+    say "Run the installer again to bring Weir back with them, or delete ${WEIR_DIR} yourself."
+  fi
+  say "Docker itself was left installed."
+}
+
+# --- help and dispatch ----------------------------------------------------------------------------
+
+usage() {
+  cat <<'EOF'
+weirctl looks after Weir on this server. Run it as root (sudo).
+
+  weirctl status                     what is running, and the last backup
+  weirctl logs [service] [-f]        recent log lines: web, api, engine, postgres, caddy, ...
+  weirctl update [--version vX.Y.Z]  back up, move to the latest version, go back if it fails
+  weirctl backup [file]              save the database (default: /opt/weir/backups)
+  weirctl backup --keys <file>       save the keys a backup needs on another server
+  weirctl restore <file> [--keys <file>]
+                                     replace all data with a backup
+  weirctl doctor                     look for problems and say how to fix them
+  weirctl restart                    start everything, applying changes to app.env
+  weirctl setup-link                 show the one-time link that creates the first account
+  weirctl uninstall                  remove Weir and keep its data
+  weirctl uninstall --delete-data    remove Weir and its data, backups and keys
+
+Add --yes to update, restore or uninstall to skip the question.
+
+The installer takes: --domain <name>, --local (trial without a domain), --yes,
+--skip-dns-check, --skip-checks. Set SMTP_URL and EMAIL_FROM in the environment to configure
+email without questions.
+EOF
+}
+
+main() {
+  local command="${1:-help}"
+  (($# == 0)) || shift
+  case "${command}" in
+    install) cmd_install "$@" ;;
+    status) cmd_status "$@" ;;
+    logs) cmd_logs "$@" ;;
+    update) cmd_update "$@" ;;
+    apply-update) cmd_apply_update "$@" ;;
+    backup) cmd_backup "$@" ;;
+    restore) cmd_restore "$@" ;;
+    doctor) cmd_doctor "$@" ;;
+    restart) cmd_restart "$@" ;;
+    setup-link) cmd_setup_link "$@" ;;
+    uninstall) cmd_uninstall "$@" ;;
+    version | --version) installed_version ;;
+    help | --help | -h) usage ;;
+    *) usage >&2; exit 2 ;;
+  esac
+}
+
+# The whole file is read before anything runs, because update and uninstall replace this file.
+main "$@"
+exit

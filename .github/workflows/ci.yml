@@ -1,8 +1,10 @@
 # CI (T0.6, CONVENTIONS §13-14): `pnpm check` (Biome, dependency-cruiser, knip, typecheck, unit and
-# Testcontainers integration tests) on Node 22 and 24, `pnpm audit`, then every image is built and
-# scanned with Trivy, failing on fixable critical vulnerabilities.
-# release.yml calls this workflow with push-images: true to publish the scanned images to the image
-# registry (ADR 0002): GHCR by default, any OCI registry through repository variables
+# Testcontainers integration tests) on Node 22 and 24, `pnpm audit`, the self-host scripts' tests,
+# then every image is built natively for x86 and for 64-bit ARM (SH3.3) and scanned with Trivy,
+# failing on fixable critical vulnerabilities.
+# release.yml calls this workflow with push-images: true to push the scanned images to the image
+# registry (ADR 0002) under one tag per processor, such as v1.2.3-arm64; release.yml tests those and
+# then publishes v1.2.3. GHCR by default, any OCI registry through repository variables
 #   IMAGE_REGISTRY   registry host (default ghcr.io)
 #   IMAGE_NAMESPACE  path below the host (default: the repository, lower case)
 # and, for registries other than GHCR, secrets REGISTRY_USERNAME and REGISTRY_PASSWORD.
@@ -84,11 +86,32 @@ jobs:
       - name: pnpm check
         run: pnpm check
 
-  # After `check`, so nothing that failed it is ever built or published (D-357).
-  images:
-    name: image ${{ matrix.image }}
-    needs: check
+  # SH3.2: the installer and weirctl. Quick: only `docker compose config` is real (see the header of
+  # the test); release.yml does real installs.
+  selfhost:
+    name: self-host scripts
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: shellcheck
+        run: shellcheck infra/selfhost/weirctl infra/selfhost/*.sh infra/scripts/tests/selfhost-*.sh
+
+      - name: Tests
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo docker:cli sh -c \
+            'apk add -q bash jq coreutils util-linux findutils diffutils tar gzip openssl curl grep &&
+             bash infra/scripts/tests/selfhost-test.sh'
+
+  # After the checks, so nothing that failed them is ever built or published (D-357).
+  images:
+    name: image ${{ matrix.image }} (${{ matrix.arch }})
+    needs: [check, selfhost]
+    # Each processor builds on its own kind of machine: no emulation, so what is tested is what runs.
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 40
     permissions:
       contents: read
@@ -96,6 +119,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        image: [web, api, engine, sandbox, migrate, postgres, embeddings, website]
+        arch: [amd64, arm64]
+        # Adds the build settings to every combination above with the same image.
         include:
           - image: web
             context: .
@@ -151,17 +177,45 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           load: true
           tags: ${{ env.LOCAL_TAG }}
           build-args: ${{ matrix.image == 'website' && vars.WEBSITE_APP_URL != '' && format('NEXT_PUBLIC_APP_URL={0}', vars.WEBSITE_APP_URL) || '' }}
-          cache-from: type=gha,scope=image-${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=image-${{ matrix.image }}
+          cache-from: type=gha,scope=image-${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.image }}-${{ matrix.arch }}
 
       - name: Image size
         run: |
           size=$(docker image inspect --format '{{.Size}}' "$LOCAL_TAG")
           echo "$LOCAL_TAG: $((size / 1024 / 1024)) MiB" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The search model must load and answer on this processor: 384 numbers for one sentence.
+      - name: Test the search model
+        if: matrix.image == 'embeddings'
+        run: |
+          docker run --rm --detach --name embeddings --publish 127.0.0.1:8088:80 --memory 1536m "$LOCAL_TAG"
+          curl -fsS --retry 60 --retry-delay 2 --retry-all-errors -o /dev/null http://127.0.0.1:8088/health
+          curl -fsS -H 'content-type: application/json' -d '{"inputs":["query: hello"]}' \
+            http://127.0.0.1:8088/embed | jq -e '.[0] | length == 384'
+          docker stop embeddings
+
+      # The sandbox holds a native module compiled for this processor. `check` runs these isolation
+      # tests on x86; here they run against the ARM image.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: matrix.image == 'sandbox' && matrix.arch == 'arm64'
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.image == 'sandbox' && matrix.arch == 'arm64'
+        with:
+          node-version: 22
+
+      - name: Test the sandbox
+        if: matrix.image == 'sandbox' && matrix.arch == 'arm64'
+        env:
+          WEIR_TEST_SANDBOX_IMAGE: ${{ env.LOCAL_TAG }}
+        run: |
+          pnpm install --frozen-lockfile --filter '@weir/app-sandbox...'
+          pnpm --filter @weir/app-sandbox run test:integration
 
       - name: Trivy scan (fail on critical)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -192,12 +246,31 @@ jobs:
           username: ${{ secrets.REGISTRY_USERNAME }}
           password: ${{ secrets.REGISTRY_PASSWORD }}
 
-      # Pushes the exact image that was scanned, tagged with the version: `v1.2.3` for the apps and
-      # `16-v1.2.3` for Postgres (hosts pin POSTGRES_TAG, so an app update never restarts it).
+      # What is inside the image: a CycloneDX bill of materials, published with the release.
+      - name: Bill of materials
+        if: inputs.push-images
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.LOCAL_TAG }}
+          format: cyclonedx
+          output: weir-${{ matrix.image }}-${{ matrix.arch }}.cdx.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.push-images
+        with:
+          name: sbom-${{ matrix.image }}-${{ matrix.arch }}
+          path: weir-${{ matrix.image }}-${{ matrix.arch }}.cdx.json
+          if-no-files-found: error
+
+      # Pushes the exact image that was scanned, tagged with version and processor: `v1.2.3-arm64` for
+      # the apps and `16-v1.2.3-arm64` for Postgres. Nobody installs these tags: release.yml joins
+      # them into `v1.2.3` and `16-v1.2.3` once a real install with them has passed.
       - name: Push to ${{ env.IMAGE_REGISTRY }}
         if: inputs.push-images
         env:
           IMAGE: ${{ matrix.image }}
+          ARCH: ${{ matrix.arch }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
@@ -207,8 +280,8 @@ jobs:
           fi
           namespace="${IMAGE_NAMESPACE:-${GITHUB_REPOSITORY}}"
           repo="${IMAGE_REGISTRY,,}/${namespace,,}/weir-${IMAGE}"
-          tag="$REF_NAME"
-          [[ "$IMAGE" == "postgres" ]] && tag="16-$REF_NAME"
+          tag="$REF_NAME-$ARCH"
+          [[ "$IMAGE" == "postgres" ]] && tag="16-$tag"
           docker tag "$LOCAL_TAG" "${repo}:${tag}"
           docker push --quiet "${repo}:${tag}"
           echo "pushed ${repo}:${tag}" | tee -a "$GITHUB_STEP_SUMMARY"

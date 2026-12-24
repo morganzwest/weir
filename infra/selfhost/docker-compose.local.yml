@@ -1,0 +1,9 @@
+# Trial without a domain (`--local`): plain HTTP on this machine's loopback address only, so
+# nothing is reachable from outside. weirctl layers it on docker-compose.yml with COMPOSE_FILE.
+
+services:
+  caddy:
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.local", "--adapter", "caddyfile"]
+    ports: !override
+      - "127.0.0.1:${WEIR_LOCAL_CONSOLE_PORT:-8080}:8080"
+      - "127.0.0.1:${WEIR_LOCAL_API_PORT:-8081}:8081"

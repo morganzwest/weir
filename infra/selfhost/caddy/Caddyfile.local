@@ -1,0 +1,15 @@
+# `--local` trial: plain HTTP, published on 127.0.0.1 only (docker-compose.local.yml).
+{
+	auto_https off
+	admin localhost:2019
+}
+
+import common.caddy
+
+:8080 {
+	import console
+}
+
+:8081 {
+	import api
+}

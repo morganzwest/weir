@@ -13,8 +13,10 @@ on-premises).
 | `compose/Caddyfile` | TLS (Let's Encrypt, any DNS) and routing for the domain itself (website) and `app.`, `api.`, `hooks.`, `mcp.` |
 | `compose/otel-collector.yaml`, `compose/otel-collector.otlp.yaml` | Collector: local only (default) or export to any OTLP/HTTP backend |
 | `compose/walg/backup.sh`, `systemd/` | Nightly WAL-G base backup and 35-day retention (NFR-05); the units are installed by host-bootstrap |
+| `selfhost/` | One-command install for one 8 GB server (ADR 0005): `install.sh`, `weirctl`, its own compose file and Caddyfiles. Guide: `selfhost/README.md` |
 | `scripts/deploy.sh` | `weir-deploy` on the host (installed root-owned by host-bootstrap, never from a release): env files, compose policy, config, registry login, migrations, `up -d --wait`, rollback |
 | `scripts/tests/deploy-test.sh` | Tests for `weir-deploy`, `weir-deploy-bundle` and `weir-metadata-guard` (stub Docker; see its header) |
+| `scripts/tests/selfhost-test.sh`, `scripts/tests/selfhost-install-test.sh` | Tests for `selfhost/`: quick with a stub Docker, and a real install on a throwaway server |
 | `terraform/modules/host-bootstrap` | cloud-init for any VM: Docker, data volume, deploy entry point, SSH hardening |
 | `terraform/providers/aws` | Reference cloud stack (EC2, EBS, S3, KMS, SSM, Route 53, GitHub OIDC) |
 | `terraform/providers/hetzner` | Stub and resource mapping for the low-cost alternative |

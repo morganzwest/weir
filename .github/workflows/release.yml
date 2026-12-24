@@ -1,6 +1,12 @@
-# Release: a version tag (v*.*.*) runs every check, then builds, scans and publishes the images to
-# the image registry (GHCR by default, see ci.yml). Nothing in this repository deploys to a server
-# (D-357).
+# Release: a version tag (v*.*.*) runs every check, builds and scans every image for x86 and ARM,
+# installs Weir from them for real on both, and only then publishes the version. Nothing in this
+# repository deploys to a server (D-357).
+#
+# What a version publishes (SH3.3, docs/adr/0005-self-host-install.md):
+#   images           <registry>/weir-<name>:v1.2.3 for both processors, signed with cosign (keyless)
+#   draft release    install.sh, weir-selfhost.tar.gz, SHA256SUMS (signed) and the bills of materials
+# A person publishes the draft on GitHub. Until then `releases/latest`, and so the install command
+# and `weirctl update`, stay on the version before.
 name: Release
 
 on:
@@ -14,6 +20,13 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || 'ghcr.io' }}
+  IMAGE_NAMESPACE: ${{ vars.IMAGE_NAMESPACE || github.repository }}
+  VERSION: ${{ github.ref_name }}
+  # Everything a self-hosted server runs. The website image is published but not installed.
+  SELFHOST_IMAGES: web api engine sandbox migrate embeddings postgres
+
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
@@ -26,3 +39,117 @@ jobs:
     permissions:
       contents: read
       packages: write
+
+  # A real install on a clean x86 and a clean ARM machine, from the images that were just pushed.
+  install:
+    name: install (${{ matrix.arch }})
+    needs: ci
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log in to the image registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.IMAGE_REGISTRY }}
+          username: ${{ env.IMAGE_REGISTRY == 'ghcr.io' && github.actor || secrets.REGISTRY_USERNAME }}
+          password: ${{ env.IMAGE_REGISTRY == 'ghcr.io' && secrets.GITHUB_TOKEN || secrets.REGISTRY_PASSWORD }}
+
+      # The per-processor tags become the release's names in a registry on this machine, so the
+      # installer runs exactly as it will for everyone else. `docker logout` keeps it honest.
+      - name: Copy the images to a local registry
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker run --detach --name registry --publish 127.0.0.1:5000:5000 registry:2
+          source="${IMAGE_REGISTRY,,}/${IMAGE_NAMESPACE,,}"
+          for image in $SELFHOST_IMAGES; do
+            tag="$VERSION"
+            [[ "$image" == postgres ]] && tag="16-$VERSION"
+            docker pull --quiet "$source/weir-$image:$tag-$ARCH"
+            docker tag "$source/weir-$image:$tag-$ARCH" "localhost:5000/weir/weir-$image:$tag"
+            docker push --quiet "localhost:5000/weir/weir-$image:$tag"
+            docker image rm "$source/weir-$image:$tag-$ARCH" "localhost:5000/weir/weir-$image:$tag" >/dev/null
+          done
+          docker logout "$IMAGE_REGISTRY"
+
+      - name: Install, use, back up, restore and uninstall
+        run: |
+          set -euo pipefail
+          site="$(mktemp -d)"
+          chmod 0755 "$site"
+          bash infra/selfhost/build-bundle.sh "$VERSION" localhost:5000/weir "$site/latest/download"
+          mkdir -p "$site/download"
+          cp -R "$site/latest/download" "$site/download/$VERSION"
+          python3 -m http.server 8099 --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
+          sudo WEIR_TEST_THROWAWAY=1 WEIR_RELEASE_URL=http://127.0.0.1:8099 \
+            bash infra/scripts/tests/selfhost-install-test.sh
+
+  publish:
+    name: publish
+    needs: install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # the draft release
+      packages: write
+      id-token: write # cosign signs as this workflow; no key is stored
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Log in to the image registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.IMAGE_REGISTRY }}
+          username: ${{ env.IMAGE_REGISTRY == 'ghcr.io' && github.actor || secrets.REGISTRY_USERNAME }}
+          password: ${{ env.IMAGE_REGISTRY == 'ghcr.io' && secrets.GITHUB_TOKEN || secrets.REGISTRY_PASSWORD }}
+
+      - name: Publish the images for both processors and sign them
+        run: |
+          set -euo pipefail
+          source="${IMAGE_REGISTRY,,}/${IMAGE_NAMESPACE,,}"
+          for image in $SELFHOST_IMAGES website; do
+            tag="$VERSION"
+            [[ "$image" == postgres ]] && tag="16-$VERSION"
+            name="$source/weir-$image"
+            docker buildx imagetools create --tag "$name:$tag" "$name:$tag-amd64" "$name:$tag-arm64"
+            digest="$(docker buildx imagetools inspect "$name:$tag" --format '{{.Manifest.Digest}}')"
+            cosign sign --yes --recursive "$name@$digest"
+            echo "published $name:$tag ($digest)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-*
+          path: sbom
+          merge-multiple: true
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash infra/selfhost/build-bundle.sh "$VERSION" "${IMAGE_REGISTRY,,}/${IMAGE_NAMESPACE,,}" release
+          tar -czf release/weir-sbom.tar.gz -C sbom .
+          (cd release && sha256sum weir-sbom.tar.gz >>SHA256SUMS)
+          cosign sign-blob --yes --bundle release/SHA256SUMS.sigstore.json release/SHA256SUMS
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "Weir $VERSION" --generate-notes release/*
+          echo "Drafted the release. Publish it on GitHub to make it the version people install." >>"$GITHUB_STEP_SUMMARY"
