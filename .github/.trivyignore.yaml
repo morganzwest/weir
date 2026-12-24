@@ -2,11 +2,12 @@
 # Each entry: why it does not apply to Weir, and an expiry date after which CI fails again so
 # the exception is reviewed. Prefer rebuilding on a fixed base image over adding entries here.
 vulnerabilities:
-  # OpenSSL heap overflow that affects 32-bit platforms only; every Weir image is linux/amd64.
+  # OpenSSL heap overflow that affects 32-bit platforms only; every Weir image is 64-bit
+  # (linux/amd64 and linux/arm64).
   # Present in gcr.io/distroless/nodejs22-debian12 (web, api, engine, sandbox, migrate) until the
   # distroless image picks up libssl3 3.0.19.
   - id: CVE-2026-31789
-    statement: 32-bit only; images are built for linux/amd64.
+    statement: 32-bit only; images are built for linux/amd64 and linux/arm64.
     expired_at: 2027-02-01
 
   # Go crypto/tls flaw in the gosu binary of the postgres base image (pgvector/pgvector, from the
