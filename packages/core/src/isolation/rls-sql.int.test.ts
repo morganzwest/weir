@@ -109,6 +109,10 @@ const LOOKUP_FUNCTIONS: Record<string, string> = {
     'MCP OAuth access and refresh tokens by public prefix; the caller verifies the hash (D-264)',
   spend_alert_orgs:
     'the spend_alerts.check cron lists organisations with an active spend alert; IDs only (D-284)',
+  install_has_organisation:
+    'the sign-up page asks whether the install has an organisation; a boolean only (ADR 0004)',
+  install_claim:
+    'sign-up asks the same question under an install-wide lock; a boolean only (ADR 0004)',
 };
 
 /**

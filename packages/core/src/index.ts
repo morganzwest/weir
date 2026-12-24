@@ -450,6 +450,7 @@ export {
   listHandoffs,
   saveHandoffSettings,
 } from './handoffs/manage';
+export { isSignUpOpen } from './identity/install';
 export {
   FIRST_WORKSPACE,
   type SignUpCreated,

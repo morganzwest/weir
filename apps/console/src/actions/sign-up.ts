@@ -8,9 +8,11 @@
 // transaction; keys are saved after it through the providers service (`provider.connected`).
 // Invite emails wait until the owner verifies their address (verify-email page). An address that
 // already has an account sees the same screen and gets the D-84 email; nothing else happens.
+// Once the install has its organisation every attempt is refused (ADR 0004): here before any key is
+// tested, and again inside signUpOwner's transaction, which settles two people finishing together.
 
 import { clientIp, existingAccountEmail, isPasswordBreached } from '@weir/auth';
-import { connectProvider, createSignUpInvitations, signUpOwner } from '@weir/core';
+import { connectProvider, createSignUpInvitations, isSignUpOpen, signUpOwner } from '@weir/core';
 import {
   AUTH_COPY,
   isWeirError,
@@ -108,6 +110,7 @@ export async function signUpWizardAction(input: unknown): Promise<SignUpWizardRe
     if (await throttle.hit('signUpIp', clientIp(requestHeaders))) {
       return { ok: false, formError: AUTH_COPY.signUpLimited };
     }
+    if (!(await isSignUpOpen())) return { ok: false, formError: AUTH_COPY.signUpClosed };
     if (await isPasswordBreached(data.password, { enabled: breachCheck, logger })) {
       return { ok: false, step: 1, fieldErrors: { password: AUTH_COPY.passwordBreached } };
     }
@@ -129,6 +132,7 @@ export async function signUpWizardAction(input: unknown): Promise<SignUpWizardRe
       },
     });
 
+    if (result.kind === 'closed') return { ok: false, formError: AUTH_COPY.signUpClosed };
     if (result.kind === 'created') {
       logger.info(
         {

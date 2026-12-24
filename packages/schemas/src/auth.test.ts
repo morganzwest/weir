@@ -76,6 +76,7 @@ describe('orgSlugCandidates (D-02)', () => {
 describe('reserved slugs', () => {
   it('contains the D-02 list', () => {
     expect(RESERVED_SLUGS).toContain('sign-in');
+    expect(RESERVED_SLUGS).toContain('setup');
     expect(RESERVED_SLUGS).toContain('_ui');
     expect(isReservedSlug('api')).toBe(true);
     expect(isReservedSlug('acme')).toBe(false);

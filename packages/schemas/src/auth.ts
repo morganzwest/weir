@@ -53,6 +53,8 @@ export const AUTH_COPY = {
   termsRequired: 'You need to accept the terms to continue.',
   signInFailed: 'Email or password is incorrect.',
   tooManyAttempts: 'Too many attempts. Try again in 15 minutes.',
+  signUpClosed:
+    'This Weir install already has an organisation. Ask its owner or an admin for an invitation.',
   signUpLimited: 'Too many sign-ups from your network. Try again in an hour.',
   resetLinkInvalid: 'This link has expired or has already been used.',
   somethingWentWrong: 'Something went wrong. Try again in a moment.',
@@ -226,6 +228,8 @@ export const RESERVED_SLUGS = [
   'reset-password',
   'scim',
   'settings',
+  // ADR 0004: the first-run set-up link is /setup?token=...
+  'setup',
   'sign-in',
   'sign-out',
   'sign-up',

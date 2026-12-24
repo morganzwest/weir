@@ -85,6 +85,7 @@ export {
   parseId,
   typeIdPattern,
 } from './ids';
+export { claimInstall, installHasOrganisation } from './install';
 export { findInvitationByTokenHash, type InvitationRef } from './invitation-lookup';
 export {
   ensureQueues,

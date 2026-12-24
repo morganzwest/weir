@@ -136,6 +136,8 @@ export default defineConfig({
               // (two-factor.spec.ts turns it on); passkeys need a host name, not 127.0.0.1, as
               // the WebAuthn relying party, so two-factor.spec.ts uses localhost.
               WEIR_NEW_ORG_REQUIRE_MFA: 'false',
+              // Every spec signs up its own organisation; a real install allows one (ADR 0004).
+              WEIR_ORGANISATIONS: 'many',
               PASSKEY_RP_ID: 'localhost',
               PASSKEY_ORIGINS: `http://localhost:${port}`,
               // T7.10: the stub PMS MCP server listens on 127.0.0.1 (development flag only).

@@ -1,6 +1,8 @@
-// Self-serve sign-up (FR-01, D-02, D-03, D-09): one transaction creates the user, their password
-// credential, the organisation, its "Production" workspace with the default policy and the Owner
-// membership, and writes the workspace's first ledger entry. Nothing is committed unless all of it is.
+// Sign-up of the install's Owner (FR-01, ADR 0004, D-02, D-03, D-09): one transaction creates the
+// user, their password credential, the organisation, its "Production" workspace with the default
+// policy and the Owner membership, and writes the workspace's first ledger entry. Nothing is
+// committed unless all of it is. It works once: an install holds one organisation, and everyone
+// else joins it by invitation, SSO or SCIM.
 //
 // Better Auth's own sign-up route is closed (D-81): it cannot create tenant rows inside withTenant()
 // or in the same transaction, so apps/console calls this service and then asks Better Auth to send the
@@ -8,6 +10,7 @@
 
 import { randomBytes } from 'node:crypto';
 import {
+  claimInstall,
   type MemberId,
   newId,
   type OrgId,
@@ -22,6 +25,7 @@ import { append } from '@weir/ledger';
 import { orgSlugCandidates, type SignUp } from '@weir/schemas';
 import { span } from '@weir/telemetry';
 import { eq } from 'drizzle-orm';
+import { allowsManyOrganisations } from './install';
 
 /** D-02: the first workspace of every organisation. */
 export const FIRST_WORKSPACE = { name: 'Production', description: 'Your first workspace' } as const;
@@ -56,7 +60,9 @@ export interface SignUpCreated {
 export type SignUpResult =
   | ({ kind: 'created' } & SignUpCreated)
   /** The email already has an account. Nothing was written (D-84: callers must not reveal this). */
-  | { kind: 'existing'; userId: UserId | null };
+  | { kind: 'existing'; userId: UserId | null }
+  /** The install already has its organisation (ADR 0004). Nothing was written or looked up. */
+  | { kind: 'closed' };
 
 export class SlugExhausted extends Error {
   constructor() {
@@ -112,10 +118,12 @@ async function insertOrganisation(
 
 /**
  * Creates a new owner, organisation and "Production" workspace (FR-01). `input` must already have
- * passed `signUpSchema`. Returns `existing` without writing anything when the email is taken,
- * including when a concurrent sign-up for the same email wins the race.
+ * passed `signUpSchema`. Returns `closed` without writing anything when the install already has an
+ * organisation, including when a concurrent sign-up creates it first; and `existing` when the
+ * email is taken, including when a concurrent sign-up for the same email wins the race.
  */
 export async function signUpOwner(input: SignUp, deps: SignUpDeps): Promise<SignUpResult> {
+  const manyOrganisations = allowsManyOrganisations();
   // Hash before the transaction: scrypt is deliberately slow and must not hold row locks.
   const passwordHash = await deps.hashPassword(input.password);
   const created: SignUpCreated = {
@@ -136,6 +144,8 @@ export async function signUpOwner(input: SignUp, deps: SignUpDeps): Promise<Sign
   return span('identity.sign_up', { orgId: created.orgId }, async () => {
     try {
       return await withTenant(ctx, async (tx): Promise<SignUpResult> => {
+        // First, so that a refusal says nothing about the email.
+        if (!manyOrganisations && !(await claimInstall(tx))) return { kind: 'closed' };
         const existing = await existingUserId(tx, input.email);
         if (existing) return { kind: 'existing', userId: existing };
 
