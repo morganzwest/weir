@@ -1,0 +1,63 @@
+# Shared by Caddyfile (your domain) and Caddyfile.local (--local trial).
+
+(security_headers) {
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# JSON-only hosts: a response rendered as a page by mistake can run, load and be framed by nothing.
+(json_only_csp) {
+	header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+}
+
+(access_log) {
+	# Caddy leaves Authorization and Cookie values out of access logs. The set-up link's one-time
+	# token and other query strings would still be logged, so they are cut.
+	log {
+		output stdout
+		format filter {
+			request>uri regexp \?.* ?REDACTED
+			request>headers>Referer delete
+			wrap json
+		}
+	}
+}
+
+(console) {
+	import security_headers
+	import access_log
+	# The console sets its own Content-Security-Policy with nonces (SEC-07).
+	header X-Frame-Options "DENY"
+	# The live stream goes straight to the api, same origin, unbuffered and uncompressed.
+	@console_stream path /v1/stream
+	handle @console_stream {
+		reverse_proxy api:3001 {
+			flush_interval -1
+		}
+	}
+	# Ledger verification streams its progress line by line.
+	@ledger_verify path_regexp ledger_verify ^/[^/]+/ws_[0-9a-z]{26}/ledger/verify$
+	handle @ledger_verify {
+		reverse_proxy web:3000 {
+			flush_interval -1
+		}
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+}
+
+(api) {
+	import security_headers
+	import access_log
+	import json_only_csp
+	@stream path /v1/stream /v1/stream/*
+	reverse_proxy @stream api:3001 {
+		flush_interval -1
+	}
+	reverse_proxy api:3001
+}

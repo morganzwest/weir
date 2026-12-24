@@ -1,0 +1,298 @@
+# Weir on your own server: the 8 GB profile (SH3.1, docs/adr/0005-self-host-install.md).
+#
+# Lives in /opt/weir and is run by `weirctl`, which also writes the two settings files next to it:
+#   .env       written by the installer: version, domain and every generated secret. Do not edit
+#   app.env    yours: email (SMTP) and other optional settings, passed to web, api and engine
+#   kek/kek    the encryption key for saved connections. Written once and never replaced
+#   data/      the database; backups/ holds what `weirctl backup` writes
+# `weirctl update` replaces this file. Put your own changes in docker-compose.override.yml.
+#
+# Differences from infra/compose/docker-compose.yml (the 16 GB hosted reference): no marketing
+# website, one engine, no telemetry collector, backups by `weirctl backup` instead of WAL-G, and
+# memory limits that fit an 8 GB server. Security settings and networks (ADR 0001) are the same;
+# infra/scripts/tests/selfhost-test.sh checks that the two files do not drift apart.
+
+name: weir
+
+# Bounded logs so a chatty container cannot fill the disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
+x-hardening: &hardening
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-app-env: &app-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  # Runtime role weir_app: row-level security always applies to it (SEC-01).
+  DATABASE_URL: postgres://weir_app:${WEIR_APP_PASSWORD:?run weirctl install}@postgres:5432/weir
+  WEIR_EMBEDDINGS_URL: http://embeddings:80
+  # The console's public address. Links in emails and cards start with it.
+  BETTER_AUTH_URL: ${WEIR_CONSOLE_URL:?run weirctl install}
+  WEIR_CONSOLE_URL: ${WEIR_CONSOLE_URL:?run weirctl install}
+  # The encryption key is a file on this server (ADR 0002 section 4, single-tenant self-host).
+  WEIR_KEK_PROVIDER: local-file
+  WEIR_KEK_ALLOW_LOCAL_FILE: "true"
+  WEIR_KEK_LOCAL_FILE: /run/weir-kek/kek
+  # Browser alerts (Web Push).
+  WEIR_VAPID_PUBLIC_KEY: ${WEIR_VAPID_PUBLIC_KEY:-}
+  WEIR_VAPID_PRIVATE_KEY: ${WEIR_VAPID_PRIVATE_KEY:-}
+
+x-app-env-file: &app-env-file
+  - path: ./app.env
+    required: false
+
+x-kek-volumes: &kek-volumes
+  - ./kek:/run/weir-kek:ro
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    <<: *hardening
+    cap_add:
+      - NET_BIND_SERVICE
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      WEIR_DOMAIN: ${WEIR_DOMAIN:-}
+      ACME_CA: ${ACME_CA:-https://acme-v02.api.letsencrypt.org/directory}
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+    logging: *logging
+    restart: always
+
+  web:
+    image: ${IMAGE_PREFIX:?run weirctl install}/weir-web:${TAG:?run weirctl install}
+    <<: *hardening
+    env_file: *app-env-file
+    environment:
+      <<: *app-env
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      WEIR_API_URL: http://api:3001
+      WEIR_PUBLIC_API_URL: ${WEIR_PUBLIC_API_URL:?run weirctl install}
+      # Unset for a --local trial, so the console shows no https://hooks. address that cannot work.
+      WEIR_DOMAIN:
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run weirctl install}
+      # The one-time set-up link's token (SH2.2). Only the console gets it.
+      WEIR_SETUP_TOKEN: ${WEIR_SETUP_TOKEN:-}
+    volumes: *kek-volumes
+    networks: [edge, internal, egress]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 768m
+    logging: *logging
+    restart: always
+
+  api:
+    image: ${IMAGE_PREFIX:?run weirctl install}/weir-api:${TAG:?run weirctl install}
+    <<: *hardening
+    env_file: *app-env-file
+    environment:
+      <<: *app-env
+      API_HOST: 0.0.0.0
+      API_PORT: "3001"
+      API_SHUTDOWN_TIMEOUT_S: "10"
+      WEIR_PUBLIC_API_URL: ${WEIR_PUBLIC_API_URL:?run weirctl install}
+      WEIR_DOMAIN:
+      WEIR_VERSION: ${TAG}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run weirctl install}
+    volumes: *kek-volumes
+    stop_grace_period: 20s
+    networks: [edge, internal, egress]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    logging: *logging
+    restart: always
+
+  engine:
+    image: ${IMAGE_PREFIX:?run weirctl install}/weir-engine:${TAG:?run weirctl install}
+    <<: *hardening
+    env_file: *app-env-file
+    environment:
+      <<: *app-env
+      ENGINE_HEALTH_HOST: 0.0.0.0
+      ENGINE_HEALTH_PORT: "3002"
+      # Active jobs may finish for this long after a stop; below stop_grace_period.
+      ENGINE_SHUTDOWN_TIMEOUT_S: "50"
+      SANDBOX_URL: http://sandbox:8080
+      SANDBOX_SECRET: ${SANDBOX_SECRET:?run weirctl install}
+      ENGINE_CALLBACK_HOST: 0.0.0.0
+      ENGINE_CALLBACK_PORT: "3003"
+      ENGINE_CALLBACK_URL: http://engine:3003/v1/capability/fetch
+      # Signs the tokens code steps call back with; never given to the sandbox.
+      ENGINE_CAPABILITY_SECRET: ${ENGINE_CAPABILITY_SECRET:?run weirctl install}
+    volumes: *kek-volumes
+    stop_grace_period: 60s
+    networks: [internal, sandbox_net, egress]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sandbox:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    logging: *logging
+    restart: always
+
+  # The built-in search model. Internal network only: no internet, no published port.
+  embeddings:
+    image: ${IMAGE_PREFIX:?run weirctl install}/weir-embeddings:${TAG:?run weirctl install}
+    <<: *hardening
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:80/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 1536m
+          cpus: "2.0"
+    logging: *logging
+    restart: always
+
+  # Runs code steps. No internet, no database, read-only, not root, no privileges (SEC-05).
+  sandbox:
+    image: ${IMAGE_PREFIX:?run weirctl install}/weir-sandbox:${TAG:?run weirctl install}
+    <<: *hardening
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SANDBOX_HOST: 0.0.0.0
+      SANDBOX_PORT: "8080"
+      SANDBOX_SECRET: ${SANDBOX_SECRET:?run weirctl install}
+      # Code steps run at once. One needs up to about 3 x 128 MB (D-100), so one fits in 768 MB.
+      SANDBOX_CONCURRENCY: "1"
+      # This network has no route to a telemetry backend.
+      OTEL_SDK_DISABLED: "true"
+    networks: [sandbox_net]
+    deploy:
+      resources:
+        limits:
+          memory: 768m
+          cpus: "1.0"
+          pids: 256
+    logging: *logging
+    restart: always
+
+  postgres:
+    image: ${IMAGE_PREFIX:?run weirctl install}/weir-postgres:16-${TAG:?run weirctl install}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?run weirctl install}
+      POSTGRES_DB: weir
+      WEIR_OWNER_PASSWORD: ${WEIR_OWNER_PASSWORD:?run weirctl install}
+      WEIR_APP_PASSWORD: ${WEIR_APP_PASSWORD:?run weirctl install}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    # Sized to this container's 2g limit with the rules in infra/compose/docker-compose.yml:
+    # shared_buffers 25%, effective_cache_size 65%, and work_mem x 3 x max_connections plus
+    # 3 x maintenance_work_mem inside what is left: 512 + 80 x 3 x 4 + 3 x 64 = 1664 MB.
+    # No WAL archive: `weirctl backup` takes backups on this profile.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=1280MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=80
+      - -c
+      - log_min_duration_statement=500
+      # Slow-query logs must not carry bind parameters (no personal data in logs).
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d weir"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    stop_grace_period: 120s
+    # No outbound internet: nothing on this profile makes Postgres call out.
+    networks: [internal]
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    logging: *logging
+    restart: always
+
+  # One-shot: applies database migrations as weir_owner. Run by weirctl before every start of a
+  # new version.
+  migrate:
+    image: ${IMAGE_PREFIX:?run weirctl install}/weir-migrate:${TAG:?run weirctl install}
+    profiles: [tools]
+    <<: *hardening
+    environment:
+      DATABASE_OWNER_URL: postgres://weir_owner:${WEIR_OWNER_PASSWORD:?run weirctl install}@postgres:5432/weir
+    networks: [internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+    restart: "no"
+
+networks:
+  # Caddy with web and api only.
+  edge: {}
+  # The only network that grants outbound internet, besides edge for certificates (ADR 0001).
+  egress: {}
+  internal:
+    internal: true
+  # Engine and sandbox only; no gateway (SEC-05).
+  sandbox_net:
+    internal: true
+
+volumes:
+  caddy_data: {}
+  caddy_config: {}

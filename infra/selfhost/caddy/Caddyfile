@@ -1,0 +1,39 @@
+# Weir on your own server: HTTPS for four names under WEIR_DOMAIN, with certificates from Let's
+# Encrypt. The domain itself is left alone, so it can keep serving your own website.
+#   app.<domain>    console            api.<domain>    public API and live stream
+#   hooks.<domain>  inbound webhooks   mcp.<domain>    MCP
+{
+	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+	admin localhost:2019
+}
+
+import common.caddy
+
+(hsts) {
+	header Strict-Transport-Security "max-age=31536000"
+}
+
+app.{$WEIR_DOMAIN} {
+	import hsts
+	import console
+}
+
+api.{$WEIR_DOMAIN} {
+	import hsts
+	import api
+}
+
+hooks.{$WEIR_DOMAIN} {
+	import hsts
+	import api
+}
+
+mcp.{$WEIR_DOMAIN} {
+	import hsts
+	import security_headers
+	import access_log
+	# Streamable HTTP may answer with an event stream; never buffer it.
+	reverse_proxy api:3001 {
+		flush_interval -1
+	}
+}
