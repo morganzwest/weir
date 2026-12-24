@@ -1,0 +1,22 @@
+#cloud-config
+# Weir host bootstrap (ADR 0002), rendered by infra/terraform/modules/host-bootstrap.
+# Writes the provider-neutral scripts and runs bootstrap.sh once. Log: /var/log/weir/bootstrap.log
+# Re-run by hand: sudo bash /usr/local/lib/weir/bootstrap.sh
+# File contents are JSON strings (valid YAML); the whole document is gzipped once as user data.
+write_files:
+  - path: /etc/weir/bootstrap.env
+    owner: root:root
+    permissions: "0600"
+    content: ${jsonencode(bootstrap_env)}
+  - path: /etc/weir/deploy_authorized_key
+    owner: root:root
+    permissions: "0644"
+    content: ${jsonencode(deploy_key)}
+%{ for f in host_files ~}
+  - path: ${f.path}
+    owner: root:root
+    permissions: "${f.permissions}"
+    content: ${jsonencode(f.content)}
+%{ endfor ~}
+runcmd:
+  - [bash, /usr/local/lib/weir/bootstrap.sh]

@@ -1,0 +1,32 @@
+import { flow, event } from "@weirlabs/sdk";
+
+// Guest reply · v1
+// Any flow can ask Guest Experience to write to a guest. The agent composes the reply in house tone and sends it on the guest's channel.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Guest reply",
+  trigger: event("guest.reply.requested"),
+  retries: 3,
+  timeout: "10m",
+  concurrency: 50,
+  idempotencyKey: (event) => event.id,
+}, ({ event, step }) => {
+  step.retrieve("Retrieve tone and policy", {
+    id: "n2",
+    sourceIds: ["ks_01kbqz3t5ee8j9w0r5w1y2z302", "ks_01kbqz3t5ee8j9w0r5w1y2z303"],
+    query: event.data.topic,
+    topK: 3,
+  });
+  const composeReply = step.agent("Compose reply", {
+    id: "n3",
+    agentId: "ag_01kbqz3t5ee8j9w0r5w1y2z303",
+    instruction: "Write the reply to the guest about the outcome in the event. Under 80 words, one next step.",
+    decisions: ["composed"],
+  });
+  step.message("Send on guest's channel", {
+    id: "n4",
+    channel: "conversation",
+    to: event.data.conversationId,
+    template: composeReply.text,
+  });
+});

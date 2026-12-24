@@ -1,0 +1,99 @@
+{
+  "_source": "Hand-built from the AWS KMS API reference (AWS JSON 1.1 protocol): Encrypt and Decrypt request and response syntax, and the common error shape {__type, message}. Blobs are base64.",
+  "keyArn": "arn:aws:kms:eu-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+  "dek": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "context": {
+    "orgId": "org_01jfixture0000000000000000",
+    "purpose": "org-dek"
+  },
+  "encrypt": {
+    "request": {
+      "method": "POST",
+      "path": "/",
+      "host": "kms.eu-west-2.amazonaws.com",
+      "headers": {
+        "content-type": "application/x-amz-json-1.1",
+        "x-amz-target": "TrentService.Encrypt"
+      },
+      "body": {
+        "KeyId": "arn:aws:kms:eu-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+        "Plaintext": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "EncryptionContext": {
+          "weir:purpose": "org-dek",
+          "weir:org": "org_01jfixture0000000000000000"
+        },
+        "EncryptionAlgorithm": "SYMMETRIC_DEFAULT"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/x-amz-json-1.1",
+        "x-amzn-requestid": "7d1b5c3e-0000-4000-8000-000000000001"
+      },
+      "body": {
+        "CiphertextBlob": "AQICAAMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCRAXHiUsMzpBSE9WXWRrcnmAh46VnKOqsbi/xs3U2+Lp8Pf+BQwTGiEoLzY9REtSWWBnbnV8g4qRmJ+mrbS7wsnQ197l7PP6AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09rh6A==",
+        "KeyId": "arn:aws:kms:eu-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+        "EncryptionAlgorithm": "SYMMETRIC_DEFAULT"
+      }
+    }
+  },
+  "decrypt": {
+    "request": {
+      "method": "POST",
+      "path": "/",
+      "host": "kms.eu-west-2.amazonaws.com",
+      "headers": {
+        "content-type": "application/x-amz-json-1.1",
+        "x-amz-target": "TrentService.Decrypt"
+      },
+      "body": {
+        "CiphertextBlob": "AQICAAMKERgfJi00O0JJUFdeZWxzeoGIj5adpKuyucDHztXc4+rx+P8GDRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3+bt9PsCCRAXHiUsMzpBSE9WXWRrcnmAh46VnKOqsbi/xs3U2+Lp8Pf+BQwTGiEoLzY9REtSWWBnbnV8g4qRmJ+mrbS7wsnQ197l7PP6AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09rh6A==",
+        "KeyId": "arn:aws:kms:eu-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+        "EncryptionContext": {
+          "weir:purpose": "org-dek",
+          "weir:org": "org_01jfixture0000000000000000"
+        },
+        "EncryptionAlgorithm": "SYMMETRIC_DEFAULT"
+      }
+    },
+    "response": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/x-amz-json-1.1",
+        "x-amzn-requestid": "7d1b5c3e-0000-4000-8000-000000000002"
+      },
+      "body": {
+        "KeyId": "arn:aws:kms:eu-west-2:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+        "Plaintext": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "EncryptionAlgorithm": "SYMMETRIC_DEFAULT"
+      }
+    }
+  },
+  "decryptWrongContext": {
+    "response": {
+      "status": 400,
+      "headers": {
+        "content-type": "application/x-amz-json-1.1",
+        "x-amzn-requestid": "7d1b5c3e-0000-4000-8000-000000000003"
+      },
+      "body": {
+        "__type": "InvalidCiphertextException",
+        "message": ""
+      }
+    }
+  },
+  "accessDenied": {
+    "response": {
+      "status": 400,
+      "headers": {
+        "content-type": "application/x-amz-json-1.1",
+        "x-amzn-requestid": "7d1b5c3e-0000-4000-8000-000000000004"
+      },
+      "body": {
+        "__type": "AccessDeniedException",
+        "message": "User: arn:aws:sts::111122223333:assumed-role/weir-host/i-0abc is not authorized to perform: kms:Encrypt on this resource because no identity-based policy allows the kms:Encrypt action"
+      }
+    }
+  }
+}

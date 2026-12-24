@@ -1,0 +1,91 @@
+// Integrations (D-218 HubSpot, D-219 Teams, D-350 Stripe, D-242 HubSpot OAuth, D-243 HubSpot CRM actions,
+// D-313 Weir's HubSpot app: app-level webhooks and the Create Weir event workflow action,
+// D-351 Aircall).
+export {
+  type AircallDeps,
+  type AircallWebhookDeps,
+  type AircallWebhookInput,
+  type AircallWebhookResult,
+  aircallHookUrl,
+  createAircallConnection,
+  deleteAircallConnection,
+  listAircallConnections,
+  openAircallCredentials,
+  receiveAircallWebhook,
+  updateAircallAction,
+  updateAircallConnection,
+} from './aircall';
+export {
+  createHubspotConnection,
+  deleteHubspotConnection,
+  type HubspotDeps,
+  type HubspotPollDeps,
+  type HubspotPollResult,
+  type HubspotPollTargetRef,
+  hubspotConnectionOptions,
+  hubspotInboxOptions,
+  hubspotPollTargets,
+  type IntegrationActor,
+  inspectHubspotToken,
+  listHubspotConnections,
+  listHubspotSendConnections,
+  openHubspotToken,
+  pollHubspotConnection,
+  updateHubspotConnection,
+} from './hubspot';
+export { updateHubspotAction } from './hubspot-actions';
+export {
+  type HubspotAppCall,
+  type HubspotAppWebhookResult,
+  type HubspotWorkflowActionDeps,
+  type HubspotWorkflowActionResult,
+  type HubspotWorkflowOption,
+  type HubspotWorkflowOptionsResult,
+  hubspotCallbackKey,
+  hubspotWorkflowWorkspaceOptions,
+  pickWorkflowConnection,
+  receiveHubspotAppWebhook,
+  runHubspotCreateEventAction,
+} from './hubspot-app';
+export {
+  finishHubspotInstall,
+  HUBSPOT_INSTALL_COOKIE,
+  HUBSPOT_INSTALL_TTL_SECONDS,
+  type HubspotInstallConfig,
+  type HubspotInstallDeps,
+  type HubspotInstallResult,
+  hubspotInstallConfigFromEnv,
+  hubspotInstallRoute,
+  hubspotOAuthClientFromEnv,
+  startHubspotInstall,
+} from './hubspot-oauth';
+export {
+  type HubspotSyncResult,
+  type HubspotWebhookInput,
+  type HubspotWebhookResult,
+  receiveHubspotWebhook,
+  syncHubspotItem,
+} from './hubspot-webhooks';
+export {
+  createStripeConnection,
+  deleteStripeConnection,
+  listStripeConnections,
+  receiveStripeWebhook,
+  type StripeDeps,
+  type StripeWebhookInput,
+  type StripeWebhookResult,
+  stripeWebhookUrl,
+  updateStripeConnection,
+} from './stripe';
+export { updateStripeAction } from './stripe-actions';
+export {
+  createTeamsTarget,
+  deleteTeamsTarget,
+  deliverTeamsNotification,
+  listTeamsTargets,
+  sendTeamsTestCard,
+  type TeamsDeliveryDeps,
+  type TeamsDeliveryOutcome,
+  type TeamsDeps,
+  updateTeamsTarget,
+} from './teams';

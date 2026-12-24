@@ -1,0 +1,62 @@
+# Local check of the production collector config (T8.1, D-176). Test only: never deployed.
+#   node infra/observability/validate.mjs --live    (starts, checks and removes this stack)
+#
+# - lgtm: grafana/otel-lgtm (Grafana, Prometheus, Tempo, Loki in one image) stands in for Grafana
+#   Cloud, so nothing leaves the machine;
+# - otel-collector: the production infra/compose/otel-collector.otlp.yaml, unchanged, exporting to
+#   lgtm; OTLP/HTTP published on 127.0.0.1:14318 for the smoke emitter;
+# - postgres: the dev image with the repo's init scripts, so weir_monitor exists as in production.
+# Host ports bind to 127.0.0.1 only: Grafana 13000 (admin/admin), Prometheus 19090.
+
+name: weir-obs
+
+services:
+  postgres:
+    image: weir-postgres:16-dev
+    build:
+      context: ../postgres
+      dockerfile: Dockerfile
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: weir
+      WEIR_OWNER_PASSWORD: weir_owner
+      WEIR_APP_PASSWORD: weir_app
+      WEIR_MONITOR_PASSWORD: weir_monitor
+    volumes:
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d weir"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  lgtm:
+    image: grafana/otel-lgtm:0.42.0
+    ports:
+      - "127.0.0.1:13000:3000"
+      - "127.0.0.1:19090:9090"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otelcol-contrib/otel-collector.otlp.yaml"]
+    environment:
+      OTEL_BACKEND_ENDPOINT: http://lgtm:4318
+      OTEL_BACKEND_AUTHORIZATION: ""
+      WEIR_ENVIRONMENT: local-test
+      WEIR_MONITOR_PASSWORD: weir_monitor
+      POSTGRES_DB: weir
+    volumes:
+      - ../compose/otel-collector.otlp.yaml:/etc/otelcol-contrib/otel-collector.otlp.yaml:ro
+      - pgdata:/hostfs/pgdata:ro
+    ports:
+      - "127.0.0.1:14318:4318"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      lgtm:
+        condition: service_started
+
+volumes:
+  pgdata: {}

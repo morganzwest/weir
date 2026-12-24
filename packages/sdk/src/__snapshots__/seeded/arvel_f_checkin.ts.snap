@@ -1,0 +1,114 @@
+import { flow, contract } from "@weirlabs/sdk";
+
+// Early check-in request · v1
+// Applies the arrival policy, gets sign-off when a fee or review is needed, updates the PMS and hands back to Guest Experience.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Early check-in request",
+  trigger: contract("guest.checkin.early_request", { contractId: "ctr_01kbqz3t5ee8j9w0r5w1y2z301" }),
+  retries: 3,
+  timeout: "30m",
+  concurrency: 20,
+  idempotencyKey: (event) => `${event.data.reservationId}:${event.data.requestedTime}`,
+}, ({ event, step }) => {
+  const lookUpReservation = step.record("Look up reservation", {
+    id: "n2",
+    connector: "pms",
+    op: "get",
+    object: "reservation",
+    key: event.data.reservationId,
+  });
+  step.run("Check apartment readiness", {
+    id: "n3",
+    source: `export default async ({ steps }) => {
+  const reservation = steps["Look up reservation"] ?? {};
+  const ready = reservation.apartmentReady === true;
+  return { ready, eta: ready ? "now" : (reservation.readyAt ?? null) };
+};
+`,
+  });
+  const applyEarlyCheckInPolicy = step.agent("Apply early check-in policy", {
+    id: "n4",
+    agentId: "ag_01kbqz3t5ee8j9w0r5w1y2z301",
+    instruction: "Decide the early check-in request using the policy. Return approve_free, approve_with_fee or needs_review with the clause.",
+    decisions: ["approve_free", "approve_with_fee", "needs_review"],
+  });
+  step.condition("Approved free?", {
+    id: "n5",
+    step: applyEarlyCheckInPolicy,
+    field: "decision",
+    op: "eq",
+    value: "approve_free",
+  }, {
+    true: () => {
+      step.record("Update arrival time", {
+        id: "n7",
+        connector: "pms",
+        op: "update",
+        object: "reservation",
+        key: event.data.reservationId,
+        fields: { arrivalTime: event.data.requestedTime },
+      });
+      step.emit("Hand back to Guest Experience", {
+        id: "n8",
+        event: "guest.reply.requested",
+        topic: "early_checkin",
+        data: {
+          conversationId: event.data.conversationId,
+          decision: applyEarlyCheckInPolicy.decision,
+          guestName: event.data.guestName,
+          requestedTime: event.data.requestedTime,
+          reservationId: event.data.reservationId,
+          unit: lookUpReservation.unit,
+        },
+      });
+    },
+    false: () => {
+      step.approval("Duty manager sign-off", {
+        id: "n6",
+        title: "Early check-in needs sign-off",
+        role: "approver",
+        sla: "PT15M",
+      }, {
+        approved: () => {
+          step.record("Update arrival time", {
+            id: "n7",
+            connector: "pms",
+            op: "update",
+            object: "reservation",
+            key: event.data.reservationId,
+            fields: { arrivalTime: event.data.requestedTime },
+          });
+          step.emit("Hand back to Guest Experience", {
+            id: "n8",
+            event: "guest.reply.requested",
+            topic: "early_checkin",
+            data: {
+              conversationId: event.data.conversationId,
+              decision: applyEarlyCheckInPolicy.decision,
+              guestName: event.data.guestName,
+              requestedTime: event.data.requestedTime,
+              reservationId: event.data.reservationId,
+              unit: lookUpReservation.unit,
+            },
+          });
+        },
+        rejected: () => {
+          step.emit("Reply with decline", {
+            id: "n9",
+            event: "guest.reply.requested",
+            topic: "early_checkin_declined",
+            data: {
+              conversationId: event.data.conversationId,
+              decision: applyEarlyCheckInPolicy.decision,
+              guestName: event.data.guestName,
+              requestedTime: event.data.requestedTime,
+              reservationId: event.data.reservationId,
+              unit: lookUpReservation.unit,
+            },
+          });
+        },
+      });
+    },
+  });
+});

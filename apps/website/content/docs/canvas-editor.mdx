@@ -1,0 +1,409 @@
+export const meta = {
+  description: 'How to use the flow builder in the console: create a flow, add and connect steps, fill in settings with values from earlier steps, fix validation issues, test the draft and publish a version.',
+  updated: '2026-12-13',
+};
+
+This page explains how to use the canvas, the console's flow builder. It is for builders who create and change flows. For what flows are and how runs behave, see [Flows](/docs/flows). For a guided first build, follow [Build a flow on the canvas](/guides/build-a-flow-on-the-canvas).
+
+Every flow in Weir is a graph of steps that starts at one trigger. The canvas edits that graph directly. What you draw is saved as the flow's draft, checked as you go, and published as a numbered, immutable version that runs use.
+
+<Callout title="Who can edit">
+Owners, Admins and Builders can create, edit, test and publish flows. Approvers and Viewers can open any flow in the workspace and see the canvas, the **Code** view and the **Definition** view. For them the builder is read-only and shows no validation issues.
+</Callout>
+
+## Create a flow
+
+To create a flow:
+
+1. In **Flows**, click **New flow**.
+2. Under **What starts it?**, select a trigger. The options are described in [Triggers in the New flow dialog](#triggers-in-the-new-flow-dialog).
+3. Fill in what the trigger needs, such as the contract or the event name.
+4. Under **Start from**, select a starting shape. The options are described in [Starting shapes](#starting-shapes).
+5. Optional: enter a name. Until you type your own, the name is suggested from the trigger.
+6. Optional: enter a description. It appears in the flows list.
+7. Click **Create and open**, or press Ctrl+Enter (⌘+Enter on a Mac).
+
+The dialog shows a live preview of the result. Every new flow starts as a draft, and nothing runs until you publish it.
+
+### Triggers in the New flow dialog
+
+The **What starts it?** options are:
+
+| Trigger | Starts a run when | What you fill in |
+|---|---|---|
+| **Contract call** | An agent or the API calls a contract by name. | A contract. The list says whether it already has a flow; two flows on one contract both run on every call. |
+| **Event** | The gateway accepts an event with that name. | An event name. Names seen in the workspace in the last 7 days are offered as chips. |
+| **Webhook** | An outside system posts a signed delivery to one of your endpoints. | An active webhook endpoint from **Developers > Webhooks**. See [Webhooks and channels](/docs/webhooks-and-channels). |
+| **Schedule** | A cron schedule fires, in your organisation's time zone. | **Every hour**, **Every day**, **Weekdays**, **Weekly on Monday** or **Custom cron**. The dialog shows the next three run times. |
+| **Another flow** | A Run flow or For each step of another flow starts it. | Nothing here. After you create the flow, add the inputs it takes on its trigger step. See [Calling other flows](/docs/flows#calling-other-flows). |
+
+### Starting shapes
+
+Each **Start from** template is laid out top to bottom and already connected:
+
+- **Blank**: the trigger only.
+- **Agent decides, then acts**: an agent step, a condition on its decision, an HTTP request and an emit step.
+- **Human in the loop**: an agent step that recommends, a human approval, an HTTP request and a message.
+- **Request and wait**: an HTTP request, an await event step that waits 30 minutes for a reply on the same correlation ID, and a message.
+- **Notify someone**: a single message step.
+
+## Builder layout
+
+The builder has four areas:
+
+- **Top bar**: a link back to flows, the flow name (you can edit it in place), its status (**Draft**, **Active** or **Paused**), an **Unpublished changes** badge when the draft differs from the live version, and an issues badge when the draft has problems. The right side holds the view switch (**Canvas**, **Code**, **Definition**), **Save draft**, **Validate**, **Test run**, the **More flow actions** menu and **Publish**.
+- **Step palette**, on the left: every step type, grouped, and searchable by name or description in **Find a step**.
+- **Canvas**, in the middle. The canvas tools at the bottom are **Undo**, **Redo**, **Zoom out**, the zoom level, **Zoom in**, **Fit to screen** and **Auto-arrange**.
+- **Inspector**, on the right: the settings of whatever is selected.
+
+The **More flow actions** menu holds **Save draft**, **Version history**, **Flow settings**, **Auto-arrange steps**, **Show live traffic** or **Hide live traffic**, **Pause flow** or **Resume flow**, **Duplicate flow**, **Discard unpublished changes** and **Delete flow**.
+
+On narrow screens:
+
+- The palette becomes a drawer. To open it, click **Show step palette**.
+- The inspector opens as a drawer when you select a step.
+- Button labels collapse to icons. Their names stay available as tooltips and to screen readers.
+- **Validate** moves into the **More flow actions** menu on phones.
+
+### Step cards
+
+Each step on the canvas says what it does in plain words, for example "Texts Phone: New Severity fault in Unit". The values it uses show as chips instead of template code. To see the technical summary, hover over the sentence. A step with a problem has a red border and shows its first problem at the bottom of its card.
+
+## Add and connect steps
+
+### Add a step
+
+The trigger is not in the palette: every flow has exactly one, created with the flow. To change what starts the flow, use the trigger's inspector.
+
+To add a step, do one of the following:
+
+- Drag a step from the palette onto the canvas. It lands where you drop it.
+- Select a step on the canvas, then click a step in the palette. The new step is placed one row down, moved sideways if something is in the way, and connected from the selected step's first free output.
+
+The palette lists every step type under these headings:
+
+| Heading | Steps |
+|---|---|
+| Low-code actions | Record action, HTTP request, Send message, and one entry per enabled MCP connector tool and per HubSpot CRM action that is turned on |
+| Custom code | Code (TypeScript) |
+| AI | Agent step, Knowledge lookup, Jev decision |
+| Control | Condition, Delay, Await event, Run flow, For each |
+| People | Human approval, Hand off |
+| Events | Emit event |
+
+What each step does is in [Step types](/docs/flows#step-types).
+
+### Connect steps
+
+Each step has one input at the top and one or more outputs at the bottom. To connect two steps, do one of the following:
+
+- Drag from an output to another step's input.
+- Click an output, then click an input. To cancel, press Esc.
+- Right-click a step, point to **Connect to**, and select the target step.
+
+Each output can have only one connection, so connecting an output that is already connected replaces its old connection. You cannot connect a step to itself, or connect anything into the trigger.
+
+Most steps have a single output, `out`. These steps have more:
+
+- **Condition**: `true` and `false`.
+- **Human approval**: `approved` and `rejected`.
+- **Jev decision** with a router: `yes` and `no`, or one output per option plus `other`.
+
+Connections are drawn as straight lines with right-angle turns. A step with more than one way out labels each line in words: **Yes** and **No** for a condition, **Approved** and **Rejected** for an approval.
+
+Steps snap to a 20 px grid when you move them. **Auto-arrange** lays the whole flow out in rows by depth from the trigger. Steps that cannot be reached go on the last row.
+
+### Context menus
+
+To open a menu of what you can do with an item, right-click the canvas, a step, the trigger, a connection, an output or a selection of several steps. From the keyboard, focus the item and press Shift+F10 or the menu key. The menus hold these items:
+
+| Item | Menu items |
+|---|---|
+| Step | **Open settings**, **Rename**, **Duplicate**, **Copy**, **Cut**, **Insert step after**, **Insert step before**, **Connect to** (any valid target step), **Values this step provides**, **Used by N later steps** (selects the steps that read its output), **Recent runs of this flow** and **Delete step** |
+| Trigger | **Edit trigger**, **Change trigger type**, **View contract schema** (contract triggers only), **Test run with sample…**, **Copy sample payload** and **Insert step after** |
+| Connection | **Insert step here** (splits the connection), **Change branch** (moves a condition or approval connection to the other output), **Select both ends** and **Delete connection** |
+| Output | **Add step on this branch**, **Connect to existing step** and **Disconnect** |
+| Selection | **Duplicate**, **Copy**, **Cut**, **Align**, **Auto-arrange selection** and delete |
+| Canvas | **Add step here**, **Paste**, **Select all**, **Auto-arrange steps**, **Fit to screen**, **Zoom to 100%**, **Validate flow**, **Test run…**, and labelled **Undo** and **Redo** (for example "Undo delete 3 steps") |
+
+### Select, copy and delete steps
+
+To select several steps, Shift-click, Ctrl-click or ⌘-click them, or Shift-drag a selection box. You can then align them, auto-arrange only the selection, or duplicate, copy, cut or delete them together.
+
+Pasted steps get new IDs and names that end in "(copy)". They keep the connections between them, and a pasted condition that read a copied step reads the copy.
+
+The trigger can never be deleted. If you delete a step whose output later steps use, a notice says how many values depended on it, with **Undo** and **Show affected**.
+
+A flow holds at most 200 steps and 400 connections.
+
+## Edit steps in the inspector
+
+To edit a step, select it. The inspector shows the step's name, any issues with that step, and its settings. Edits apply to the draft as you type, and you can undo them. Each step name must be unique in the flow, because names are the durable checkpoint keys that runs use.
+
+Settings are grouped into sections. Per-step retries and **Keep from agent** sit under **Advanced**, which opens by itself when either is set.
+
+To make the inspector wider, drag its left edge, up to 45% of the window. The arrow keys also move the edge when it has focus. To reset the width, double-click the edge.
+
+What the inspector shows depends on what is selected:
+
+- **A step**: its settings, described in [Step settings](#step-settings).
+- **A connection**: where it goes, which output it leaves from, and **Remove connection**.
+- **Nothing**: the flow panel, with the description, the flow's settings, runs and success rate for the last 24 hours, and the five most recent runs, test runs included. To change the settings, click **Edit settings**.
+
+### Flow settings
+
+To open the flow settings, click **Edit settings** in the flow panel, or click **Flow settings** in the **More flow actions** menu. Settings are saved into the draft, so publish to make them live.
+
+| Setting | Range | Default |
+|---|---|---|
+| **Retries per step** | 0 to 10 | 3 |
+| **Run timeout (minutes)** | 1 to 527,040 (366 days) | 30 |
+| **Concurrency limit** | 1 to 1,000 runs | 20 |
+| **Idempotency key** | A template of up to 500 characters, or empty | Empty (no check) |
+| **Hand off when a run fails** | On or off | Off |
+
+The idempotency key is a template that Weir evaluates when it creates a run, for example `{{ event.data.reservationId }}`. If a non-test run of the same flow with the same key was created inside the workspace's idempotency window, and has not failed or been cancelled, no new run starts. To turn the check off, leave the key empty.
+
+**Hand off when a run fails** hands a failed run's conversation to your team through the workspace's hand-off settings. Agents stop replying to it until someone gives it back. The flow panel shows this setting as **Hand off on failure**. See [Hand-offs](/docs/hand-offs).
+
+### Step settings
+
+Steps that call other systems also have **Retries for this step**, which overrides the flow's retry count. Leave it empty to use the flow's default.
+
+| Step | Settings |
+|---|---|
+| Trigger | **Starts when** (**A contract is called**, **An event is published**, **A webhook is received**, **A schedule fires** or **Another flow runs it**). Then the **Contract**, **Event name**, **Webhook event name** or **Cron expression**; or, for another flow, the **Call event name** and its inputs, built like contract fields. **Only when (optional)** is a filter on the event: unmatched events are recorded but start no run, and calls from other flows do not check it. |
+| Record action | **System** (PMS or Work orders), **Operation** (Get, Create, Update, Delete), **Object** (for example `reservation`), **Record key**, and **Fields** for Create and Update. |
+| HTTP request | **Method** (GET, POST, PUT, PATCH, DELETE), **URL** (must start with `https://` and a literal host name), **Connection** (stored credentials), **Headers** and **Body template**. Credential headers (`Authorization`, `Proxy-Authorization`, `Cookie`) are refused: put credentials in a connection. |
+| Send message | **Channel** (Same as conversation, WhatsApp, SMS, Email, Web chat), **To**, **Message** (up to 4,000 characters) and **Keep from agent**. WhatsApp, SMS and Email go through HubSpot and add **HubSpot connection** ("Oldest one that can send it" by default), **Send from** once a connection is chosen ("Any of its accounts" by default) and **Attachments (optional)**: links to files in your HubSpot file manager, one per line, up to 5. For these channels, **To** is the guest's email address or phone number, or a HubSpot conversation ID. The inspector warns when no active HubSpot connection can send on the channel, and that HubSpot does not send WhatsApp messages through its API yet. |
+| Code (TypeScript) | **TypeScript** source in a code editor, and **Time limit (ms)**, up to 10,000. Code runs in a sandboxed V8 isolate with 128 MB and no network except stored connections. In the editor, Tab moves focus out and Ctrl+] indents. |
+| Agent step | **Agent** (agents with a model only; a [decision agent](/docs/agents#jev-and-flows) cannot decide a step), **Instruction for this step** (up to 4,000 characters) and **Allowed decisions** (1 to 20 lower-case codes such as `approve_free`, comma separated). Optional: **How it writes in this step** changes the tone, length, chat or email, reply language, spelling, emoji, date formats and sign-off of text it writes for a guest. It also takes guidance, words and phrases to use or avoid (one per line), and up to 5 example replies separated by a line of `---`. See [How it replies](/docs/agents#how-it-replies). |
+| Knowledge lookup | **Sources** (select up to 20), **Query** and **Chunks to return** (1 to 20, default 3). See [Knowledge sources](/docs/knowledge-sources). |
+| Jev decision | **Data for Jev**, **Questions** (add with **Add question**), **Route on** and, for a yes or no router, **Yes needs at least (%)**. See [Jev decision](/docs/flows#jev-decision). |
+| Condition | **When the output of** (only steps that run before this one are listed), **Field**, **Comparison** (equals, does not equal, is one of) and **Value**. A new condition reads the most recent agent step's `decision`. |
+| Delay | **Wait for**: a duration or an `until` expression. See [Delays](#delays). |
+| Await event | **Event to wait for**, **Match on** (the same correlation ID, or a data path such as `data.reservationId`) and **Time out after**. |
+| Human approval | **Title in the inbox**, **Details for the approver** (optional), **Fields the approver can change**, **Who can decide** (Approver, Admin or Owner) and **SLA** (15 min, 1 hour, 4 hours or 24 hours). |
+| Emit event | **Event name**, **Topic (added to payload)** and **Data** (add a row per key with **Add field**). The inspector shows which flows and agents the event will trigger. |
+| MCP tool | The connector tool (an MCP server's tool or a [HubSpot CRM action](/docs/hubspot#crm-actions)) and one field per argument of its schema. Arguments an admin locked in the tool's [policies](/docs/mcp-server#locked-arguments) have no field. They are listed under **Locked arguments**, because every call uses the admin's value. |
+| Run flow | **Flow to run** (flows with a Called by a flow or contract trigger, other than this one; unpublished and paused flows are marked), with **Open flow**. **Inputs**, one field per input of that flow, with optional ones marked "(optional)". **Then** (Wait for it to finish, or Start it and carry on) and, when it waits, **If it fails** (Fail this step, or Carry on and report it). |
+| For each | **List** (a list from the trigger or an earlier step), **Flow to run**, **Inputs** (which can also read **Each item**), **Runs at once** (1 to 20, default 5), **Most items** (up to 100, the default) and **If an item fails** (Fail this step, or Carry on and report it). |
+| Hand off | **Reason** ("Why a person is needed. Shown in the bell, the Teams card and the HubSpot comment."), **Summary (optional)** and **Points (the bell always rings)**: **HubSpot thread** and **Microsoft Teams**, both selected by default. It uses the hand-off settings in **Settings > Integrations**. See [Hand-offs](/docs/hand-offs). |
+
+When you change **Starts when** on the trigger, the builder resets the trigger's name and renames the trigger step to match. The trigger step and the flow's trigger must always agree.
+
+## Templates and values
+
+Most text settings are **templates**: plain text with `{{ path }}` placeholders that Weir fills in when the step runs. A placeholder holds exactly one path. There are no operators, functions or defaults inside it, and nothing is ever evaluated as code.
+
+A path starts at one of three roots:
+
+| Root | Reads | Example |
+|---|---|---|
+| `event` | The event that started the run: `id`, `name`, `ts`, `data`, `source`, `correlationId`, `causationId`, `hop`, `test`, `meta`, `contractId`, `contractVersion`, `idempotencyKey` | `{{ event.data.reservationId }}` |
+| `steps["Step name"]` | The output of an earlier step, by its name | `{{ steps["Classify request"].decision }}` |
+| `run` | The run itself: `id`, `flowId`, `flowVersion`, `correlationId`, `hop`, `test`, `startedAt` | `{{ run.correlationId }}` |
+
+A For each step's inputs can also start at `item`, the list item the run is for, such as `{{ item.unitId }}`. No other setting can read it.
+
+After the root, use `.name` for fields, `["any name"]` for names with spaces or symbols, and `[0]` for list items. Unknown roots, and unknown event or run fields, are errors. You find a typo before you publish, not during a run.
+
+These examples show a message, a step output and a list item:
+
+```text title="Examples"
+Hi {{ event.data.guestName }}, your early check-in at {{ event.data.unit }} is confirmed.
+{{ steps["Look up reservation"].arrival }}
+{{ event.data.items[0].sku }}
+```
+
+Weir writes values as follows:
+
+- A template that is exactly one placeholder keeps the value's type, so a number stays a number and an object stays an object.
+- Inside longer text, strings are inserted as they are, numbers and booleans in their JSON form, objects and lists as JSON, and a null as nothing.
+- A path that is not found renders as null and adds a warning to the step's log, such as `event.data.unit was not found; used null instead.` Warnings name the path, never the value.
+- HTTP steps encode for you. Values in the URL are percent-encoded and values in a JSON body are JSON-escaped, so data from an event cannot break out of a string or change where a request goes.
+
+### The value picker
+
+You rarely need to type paths. To open the value picker, click an empty template field, type `{{`, or click the field's **Insert value** button. It offers these groups:
+
+- **Each item**: in a For each step's inputs only, the list item the run is for, or any field of it.
+- **Trigger**: the event's fields. The `data` fields come from the trigger contract when the flow starts from a contract, or from its inputs when another flow calls it.
+- **Earlier steps**: only steps that run before this one on the same path. Steps further down, on another branch or not connected are never offered.
+- **This run**: the `run` fields.
+
+Fields are sorted by type into **Fits** and **Other fields**; for example, a date setting only takes a date. Sample values come from the flow's newest test run.
+
+A chosen value appears as a chip. The `{ }` toggle switches the field to its raw text. If the step a chip reads is deleted, renamed or moved below the reader, the chip is struck through with a **Replace** button, and validation reports it as an error.
+
+### Trigger filters
+
+**Only when (optional)** on the trigger takes a small expression on the event. These examples filter on the channel, the length of stay and the priority:
+
+```text title="Filter examples"
+event.data.channel == "WhatsApp"
+event.data.nights in [1, 2, 3] && event.data.unit != null
+event.data.priority == "high" || event.data.vip == true
+```
+
+The rules are:
+
+- Comparisons are `==`, `!=` and `in [ … ]`, joined with `&&` and `||`. `&&` binds tighter, and parentheses are not supported.
+- Values are double-quoted strings, numbers, `true`, `false` and `null`.
+- Values compare strictly: `"1"` does not equal `1`.
+- A missing path is `null`.
+
+### Delays
+
+**Wait for** on a delay step accepts three forms:
+
+- A shorthand: `30s`, `15m`, `2h`, `3d`.
+- An ISO 8601 duration in days, hours, minutes and seconds: `PT15M`, `P1DT2H`.
+- A date from the run, with an optional offset: `until {{ event.data.arrival }} - 3d`. A date without a time means midnight in your organisation's time zone. A target in the past continues at once. A value that is not a date fails the step.
+
+The longest delay is 365 days. Delays are durable, survive restarts and count towards the run timeout.
+
+## Branches
+
+A condition reads one field of an earlier step's output and continues on `true` or `false`. It can read only a step that runs before it, not the trigger. The comparison is on text: numbers and booleans compare by their JSON text, so `true` and `3` work as values. A null, object or list matches no value.
+
+A human approval continues on `approved` or `rejected` once someone decides in the approvals inbox. The `approved` connection is required. With no `rejected` connection, a rejection ends the run as rejected. See [Approvals](/docs/approvals).
+
+Branch names show on the step's outputs, and on a connection while it is selected. Branches can meet again lower down. Loops cannot: a connection back to an earlier step is an error ("This flow loops back to an earlier step. Remove that connection to publish.").
+
+## Fix validation issues
+
+The builder checks the draft about 400 milliseconds after each edit. Problems show in three places:
+
+- The step gets a red border, and its inspector lists its own issues.
+- The issues badge in the top bar counts them.
+- **Validate** opens the full list on demand.
+
+To find and fix a problem:
+
+1. Click the issues badge, or click **Validate**.
+2. Next to an issue, click **Go to**. The builder selects the step and centres it.
+3. Fix the setting that the inspector marks.
+
+Errors block publishing. Warnings do not, but the publish dialog lists them so you see them before going live. A draft with errors can still be saved and still shows in the **Code** view: you need a valid definition only to publish.
+
+The following table shows some of the messages. The full list of rules is in [Validation](/docs/flows#validation).
+
+| Level | Message |
+|---|---|
+| Error | A flow needs exactly one trigger. / Connect the trigger to the first step. |
+| Error | The condition reads a step that does not run before it. |
+| Error | `{contract} is {risk} risk: add an approval before {step}.` The flow starts from a contract at or above the **Flows need human approval for** level in Guardrails, and a step with a side effect can run before any approval. |
+| Error | `{agent} uses {provider}, which is not connected.` |
+| Error | A template references a step that no longer exists, does not run before the reader, lacks that field, or has the wrong type. |
+| Error | `A flow cannot run itself. Choose another flow.` / `{flow} is not published yet. Publish it first.` / `Set {input}: the flow needs it.` (Run flow and For each) |
+| Error | `No active HubSpot connection can send SMS messages. Connect HubSpot in Settings > Integrations, with this channel in one of its inboxes.` (and the same for emails and WhatsApp messages) |
+| Warning | `{flow} is paused, so this step will fail until it is turned on.` |
+| Warning | `HubSpot does not let apps send WhatsApp messages through its API yet, so this step fails until it does. Send an SMS or email instead, or reply from the HubSpot inbox.` |
+| Warning | `"{name}" is not connected to the trigger and will never run.` |
+| Warning | `The {port} branch is not connected; the run will end there.` |
+| Warning | `Two steps are named "{name}". Step names are durable checkpoint keys and must be unique.` |
+| Warning | No knowledge sources selected. |
+| Warning | `No active webhook sends {name}. Create one in Developers.` |
+
+## Keyboard shortcuts
+
+The whole builder works without a mouse. Tab and Shift+Tab move between steps, connections and controls, and every focused item shows a visible outline. Shortcuts use ⌘ on a Mac and Ctrl elsewhere; both are accepted.
+
+| Keys | Action |
+|---|---|
+| Ctrl+S | Save the draft (works even while you type in a field) |
+| Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | Undo and redo |
+| Ctrl+D | Duplicate the selected step |
+| Ctrl+A | Select all steps |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut and paste steps |
+| F2 | Rename the selected step in place |
+| Delete or Backspace | Remove the selected step or connection |
+| Arrow keys | Move the selected step |
+| Enter | Select the focused step |
+| Shift+1 | Fit the canvas to the screen |
+| Shift+0 | Zoom to 100% |
+| Esc | Clear the selection, or cancel a connection in progress |
+| Shift+F10 or the menu key | Open the context menu for the focused step, connection or canvas |
+
+Apart from Save, shortcuts do nothing while you type in a field, and none work while a dialog or menu is open. To connect steps from the keyboard, open a step's context menu and use **Connect to**. The full list is also in the **Keyboard shortcuts** dialog, which you can open from the account menu or the command palette.
+
+## Test runs
+
+A **test run** runs the current draft on a trigger payload you provide, without publishing it. Use it after each meaningful change.
+
+<Callout title="Side effects are real" tone="warning">
+Record, HTTP and web chat message steps run for real in a test run. Point a test at systems where a real call is acceptable.
+</Callout>
+
+To start a test run:
+
+1. Click **Test run**.
+2. In **Trigger payload**, edit the sample JSON. The sample is built from the trigger contract's fields, and the payload must be a JSON object.
+3. Click **Start test run**.
+4. To follow the run, click the link in the confirmation message.
+
+If you have unsaved edits, the builder saves the draft first. A draft with errors can still be tested ("The run may stop at a broken step"), as long as it can be read as a definition. Testing needs permission to send events as well as to edit flows.
+
+A test run behaves as follows:
+
+- The test event goes through the gateway like any other event, marked as a test and attributed to you. If a gateway check blocks it, no run starts and the dialog lists the checks.
+- A run starts on this flow only, using the draft as it was saved. Other flows that listen to the same event are routed as usual. This flow's trigger filter is not applied, because you asked for this run.
+- The run is labelled "test" everywhere and raises no notifications. Its approvals show a **Test** badge and can be decided as usual.
+- Messages through HubSpot (replies, email, SMS and WhatsApp) are recorded but never sent.
+- MCP tool steps call only read-only tools.
+- Emit steps are not sent, and Hand off steps hand nothing off.
+- Run flow and For each steps start test runs of the flows they call, whose steps follow the same rules.
+
+The full list is in [Testing a flow](/docs/flows#testing-a-flow).
+
+### Live traffic
+
+With **Show live traffic** on (the default), each step shows a badge. While runs are at that step, the badge says `{n} live`. Otherwise it shows the number of executions in the last hour, in red when any failed. Hover over the badge for the detail. Connections that running runs are crossing pulse. With live traffic on, you can watch a test run move across the canvas.
+
+To turn live traffic off, click **Hide live traffic** in the **More flow actions** menu.
+
+## The Code and Definition views
+
+The view switch in the top bar changes how the draft is shown. Both views are read-only:
+
+- **Definition** shows the versioned definition as JSON: `id`, `name`, `version`, `status`, `trigger`, `settings`, `nodes` and `edges`. This is exactly what publishing stores. To put it on your clipboard, click **Copy**.
+- **Code** shows the same definition as TypeScript written with the [TypeScript SDK](/docs/typescript-sdk). It is generated from the canvas, so the code builds the same definition again. Every step carries its `id`, and comments mark loops, unconnected steps and validation errors. To take it with you, click **Copy** or **Download .ts**.
+
+You can't edit the code in the builder: edits happen on the canvas, and the **Code** view follows them. Code kept in a repository can replace the draft through the API, with the SDK's `flows.push()`. When that happens while you have the flow open, your next save fails with "Someone saved a newer version of this draft. Reload to see it." Reload to see the pushed draft. For details, see [Flows in code](/docs/typescript-sdk#flows-in-code).
+
+## Save a draft
+
+The builder saves when you ask it to, not on every keystroke. To save, click **Save draft** or press Ctrl+S. The builder also saves unsaved edits before a test run or a publish.
+
+If you try to leave the page with unsaved edits, the builder asks **Leave without saving?**. Click **Keep editing** to stay, or **Leave** to lose the edits. If you navigate away in a way the builder cannot intercept, such as from the command palette, it saves the draft on the way out.
+
+Drafts carry a revision. If someone else saved the same draft since you opened it, your save is refused, and a dialog explains that the draft changed elsewhere:
+
+- **Reload draft** loads their version. Your unsaved changes here are lost.
+- **Keep editing** keeps your changes on screen, so you can copy what you need first.
+
+To throw away the draft, click **Discard unpublished changes** in the **More flow actions** menu. The canvas returns to the live version, or to the last saved draft before the first publish. You cannot undo this.
+
+## Publish a version
+
+To publish the draft:
+
+1. Click **Publish**. The dialog checks the draft again. If there are errors, it shows them under **Fix errors before publishing** instead.
+2. Review what changed against the live version: steps added, removed and changed, connections changed, steps moved, and whether the name, description, trigger or settings changed.
+3. Review any warnings.
+4. Optional: in **Change note (optional)**, enter up to 500 characters about what changed and why. The note shows in version history and on the audit trail.
+5. Click **Publish** to confirm.
+
+The builder shows "v`{n}` is live". The first publish makes the flow active, so matching events start runs. Later publishes affect new runs only: runs already in flight stay pinned to the version they started on. A publish identical to the live version is refused ("Nothing to publish").
+
+Published versions are immutable. **Version history** in the **More flow actions** menu lists every version, with who published it, when, and how many runs used it. **Restore to draft** loads an old version into the editor as one undo step; publish it to make it live again as a new version. **Pause flow** stops new runs without unpublishing, and **Resume flow** starts routing again. Every publish, pause, resume and delete is recorded on the [audit trail](/docs/audit-trail). See [Versions and rollbacks](/docs/versions-and-rollbacks).
+
+## What's next
+
+<Cards>
+<Card href="/guides/build-a-flow-on-the-canvas" title="Build a flow on the canvas" icon="branch">A guided first flow, from trigger to publish.</Card>
+<Card href="/docs/flows" title="Flows" icon="book">Triggers, step types, runs, retries and timeouts.</Card>
+<Card href="/docs/typescript-sdk" title="TypeScript SDK" icon="code">The library behind the Code view.</Card>
+<Card href="/docs/versions-and-rollbacks" title="Versions and rollbacks" icon="clock">Pinned runs and restoring old versions.</Card>
+</Cards>

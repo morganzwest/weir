@@ -1,0 +1,58 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "stream",
+  "globalPassThroughEnv": ["LOG_LEVEL", "OTEL_*"],
+  "tasks": {
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
+    "typecheck": {
+      "dependsOn": ["transit"],
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["transit"],
+      "outputs": []
+    },
+    "test:integration": {
+      "dependsOn": ["transit"],
+      "outputs": [],
+      "cache": false,
+      "passThroughEnv": [
+        "WEIR_TEST_POSTGRES_IMAGE",
+        "WEIR_TEST_SANDBOX_IMAGE",
+        "TESTCONTAINERS_*",
+        "DOCKER_HOST",
+        "DOCKER_TLS_VERIFY",
+        "DOCKER_CERT_PATH",
+        "DOCKER_CONFIG",
+        "DOCKER_CONTEXT",
+        "DOCKER_AUTH_CONFIG"
+      ]
+    },
+    "test:e2e": {
+      "outputs": ["playwright-report/**", "test-results/**"],
+      "cache": false,
+      "passThroughEnv": [
+        "CI",
+        "WEB_E2E_BASE_URL",
+        "WEB_E2E_PORT",
+        "WEB_E2E_WORKERS",
+        "WEB_E2E_DATABASE",
+        "WEB_E2E_PG_CONTAINER",
+        "NEXT_TELEMETRY_DISABLED",
+        "PLAYWRIGHT_*",
+        "PWDEBUG",
+        "DEBUG"
+      ]
+    },
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

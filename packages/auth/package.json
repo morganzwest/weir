@@ -1,0 +1,37 @@
+{
+  "name": "@weir/auth",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Better Auth config and authorisation",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./authz": "./src/authz.ts",
+    "./email": "./src/email.ts",
+    "./password": "./src/password.ts",
+    "./two-factor-policy": "./src/two-factor-policy.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "devDependencies": {
+    "@weir/config": "workspace:*",
+    "@weir/testing": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/nodemailer": "^8.0.2",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@better-auth/passkey": "1.7.29",
+    "@weir/db": "workspace:*",
+    "@weir/schemas": "workspace:*",
+    "better-auth": "^1.7.29",
+    "drizzle-orm": "^0.45.4",
+    "nodemailer": "^10.6.3",
+    "zod": "catalog:"
+  }
+}

@@ -1,0 +1,64 @@
+import { flow, contract } from "@weirlabs/sdk";
+
+// Maintenance triage · v1
+// Classifies a reported fault, raises a work order, asks the dispatch flow for a contractor and waits for the confirmation.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Maintenance triage",
+  trigger: contract("guest.issue.report", { contractId: "ctr_01kbqz3t5ee8j9w0r5w1y2z302" }),
+  retries: 3,
+  timeout: "60m",
+  concurrency: 10,
+  idempotencyKey: (event) => `${event.data.reservationId}:${event.data.category}`,
+}, ({ event, step }) => {
+  const classifySeverity = step.agent("Classify severity", {
+    id: "n2",
+    agentId: "ag_01kbqz3t5ee8j9w0r5w1y2z302",
+    instruction: "Classify the fault as urgent, standard or cosmetic using the SLA.",
+    decisions: ["urgent", "standard", "cosmetic"],
+  });
+  const createWorkOrder = step.record("Create work order", {
+    id: "n3",
+    connector: "work_orders",
+    op: "create",
+    object: "work_order",
+    fields: {
+      category: event.data.category,
+      description: event.data.description,
+      reservationId: event.data.reservationId,
+      severity: classifySeverity.decision,
+      unit: event.data.unit,
+    },
+  });
+  step.emit("Request contractor dispatch", {
+    id: "n4",
+    event: "maintenance.dispatch.requested",
+    data: {
+      category: event.data.category,
+      conversationId: event.data.conversationId,
+      severity: classifySeverity.decision,
+      unit: event.data.unit,
+      workOrderId: createWorkOrder.workOrderId,
+    },
+  });
+  const awaitDispatchConfirmation = step.waitForEvent("Await dispatch confirmation", {
+    id: "n5",
+    event: "maintenance.dispatch.confirmed",
+    match: "correlationId",
+    timeout: "PT30M",
+  });
+  step.emit("Ask Guest Experience to update guest", {
+    id: "n6",
+    event: "guest.reply.requested",
+    topic: "maintenance",
+    data: {
+      contractor: awaitDispatchConfirmation.data.contractor,
+      conversationId: event.data.conversationId,
+      eta: awaitDispatchConfirmation.data.eta,
+      guestName: event.data.guestName,
+      reservationId: event.data.reservationId,
+      unit: event.data.unit,
+      workOrderId: awaitDispatchConfirmation.data.workOrderId,
+    },
+  });
+});

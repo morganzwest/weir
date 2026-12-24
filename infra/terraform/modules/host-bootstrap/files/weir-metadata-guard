@@ -1,0 +1,47 @@
+#!/bin/sh
+# Installed as /usr/local/sbin/weir-metadata-guard by bootstrap.sh and run at every boot by
+# weir-metadata-guard.service, before Docker starts (docs/adr/0001-egress.md).
+#
+# Refuses forwarded traffic to the instance metadata service (169.254.169.254) from every container
+# network. A network with a gateway (edge, Docker's default bridge) would otherwise reach it, and
+# on AWS that hands out the instance role's credentials. With --allow-egress, the compose `egress`
+# network (bridge weir-egress) is the one exception: on AWS, Postgres's archive_command and the
+# walg job use the instance role through IMDSv2 (hop limit 2). The host's own traffic is untouched.
+#
+# Rules live in their own chain, jumped to from DOCKER-USER (which Docker evaluates before its own
+# rules and never flushes). Idempotent: re-running rebuilds the chain.
+
+set -eu
+
+allow_egress=false
+case "${1:-}" in
+  --allow-egress) allow_egress=true ;;
+  "") ;;
+  *)
+    echo "usage: weir-metadata-guard [--allow-egress]" >&2
+    exit 64
+    ;;
+esac
+
+readonly METADATA=169.254.169.254/32
+readonly CHAIN=WEIR-METADATA
+
+ipt() { iptables -w 10 "$@"; }
+
+ipt -N "${CHAIN}" 2>/dev/null || ipt -F "${CHAIN}"
+if [ "${allow_egress}" = true ]; then
+  ipt -A "${CHAIN}" -i weir-egress -j RETURN
+fi
+# A TCP reset makes SDK credential chains fail fast instead of waiting for a timeout.
+ipt -A "${CHAIN}" -p tcp -j REJECT --reject-with tcp-reset
+ipt -A "${CHAIN}" -j DROP
+
+# Docker creates DOCKER-USER (and the FORWARD jump to it) when it starts; creating it first is
+# supported and closes the window between Docker starting containers and this rule existing.
+ipt -N DOCKER-USER 2>/dev/null || true
+if ! ipt -C DOCKER-USER -d "${METADATA}" -j "${CHAIN}" 2>/dev/null; then
+  ipt -I DOCKER-USER 1 -d "${METADATA}" -j "${CHAIN}"
+fi
+ipt -C FORWARD -j DOCKER-USER 2>/dev/null || ipt -I FORWARD 1 -j DOCKER-USER
+
+echo "weir-metadata-guard: instance metadata refused for container networks (egress allowed: ${allow_egress})"

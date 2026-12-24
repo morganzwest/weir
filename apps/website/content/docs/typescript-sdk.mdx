@@ -1,0 +1,1554 @@
+export const meta = {
+  description: 'Reference for @weirlabs/sdk, the TypeScript package for Weir: a typed client for the HTTP API, helpers that sign and verify webhooks, and a library that describes flows as code and pushes them to your workspace.',
+  updated: '2026-12-13',
+};
+
+`@weirlabs/sdk` is the TypeScript package for Weir. This page is the reference for developers who call Weir from their own services. The package does three things:
+
+- **Calls the HTTP API v1.** You publish and list events, call and list contracts, follow, wait for, and act on runs, read and decide approvals, list agents, read and verify the audit ledger, and follow live updates as they happen. Every method is typed, retries rate-limited calls, and turns API errors into one error class.
+- **Signs and verifies webhook deliveries** with the same rules the platform applies to the `Weir-Signature` header.
+- **Describes flows as code, and puts them in your workspace.** A flow written with the SDK builds the same versioned definition that the canvas builds. `flows.push()` saves it as a draft and can publish it, so you can keep flows in a repository and release them from CI. For details, see [Flows in code](#flows-in-code).
+
+The SDK is version 0.2.0. For what changed since 0.1.0, see the [changelog](/docs/changelog#13-december-2026). The SDK has no command-line tool: you call its methods from your own scripts, for example in a CI job.
+
+## Before you begin
+
+To use the SDK, you need the following:
+
+- **Node.js 20 or later.** The package also runs in Deno, Bun, and edge runtimes, because it uses only the global `fetch` and Web Crypto.
+- **A project that uses ES modules.** The package is ESM only. It ships its own type declarations and has no runtime dependencies.
+- **A Weir API key** with the scopes your calls need. Owners and Admins create keys in the console. For the scope of each method, see [Scopes each method needs](#scopes-each-method-needs).
+
+## Install the SDK
+
+To work with Weir from a terminal or CI without writing code, use the [Weir CLI](/docs/cli), which is built on this SDK.
+
+To install the package, run the command for your package manager:
+
+<CodeTabs label="Package manager">
+
+```bash tab=npm
+npm install @weirlabs/sdk
+```
+
+```bash tab=pnpm
+pnpm add @weirlabs/sdk
+```
+
+```bash tab=yarn
+yarn add @weirlabs/sdk
+```
+
+```bash tab=bun
+bun add @weirlabs/sdk
+```
+
+```bash tab=deno
+deno add npm:@weirlabs/sdk
+```
+
+</CodeTabs>
+
+Every package manager installs the package from npm, including Deno through its `npm:` specifier.
+
+The package is free to install and use. For the terms of the version you install, see the `LICENSE` file in the package. Before version 0.2.0 the package was called `@weir/sdk`.
+
+The package has two entry points:
+
+| Import | What it holds |
+|---|---|
+| `@weirlabs/sdk` | The API client, errors, webhook helpers, the flow library, and every type |
+| `@weirlabs/sdk/codegen` | `generateSdkCode`, which writes a flow definition as SDK code |
+
+## Create a client
+
+The client needs an API key and the API origin. Each key belongs to one workspace, so the client always acts in that workspace.
+
+1. In the console, go to **Developers > API keys** and click **Create key**.
+2. Select the scopes your code needs, and then click **Create key**.
+3. Copy the key. It starts with `cdt_` and is shown only once.
+4. Store the key in your secret manager. Keep it on your server.
+5. Create the client, passing the key from wherever you keep secrets.
+
+The SDK doesn't read environment variables itself. The following example reads the key from a variable named `WEIR_API_KEY` and exports one shared client:
+
+```ts title="weir.ts"
+import { WeirClient } from '@weirlabs/sdk';
+
+const apiKey = process.env.WEIR_API_KEY;
+if (!apiKey) throw new Error('Set WEIR_API_KEY to a Weir API key.');
+
+export const weir = new WeirClient({
+  apiKey,
+  baseUrl: 'https://api.weir.morganwest.me',
+});
+```
+
+The constructor throws a `TypeError` when `apiKey` or `baseUrl` is empty. It removes a trailing slash from `baseUrl`.
+
+### Client options
+
+The `WeirClient` constructor takes these options:
+
+| Option | Type | Default | What it does |
+|---|---|---|---|
+| `apiKey` | `string` | Required | A workspace API key (`cdt_…`), sent as `Authorization: Bearer` on every request. |
+| `baseUrl` | `string` | Required | The API origin, `https://api.weir.morganwest.me`. |
+| `maxRetries` | `number` | `2` | Retries after a `429` or `503`, so at most three attempts. `0` turns retries off. |
+| `maxRetryDelayMs` | `number` | `30000` | The longest wait between two attempts, in milliseconds. |
+| `timeoutMs` | `number` | `30000` | The timeout of each attempt, in milliseconds. |
+| `fetch` | `typeof fetch` | Global `fetch` | A different `fetch`, for example one with a proxy agent. |
+| `sleep` | `(ms) => Promise<void>` | `setTimeout` | How the client waits between retries. Tests pass a fake so that they don't wait. |
+
+### Scopes each method needs
+
+A key carries one or more scopes, which you select when you create it. A call with a key that lacks the scope fails with `403 forbidden`.
+
+| Method | Scope |
+|---|---|
+| `events.publish` | `events:write`. When the event name is a contract, the key also needs `contracts:call`. |
+| `events.get`, `events.list`, `events.all` | `runs:read` |
+| `contracts.call` | `contracts:call` |
+| `contracts.list` | `flows:read`, which lists every contract, or `contracts:call`, which lists only the active contracts the key may call |
+| `runs.list`, `runs.all`, `runs.get`, `runs.wait` | `runs:read` |
+| `runs.retry`, `runs.cancel` | `runs:write` |
+| `approvals.list`, `approvals.all`, `approvals.get` | `runs:read` or `approvals:write` |
+| `approvals.decide` | `approvals:write` |
+| `ledger.list`, `ledger.all`, `ledger.verify` | `ledger:read` |
+| `agents.list` | `flows:read` |
+| `flows.list`, `flows.get`, `flows.versions`, `flows.version` | `flows:read` |
+| `flows.create`, `flows.validate`, `flows.saveDraft` | `flows:write` |
+| `flows.publish` | `flows:publish` |
+| `flows.push` | `flows:read` and `flows:write`. To publish as well, the key also needs `flows:publish`. |
+| `stream` | `runs:read` for the `events`, `runs`, and `approvals` topics, `approvals:write` for `approvals`, and `ledger:read` for `ledger` |
+
+The three flow scopes let you give each job only what it needs. For example, a pull request check that validates and saves drafts gets `flows:read` and `flows:write`, and only the release job on your main branch gets `flows:publish`. A key with a flow scope follows the same rules as the flow builder: its drafts are validated the same way, and the [audit trail](/docs/audit-trail) records the key as the actor.
+
+You can also limit a key to a list of contracts by selecting **Only these** under **Contracts this key can call**. The gateway's Permission check refuses calls to any other contract with `422 gateway_blocked`. It does the same when `events.publish` sends a contract's event with a key that lacks `contracts:call`.
+
+## Retries and timeouts
+
+The client retries a response with status `429` (too many requests) or `503` (unavailable), and nothing else:
+
+1. If the response has a `Retry-After` header, the client waits that long. The header can be seconds or an HTTP date.
+2. Otherwise, the client backs off exponentially from 500 ms (500 ms, then 1 s, then 2 s, and so on), with up to 25% random jitter.
+3. No wait is longer than `maxRetryDelayMs`.
+4. After `maxRetries` retries, the client throws a `WeirApiError` for the last response. It sets `retryAfter` when the API sent one.
+
+Each attempt has its own timeout (`timeoutMs`). When the timeout runs out, `fetch` rejects with a `TimeoutError` and the client doesn't retry. The client doesn't retry network failures either, such as DNS errors or a reset connection: you get the error that `fetch` threw. Methods that take a `signal` combine it with the timeout, so you can cancel a call yourself.
+
+<Callout title="A retried publish is safe only with an idempotency key" tone="warning">
+A `429` from `events.publish` or `contracts.call` means the gateway blocked and stored the event, so a retry is safe. A timeout or network error is different: the API might have accepted the event before the connection dropped. Send an `idempotencyKey` with every publish you might repeat. For details, see [Idempotency keys](#idempotency-keys).
+</Callout>
+
+## Events
+
+The `events` methods publish events through the gateway and read them back. For what an event is, see [Events](/docs/events).
+
+### events.publish
+
+```ts
+events.publish(input: PublishEventInput, options?: PublishOptions): Promise<PublishEventAccepted>
+```
+
+Publishes an event through the gateway checks (`POST /v1/events`). Weir stores an accepted event, writes it to the ledger, and routes it to every flow and agent that listens for it. The API answers `202 Accepted` with the event, the runs it started, and the result of every check.
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `input.name` | `string` | Lowercase words separated by dots, at most 200 characters, for example `guest.checkin.early_request`. |
+| `input.data` | `Record<string, unknown>` | The event data, a JSON object. Defaults to `{}`. At most 256 KiB. Validated against the contract when the name is a contract. |
+| `input.correlationId` | `string` | Joins the event to an existing correlation (`cor_…`). Omit it to start a new one. |
+| `input.causationId` | `string` | The event (`evt_…`) that caused this one, for the causation trace. |
+| `options.idempotencyKey` | `string` | Sent as `Idempotency-Key`. 1 to 255 printable ASCII characters. |
+| `options.signal` | `AbortSignal` | Cancels the call. |
+
+The method returns a `PublishEventAccepted`:
+
+```ts
+interface PublishEventAccepted {
+  event: WeirEvent;          // the stored event, status "accepted"
+  runs: { id: string }[];    // runs the event started (run_…), possibly none
+  checks: ProblemCheck[];    // every gateway check, in order
+}
+```
+
+The method doesn't return a blocked event. Instead, it throws a `WeirApiError`:
+
+- `422` with code `gateway_blocked` when a gateway check blocked the event.
+- `429` with code `rate_limited` when the Rate limit check blocked it.
+
+Weir still stores the blocked event, and its ID is in `error.problem.eventId`.
+
+The following example publishes an event with an idempotency key and logs the IDs of the event and its runs:
+
+```ts
+const accepted = await weir.events.publish(
+  {
+    name: 'guest.checkin.early_request',
+    data: { reservationId: 'HH-24811', requestedTime: '12:30' },
+  },
+  { idempotencyKey: 'HH-24811:early-checkin' },
+);
+
+console.log(accepted.event.id, accepted.runs.map((run) => run.id));
+```
+
+### events.get
+
+```ts
+events.get(id: string): Promise<{ event: WeirEvent; runs: { id: string }[] }>
+```
+
+Reads a stored event, accepted or blocked, with its checks and the runs it started (`GET /v1/events/{id}`). Use it to look up the event behind a blocked call or a run. Throws `404 not_found` when the workspace has no such event.
+
+The following example reads an event and logs why it was blocked:
+
+```ts
+const { event, runs } = await weir.events.get('evt_01jf8q2k9m3n4p5q6r7s8t9v0w');
+if (event.status === 'blocked') console.log(event.reason, event.checks);
+```
+
+A `WeirEvent` has these fields:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | `string` | `evt_…` |
+| `orgId`, `workspaceId` | `string` | Where the event lives |
+| `ts` | `string` | ISO 8601, UTC |
+| `name` | `string` | The event name |
+| `data` | `Record<string, unknown>` | The event data |
+| `source` | Object | `kind`, an optional `id`, and `label`: who or what published the event (`api` for API keys) |
+| `correlationId` | `string` | `cor_…` |
+| `causationId` | `string` or `null` | The event that caused this one |
+| `hop` | `number` | How many events deep in the chain the event is |
+| `status` | `'accepted'` or `'blocked'` | The gateway's decision |
+| `reason` | `string` or `null` | Why the event was blocked |
+| `checks` | `ProblemCheck[]` | Every check result |
+| `contractId`, `contractVersion` | `string`, `number`, or `null` | Set when the event is a contract call |
+| `idempotencyKey` | `string` or `null` | The key the event was published with |
+| `test` | `boolean` | `true` for events of test runs |
+| `meta` | `Record<string, unknown>` | Extra metadata |
+
+### events.list
+
+```ts
+events.list(query?: ListEventsQuery): Promise<Page<EventSummary>>
+```
+
+Returns one page of the workspace's events, accepted and blocked, newest first (`GET /v1/events`). Each row is an `EventSummary`: a `WeirEvent` without `data` and `meta`, so a list never spreads personal data. To read an event's data, call `events.get`.
+
+| Query | Type | Notes |
+|---|---|---|
+| `name` | `string` | Only events with this name |
+| `status` | `'accepted'` or `'blocked'` | Only accepted or only blocked events |
+| `correlationId` | `string` | Only events of this correlation (`cor_…`) |
+| `test` | `boolean` | `true` lists test events instead of live events. Default `false` |
+| `cursor` | `string` | The `nextCursor` of the previous page |
+| `limit` | `number` | 1 to 200, default 50 |
+
+The following example lists the latest blocked events and the check that blocked each one:
+
+```ts
+const page = await weir.events.list({ status: 'blocked', limit: 20 });
+for (const event of page.items) {
+  const failed = event.checks.find((check) => check.ok === false);
+  console.log(event.id, event.name, failed?.k, event.reason);
+}
+```
+
+### events.all
+
+```ts
+events.all(query?: Omit<ListEventsQuery, 'cursor'>): AsyncGenerator<EventSummary>
+```
+
+Returns every event that matches the query, and fetches the pages as you iterate. It takes the same filters as `events.list`, without `cursor`.
+
+The following example counts the events of one correlation:
+
+```ts
+let count = 0;
+for await (const event of weir.events.all({ correlationId: 'cor_01jf8q2k9m3n4p5q6r7s8t9v0w' })) {
+  count += 1;
+}
+```
+
+## Contracts
+
+The `contracts` methods call a contract by name and list the workspace's contracts. For what a contract is, see [Contracts](/docs/contracts).
+
+### contracts.call
+
+```ts
+contracts.call(
+  name: string,
+  data: Record<string, unknown>,
+  options?: PublishOptions,
+): Promise<PublishEventAccepted>
+```
+
+Calls a contract (`POST /v1/contracts/{name}`). The call publishes an event named after the contract, with `data` as its data. The gateway validates the data against the contract's JSON Schema and checks that the key may call the contract. The client URL-encodes the contract name for you.
+
+The call returns as soon as the gateway accepts the event. It doesn't wait for the runs the event started. Contracts are asynchronous, so read the outcome with `runs.get`.
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `name` | `string` | The contract name, for example `guest.checkin.early_request` |
+| `data` | `Record<string, unknown>` | The contract data, at most 256 KiB |
+| `options.idempotencyKey` | `string` | Sent as `Idempotency-Key` |
+| `options.signal` | `AbortSignal` | Cancels the call |
+
+The call can throw these errors:
+
+- `404 not_found`: the workspace has no contract with that name.
+- `422 gateway_blocked`: a check refused the call. For example, the data doesn't match the schema, or the key may not call the contract.
+- `429 rate_limited`: the Rate limit check refused the call.
+
+The following example calls a contract and keeps the ID of the first run it started:
+
+```ts
+const accepted = await weir.contracts.call(
+  'guest.checkin.early_request',
+  { reservationId: 'HH-24811', requestedTime: '12:30', conversationId: 'conv_1' },
+  { idempotencyKey: 'HH-24811:early-checkin' },
+);
+const runId = accepted.runs[0]?.id;
+```
+
+To wait for that run to finish, see [runs.wait](#runs-wait).
+
+### contracts.list
+
+```ts
+contracts.list(): Promise<{ items: Contract[] }>
+```
+
+Returns contracts by name, each with its live version and the JSON Schema its data must match (`GET /v1/contracts`). What the list holds depends on the key's scopes:
+
+- **With `flows:read`**, every contract in the workspace, including deprecated ones, so that flow authors can see what a flow refers to.
+- **With only `contracts:call`**, the active contracts the key may call. A key limited to **Only these** contracts sees only those, as the MCP server's `tools/list` does.
+
+Each `Contract` has these fields: `id` (`ctr_…`), `name`, `title`, `description`, `risk` (`low`, `medium`, or `high`), `status` (`active` or `deprecated`), `version` (the live version), `jsonSchema` (the schema the gateway validates against), and `updatedAt`.
+
+The following example writes the JSON Schema of every active contract to a file, so that a repository can review contract changes:
+
+```ts
+import { mkdir, writeFile } from 'node:fs/promises';
+
+const { items } = await weir.contracts.list();
+await mkdir('contracts', { recursive: true });
+for (const contract of items.filter((item) => item.status === 'active')) {
+  await writeFile(
+    `contracts/${contract.name}.schema.json`,
+    `${JSON.stringify(contract.jsonSchema, null, 2)}\n`,
+  );
+}
+```
+
+## Runs
+
+The `runs` methods list runs, read one run with its steps, wait for a run to finish, and retry or cancel a run.
+
+### runs.list
+
+```ts
+runs.list(query?: ListRunsQuery): Promise<Page<Run>>
+```
+
+Returns one page of the workspace's runs, newest first (`GET /v1/runs`).
+
+| Query | Type | Notes |
+|---|---|---|
+| `status` | `RunStatus` | `queued`, `running`, `waiting`, `completed`, `failed`, `rejected`, or `cancelled` |
+| `flowId` | `string` | Only runs of this flow (`flw_…`) |
+| `test` | `boolean` | `true` lists test runs instead of live runs. Default `false` |
+| `cursor` | `string` | The `nextCursor` of the previous page |
+| `limit` | `number` | 1 to 200, default 50 |
+
+Each `Run` has these fields: `id`, `flowId`, `flowName`, `flowVersion` (`null` for a test run of a draft), `status`, `test`, `eventId`, `eventName`, `correlationId`, `error`, `createdAt`, `startedAt`, `endedAt`, `tokens`, and `costMicroPence` (model cost in millionths of a penny).
+
+The following example lists up to 20 runs that wait for something:
+
+```ts
+const page = await weir.runs.list({ status: 'waiting', limit: 20 });
+for (const run of page.items) console.log(run.id, run.flowName, run.createdAt);
+```
+
+### runs.all
+
+```ts
+runs.all(query?: Omit<ListRunsQuery, 'cursor'>): AsyncGenerator<Run>
+```
+
+Returns every run that matches the query, and fetches the pages as you iterate. It takes the same filters as `runs.list`, without `cursor`. Use `limit` to set the page size.
+
+The following example logs every failed run:
+
+```ts
+for await (const run of weir.runs.all({ status: 'failed' })) {
+  console.log(run.id, run.error);
+}
+```
+
+### runs.get
+
+```ts
+runs.get(id: string): Promise<RunDetail>
+```
+
+Returns a run with its steps (`GET /v1/runs/{id}`). Throws `404 not_found` for an unknown run.
+
+A `RunDetail` is a `Run` plus `steps: RunStep[]`. Each step has these fields:
+
+- `id` (`stp_…`), `nodeId`, and `name`
+- `type`, a `StepType`
+- `status`, a `StepStatus`: `running`, `retrying`, `waiting`, `completed`, `failed`, or `skipped`
+- `attempt`, `startedAt`, and `endedAt`
+- `input`, `output`, `error`, and `logs`
+
+The following example logs the status of a run and of each of its steps:
+
+```ts
+const run = await weir.runs.get('run_01jf8q2k9m3n4p5q6r7s8t9v0w');
+console.log(run.status, run.steps.map((step) => `${step.name}: ${step.status}`));
+```
+
+### runs.wait
+
+```ts
+runs.wait(id: string, options?: WaitForRunOptions): Promise<RunDetail>
+```
+
+Waits until a run finishes and returns it, with its steps. A run has finished when its status is in `FINAL_RUN_STATUSES`: `completed`, `failed`, `rejected`, or `cancelled`.
+
+The method doesn't poll in a tight loop. It follows the [live stream](#stream) on the `runs` topic and reads the run again as soon as a message is about it. It also reads the run every `pollIntervalMs` in case the stream is unavailable, so it still works when a proxy drops long-lived connections.
+
+| Option | Type | Default | Notes |
+|---|---|---|---|
+| `until` | `(run: RunDetail) => boolean` | The run has finished | Stop waiting as soon as this returns `true`, for example when the run is `waiting` for an approval. |
+| `timeoutMs` | `number` | None, waits for ever | Give up after this many milliseconds and throw a `WeirSdkError` that says the run didn't finish in time. |
+| `pollIntervalMs` | `number` | `15000` | The longest time between two reads of the run. |
+| `signal` | `AbortSignal` | None | Stops waiting. The method rejects with the signal's reason. |
+
+Each read is a `runs.get` call, so it counts towards the key's rate limit. Waiting doesn't change the run: when `timeoutMs` runs out, the run carries on. To stop it, call `runs.cancel`.
+
+The following example calls a contract, waits up to five minutes for the run to finish or to wait for an approval, and reports the result:
+
+```ts
+import { FINAL_RUN_STATUSES } from '@weirlabs/sdk';
+
+const accepted = await weir.contracts.call(
+  'guest.checkin.early_request',
+  { reservationId: 'HH-24811', requestedTime: '12:30', conversationId: 'conv_1' },
+  { idempotencyKey: 'HH-24811:early-checkin' },
+);
+
+const run = await weir.runs.wait(accepted.runs[0]!.id, {
+  until: (current) => current.status === 'waiting' || FINAL_RUN_STATUSES.includes(current.status),
+  timeoutMs: 5 * 60_000,
+});
+console.log(run.status); // waiting, completed, failed, rejected, or cancelled
+```
+
+### runs.retry
+
+```ts
+runs.retry(id: string): Promise<RunAction>
+```
+
+Resumes a failed run from the failed step (`POST /v1/runs/{id}/retry`). Returns `{ runId, status: 'queued' }`: the run stays queued until the engine picks it up. Throws `409 conflict` when the run hasn't failed or can't be retried.
+
+```ts
+await weir.runs.retry('run_01jf8q2k9m3n4p5q6r7s8t9v0w');
+```
+
+### runs.cancel
+
+```ts
+runs.cancel(id: string): Promise<RunAction>
+```
+
+Cancels a queued, running, or waiting run (`POST /v1/runs/{id}/cancel`). Weir withdraws any pending approval of the run. Returns `{ runId, status: 'cancelled' }`. Throws `409 conflict` when the run has already finished.
+
+```ts
+await weir.runs.cancel('run_01jf8q2k9m3n4p5q6r7s8t9v0w');
+```
+
+## Approvals
+
+The `approvals` methods list approvals and decide them. For how approvals work, see [Approvals](/docs/approvals).
+
+### approvals.list
+
+```ts
+approvals.list(query?: ListApprovalsQuery): Promise<Page<Approval>>
+```
+
+Returns one page of the workspace's approvals, newest first (`GET /v1/approvals`).
+
+| Query | Type | Notes |
+|---|---|---|
+| `status` | `ApprovalStatus` | `pending`, `approved`, `rejected`, or `withdrawn` |
+| `cursor` | `string` | The `nextCursor` of the previous page |
+| `limit` | `number` | 1 to 200, default 50 |
+
+Each `Approval` has these fields: `id` (`apr_…`), `runId`, `flowId`, `stepName`, `title`, `status`, `risk` (`low`, `medium`, or `high`), `role` (the least role that may decide it), `sla`, `slaDueAt`, `slaBreachedAt`, `createdAt`, and `decidedAt`.
+
+The following example finds pending approvals that are past their SLA:
+
+```ts
+const { items } = await weir.approvals.list({ status: 'pending' });
+const overdue = items.filter((approval) => approval.slaBreachedAt !== null);
+```
+
+### approvals.all
+
+```ts
+approvals.all(query?: Omit<ListApprovalsQuery, 'cursor'>): AsyncGenerator<Approval>
+```
+
+Returns every approval that matches the query, and fetches the pages as you iterate. It takes the same filters as `approvals.list`, without `cursor`.
+
+The following example collects the IDs of every pending approval:
+
+```ts
+const pending: string[] = [];
+for await (const approval of weir.approvals.all({ status: 'pending' })) pending.push(approval.id);
+```
+
+### approvals.get
+
+```ts
+approvals.get(id: string): Promise<Approval>
+```
+
+Returns one approval (`GET /v1/approvals/{id}`), with the same fields as a row of `approvals.list`. Throws `404 not_found` when the workspace has no such approval. Use it when a live update or a ledger entry names an approval and you need its title, role, or SLA.
+
+```ts
+const approval = await weir.approvals.get('apr_01jf8q2k9m3n4p5q6r7s8t9v0w');
+if (approval.status === 'pending' && approval.role === 'approver') {
+  // This key may decide it with approvals.decide.
+}
+```
+
+### approvals.decide
+
+```ts
+approvals.decide(id: string, input: DecideApprovalInput): Promise<DecidedApproval>
+```
+
+Approves or rejects a pending approval, and resumes its run on the matching branch (`POST /v1/approvals/{id}`).
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `input.decision` | `'approved'` or `'rejected'` | The decision |
+| `input.comment` | `string` | Required to reject. At most 2,000 characters |
+
+Returns `{ approvalId, runId, status, decidedAt }`.
+
+An API key can decide only approvals whose step asks for the `approver` role. A person must decide approvals that need an Admin or Owner in the console. The method can throw these errors:
+
+- `403 forbidden`: the approval needs an Admin or Owner.
+- `404 not_found`: the approval doesn't exist.
+- `409 conflict`: the approval is already decided or withdrawn, or the run no longer waits for it.
+- `422 validation_failed`: a rejection has no comment.
+
+The following example rejects an approval with a comment:
+
+```ts
+await weir.approvals.decide('apr_01jf8q2k9m3n4p5q6r7s8t9v0w', {
+  decision: 'rejected',
+  comment: 'The apartment is not ready before 15:00.',
+});
+```
+
+## Ledger
+
+The `ledger` methods read the audit ledger and verify its hash chain. For what the ledger records, see [Audit trail](/docs/audit-trail).
+
+### ledger.list
+
+```ts
+ledger.list(query?: ListLedgerQuery): Promise<Page<LedgerEntry>>
+```
+
+Returns audit ledger entries with their hashes, oldest first by `seq` (`GET /v1/ledger`). Because the order is ascending, an export or sync can store the last cursor and resume after the last entry it saw.
+
+| Query | Type | Notes |
+|---|---|---|
+| `correlationId` | `string` | Only entries of this correlation (`cor_…`) |
+| `type` | `string` | Only entries of this type, for example `run.completed` |
+| `cursor` | `string` | The `nextCursor` of the previous page |
+| `limit` | `number` | 1 to 200, default 50 |
+
+Each `LedgerEntry` has these fields: `orgId`, `workspaceId`, `seq`, `ts`, `type`, `actor` (`kind`, `id`, `label`), `subject` (`kind`, `id`, and more), `correlationId`, `summary`, `payload`, `payloadHash`, `prevHash`, `hash`, and `redacted`.
+
+The following example lists the entries of one correlation:
+
+```ts
+const page = await weir.ledger.list({ correlationId: 'cor_01jf8q2k9m3n4p5q6r7s8t9v0w' });
+for (const entry of page.items) console.log(entry.seq, entry.type, entry.summary);
+```
+
+### ledger.all
+
+```ts
+ledger.all(query?: Omit<ListLedgerQuery, 'cursor'> & { after?: string }): AsyncGenerator<LedgerEntry>
+```
+
+Returns every ledger entry that matches the query, oldest first, and fetches the pages as you iterate. It takes the same filters as `ledger.list`, without `cursor`.
+
+`after` is a cursor to resume from: the `nextCursor` of a page you already stored. Leave it out to start from the first entry. Because `ledger.all` hides the cursors of the pages it fetches, an export that must resume after a restart should page with `ledger.list` and store each `nextCursor`, then pass the last one as `after`. For an example, see [Pagination](#pagination).
+
+The following example copies every `contract.published` entry:
+
+```ts
+for await (const entry of weir.ledger.all({ type: 'contract.published' })) {
+  await store(entry);
+}
+```
+
+Replace `store` with your own function that saves an entry.
+
+### ledger.verify
+
+```ts
+ledger.verify(): Promise<LedgerVerification>
+```
+
+Recomputes the workspace's hash chain and records the result as a `ledger.verified` entry (`POST /v1/ledger/verify`). The result has these fields:
+
+- `ok`: whether every entry passed.
+- `count` and `failures`: the entries checked, and how many failed.
+- `head` and `headSeq`: the last entry checked.
+- `anchor`.
+- `firstBreak`: the first entry that failed, or `null`.
+- `recordedSeq`: the `seq` of the `ledger.verified` entry.
+
+A workspace can be verified at most 6 times an hour. The seventh call gets `429 rate_limited` with `Retry-After`. A second verification while one is running gets `409 conflict`.
+
+The following example verifies the ledger and reports a break:
+
+```ts
+const result = await weir.ledger.verify();
+if (!result.ok) console.error(`${result.failures} entries failed`, result.firstBreak);
+```
+
+## Agents
+
+The `agents` method lists the workspace's agents, so that code which writes agent steps can find their IDs. For what an agent is, see [Agents](/docs/agents).
+
+### agents.list
+
+```ts
+agents.list(): Promise<{ items: Agent[] }>
+```
+
+Returns the workspace's agents by name (`GET /v1/agents`). Each `Agent` has these fields: `id` (`ag_…`), `name`, `purpose`, `provider`, `model`, `status` (`active` or `paused`), `contracts` (the names of the contracts it's granted), `subscribes` (the event names it subscribes to), and `updatedAt`.
+
+The list leaves out each agent's instructions and settings. They stay in the console.
+
+The following example finds the ID of an agent to use in a flow's agent step:
+
+```ts
+const { items } = await weir.agents.list();
+const triage = items.find((agent) => agent.name === 'Maintenance triage');
+if (!triage) throw new Error('Create the Maintenance triage agent first.');
+console.log(triage.id, triage.model, triage.contracts);
+```
+
+## Flows
+
+The `flows` methods read the workspace's flows and their versions, and create, validate, save, and publish drafts. They work on the same draft as the flow builder, so a change from code and a change on the canvas can't overwrite each other unnoticed. For how drafts and versions work, see [Versions and rollbacks](/docs/versions-and-rollbacks).
+
+To put a flow written with `flow()` into your workspace, use [flows.push](#flows-push), which calls the other methods for you.
+
+### flows.list
+
+```ts
+flows.list(query?: ListFlowsQuery): Promise<{ items: FlowSummary[] }>
+```
+
+Returns the workspace's flows, most recently updated first (`GET /v1/flows`). The list isn't paged.
+
+| Query | Type | Notes |
+|---|---|---|
+| `status` | `'all'`, `'active'`, `'paused'`, or `'draft'` | Default `all` |
+| `search` | `string` | Matches the name, description, and trigger. At most 200 characters |
+
+Each `FlowSummary` has these fields:
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | `string` | `flw_…` |
+| `name`, `description` | `string` | |
+| `status` | `FlowStatus` | `draft` until the first publish, then `active` or `paused` |
+| `currentVersion` | `number` or `null` | The live version, `null` until the first publish |
+| `trigger` | Object | `kind` (`contract`, `event`, `webhook`, `schedule`, or `flow`) and `name` |
+| `hasUnpublishedChanges` | `boolean` | Whether the draft differs from the live version |
+| `updatedAt`, `publishedAt` | `string`, `string` or `null` | ISO 8601, UTC |
+
+The following example lists flows with changes that nobody has published yet:
+
+```ts
+const { items } = await weir.flows.list();
+for (const flow of items.filter((item) => item.hasUnpublishedChanges)) {
+  console.log(flow.name, flow.currentVersion === null ? 'never published' : `v${flow.currentVersion} live`);
+}
+```
+
+### flows.get
+
+```ts
+flows.get(id: string): Promise<FlowDetail>
+```
+
+Returns a flow with its draft (`GET /v1/flows/{id}`). Throws `404 not_found` when the workspace has no such flow. A `FlowDetail` is a `FlowSummary` plus these fields:
+
+- `draft`: the draft as the builder stores it, including canvas positions.
+- `draftRevision`: the draft's revision. Send it back as `expectedRevision` to save or publish.
+- `draftHash` and `definitionHash`: hashes of the draft and of the live version's definition (`null` until the first publish).
+- `createdAt`.
+
+```ts
+const flow = await weir.flows.get('flw_01jf8q2k9m3n4p5q6r7s8t9v0w');
+console.log(flow.name, flow.draftRevision, flow.hasUnpublishedChanges);
+```
+
+### flows.versions
+
+```ts
+flows.versions(id: string): Promise<{ items: FlowVersion[] }>
+```
+
+Returns the flow's published versions, newest first (`GET /v1/flows/{id}/versions`). Each `FlowVersion` has `version`, `note` (the change note, or an empty string when there is none), `definitionHash`, `publishedAt`, and `live` (`true` for the version that new runs use).
+
+```ts
+const { items } = await weir.flows.versions('flw_01jf8q2k9m3n4p5q6r7s8t9v0w');
+for (const version of items) console.log(`v${version.version}`, version.live ? '(live)' : '', version.note);
+```
+
+### flows.version
+
+```ts
+flows.version(id: string, version: number): Promise<FlowVersionDetail>
+```
+
+Returns one published version with its `definition` (`GET /v1/flows/{id}/versions/{version}`). Throws `404 not_found` when the flow or the version doesn't exist. Published versions never change, so you can keep the definition as a record of what ran.
+
+The following example turns the live version into SDK code with [`generateSdkCode`](#code-generation):
+
+```ts
+import { generateSdkCode } from '@weirlabs/sdk/codegen';
+
+const flow = await weir.flows.get('flw_01jf8q2k9m3n4p5q6r7s8t9v0w');
+if (flow.currentVersion !== null) {
+  const live = await weir.flows.version(flow.id, flow.currentVersion);
+  const code = generateSdkCode(live.definition, {
+    name: flow.name,
+    flowId: flow.id,
+    versionLabel: `v${live.version}`,
+  });
+}
+```
+
+### flows.create
+
+```ts
+flows.create(input: CreateFlowInput): Promise<FlowDetail>
+```
+
+Creates a flow as a draft (`POST /v1/flows`), and returns it. The API answers `201 Created`. Nothing runs until you publish the flow.
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `input.name` | `string` | 3 to 100 characters |
+| `input.description` | `string` | At most 500 characters |
+| `input.draft` | `FlowDraftInput` | A definition from `toDefinition()`, or a draft read from the API |
+
+The draft must have the shape of a definition, or the call throws `422 validation_failed`. A draft can still have problems that block publishing, such as an agent that doesn't exist. To find them first, call `flows.validate`.
+
+```ts
+import triage from './flows/maintenance-triage';
+
+const created = await weir.flows.create({
+  name: triage.name,
+  description: 'Classifies guest faults and asks for sign-off on urgent ones.',
+  draft: triage.toDefinition(),
+});
+```
+
+### flows.validate
+
+```ts
+flows.validate(draft: FlowDraftInput, options?: { flowId?: string }): Promise<FlowValidation>
+```
+
+Checks a draft against the workspace as publishing would: contracts, agents, connections, the approval rule, and the rest of [Validation](/docs/flows#validation) (`POST /v1/flows/validate`). It stores nothing, so it suits a pull request check.
+
+Pass `flowId` when the draft belongs to an existing flow, so that checks such as "a flow can't run itself" use that flow. The method throws `404 not_found` when there's no such flow.
+
+The result has `ok` (`true` when there's no error, so the draft can be published), `errors`, and `warnings`. Errors block publishing and warnings don't. Each `FlowIssue` has `severity`, `code`, `message`, and, where they apply, `nodeId`, `edgeId`, and `path`.
+
+The following example fails a CI job when a flow has errors:
+
+```ts
+import triage from './flows/maintenance-triage';
+
+const result = await weir.flows.validate(triage.toDefinition());
+for (const warning of result.warnings) console.warn(warning.message);
+if (!result.ok) {
+  for (const error of result.errors) console.error(`${error.nodeId ?? 'flow'}: ${error.message}`);
+  process.exit(1);
+}
+```
+
+### flows.saveDraft
+
+```ts
+flows.saveDraft(id: string, input: SaveFlowDraftInput): Promise<FlowDetail>
+```
+
+Replaces the flow's draft, and its name or description when you give them (`PUT /v1/flows/{id}/draft`). The live version doesn't change until you publish.
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `input.expectedRevision` | `number` | The `draftRevision` you last read |
+| `input.draft` | `FlowDraftInput` | The new draft. It replaces the whole draft. |
+| `input.name` | `string` | Optional. 3 to 100 characters |
+| `input.description` | `string` | Optional. At most 500 characters |
+
+The method throws `409 conflict` when someone saved the draft after you read `draftRevision`, for example on the canvas. Read the flow again with `flows.get`, check what changed, and save again. This stops code and the canvas from silently overwriting each other's work.
+
+```ts
+import triage from './flows/maintenance-triage';
+
+const current = await weir.flows.get('flw_01jf8q2k9m3n4p5q6r7s8t9v0w');
+const saved = await weir.flows.saveDraft(current.id, {
+  expectedRevision: current.draftRevision,
+  draft: triage.toDefinition(),
+});
+```
+
+### flows.publish
+
+```ts
+flows.publish(id: string, input: { expectedRevision: number; note: string }): Promise<PublishedFlow>
+```
+
+Publishes the saved draft as the flow's next version (`POST /v1/flows/{id}/publish`). Published versions are immutable. New events use the new version at once, and runs already in flight keep the version they started on. The first publish makes the flow active.
+
+| Parameter | Type | Notes |
+|---|---|---|
+| `input.expectedRevision` | `number` | The `draftRevision` you last read |
+| `input.note` | `string` | Optional. The change note shown in the version history, up to 500 characters. Leave it out to publish without one |
+
+Returns `{ flow, version }`: the flow after the publish and the version just published. Weir records a `flow.published` entry on the audit ledger, with the API key as the actor.
+
+The method can throw these errors:
+
+- `409 conflict`: the draft changed since you read `draftRevision`, or it's the same as the live version ("Nothing to publish: the draft is the same as v3.").
+- `422 validation_failed`: the draft has errors. `errors` lists them, as `flows.validate` would.
+
+```ts
+const flow = await weir.flows.get('flw_01jf8q2k9m3n4p5q6r7s8t9v0w');
+const { version } = await weir.flows.publish(flow.id, {
+  expectedRevision: flow.draftRevision,
+  note: 'Urgent faults now need sign-off within 15 minutes.',
+});
+console.log(`v${version.version} is live`);
+```
+
+### flows.push
+
+```ts
+flows.push(flow: Flow, options?: PushFlowOptions): Promise<PushedFlow>
+```
+
+Saves a flow written with `flow()` as a draft in the workspace, and publishes it if you ask. It finds the flow to save in this order:
+
+1. The flow with the code's `id`, when you set one.
+2. Otherwise, the flow with exactly the same name.
+3. Otherwise, a new flow, which `push` creates.
+
+`push` then saves the code's definition as the draft, with the code's name and description. When the stored draft, name and description already match the code, it saves nothing, so a push that changes nothing doesn't interrupt someone editing the flow on the canvas. When you pass `publish: { note }` and the draft differs from the live version, it publishes the draft with that note. When the draft is already the live version, it publishes nothing, so pushing the same code twice is safe.
+
+It returns a `PushedFlow`:
+
+```ts
+interface PushedFlow {
+  flow: FlowDetail;                 // the flow after the push
+  created: boolean;                 // true when push created the flow
+  published: FlowVersion | null;    // the version published, or null
+}
+```
+
+<Callout title="Pushing replaces the whole draft" tone="warning">
+
+The draft becomes exactly what the code describes. Anything else in the draft is lost, including changes someone saved on the canvas but didn't publish, and steps and settings the SDK can't express, such as Hand off and Jev steps or loops. For the full list, see [Limits](#limits). If a flow uses them, edit it on the canvas, not from code.
+
+</Callout>
+
+`push` reads the draft revision just before it saves. If someone saves on the canvas between the two calls, `push` throws `409 conflict` and changes nothing. For a complete CI set-up, see [Push and publish flows from CI](#push-and-publish-flows-from-ci).
+
+```ts
+import triage from './flows/maintenance-triage';
+
+const { flow, created, published } = await weir.flows.push(triage, {
+  publish: { note: 'Urgent faults now need sign-off within 15 minutes.' },
+});
+console.log(flow.id, created ? 'created' : 'updated', published ? `v${published.version}` : 'no changes to publish');
+```
+
+## Live updates
+
+The `stream` method follows what happens in the workspace as it happens, so you don't need to poll. For the stream itself, see [Live updates](/api-reference#live-updates) in the API reference.
+
+### stream
+
+```ts
+stream(options?: StreamOptions): AsyncGenerator<StreamMessage>
+```
+
+Opens the live stream (`GET /v1/stream`) and yields its messages as typed objects. The client reads the Server-Sent Events over `fetch`, not `EventSource`, so the key travels in the `Authorization` header and the method works in Node.js, Deno, Bun, and edge runtimes.
+
+| Option | Type | Default | Notes |
+|---|---|---|---|
+| `topics` | `StreamTopic[]` | `['events', 'runs', 'approvals']` | Any of `events`, `runs`, `approvals`, and `ledger`. The stream leaves out topics the key can't read. |
+| `lastEventId` | `string` | None | Resume after this entry: the `id` of the last `entry` message you handled. |
+| `signal` | `AbortSignal` | None | Stops following. The loop then ends without an error. |
+| `reconnect` | `boolean` | `true` | Reconnect after the stream drops. With `false`, the loop ends instead. |
+
+The stream yields four kinds of message:
+
+| `kind` | Fields | Meaning |
+|---|---|---|
+| `ready` | `workspaceId`, `topics`, `head`, `resumed` | The stream is open. `topics` lists the topics you got. |
+| `entry` | `topic`, `id`, `entry` | A ledger entry on a topic. `entry` has `seq`, `type`, `subject` (`kind`, `id`), `correlationId`, and `ts`. `id` is the resumable ID. |
+| `touch` | `topic`, `subject` | Something changed without a ledger entry, such as a step starting. `subject` is `null` when many things changed. |
+| `reset` | `head` | You missed too much to replay. Reload whatever you show. The stream continues from `head`. |
+
+Messages carry IDs, not content. Fetch what you need with the other methods, for example `runs.get` for a run or `approvals.get` for an approval.
+
+The client keeps the stream going for you:
+
+- **It reconnects** after a dropped connection, waiting a random time that grows from 1 second to at most 30 seconds. It waits for `Retry-After` when the API answers `429` or `503`.
+- **It resumes** with `Last-Event-ID`, so you don't miss entries while it reconnects.
+- **It treats a silent stream as dead.** The API sends a heartbeat every 15 seconds. After 45 seconds without anything, the client drops the connection and reconnects.
+
+Any other error status ends the loop with a `WeirApiError`. For example, a key that can read none of the topics you asked for gets `403 forbidden`.
+
+The following example logs every approval request until the process stops:
+
+```ts
+const controller = new AbortController();
+process.on('SIGTERM', () => controller.abort());
+
+for await (const message of weir.stream({ topics: ['approvals'], signal: controller.signal })) {
+  if (message.kind === 'entry' && message.entry.type === 'approval.requested') {
+    const approval = await weir.approvals.get(message.entry.subject.id);
+    console.log('Waiting for a decision:', approval.title, approval.slaDueAt);
+  }
+}
+```
+
+To stop following, abort the signal or `break` out of the loop. Either one closes the connection.
+
+## Pagination
+
+List methods return a `Page<T>`:
+
+```ts
+interface Page<T> {
+  items: T[];
+  nextCursor: string | null; // null on the last page
+}
+```
+
+To get the next page, pass `nextCursor` back unchanged as `cursor`. Cursors are opaque. The API refuses an edited cursor, or one from another list, with `400 bad_request` and the detail "The cursor is not valid. Use the nextCursor of the last page." Events, runs, and approvals list newest first. The ledger lists oldest first by `seq`. Contracts, agents, flows, and flow versions come in one response, without pages.
+
+`events.all`, `runs.all`, `approvals.all`, and `ledger.all` walk the pages for you. To keep your place between runs of a job, write the loop yourself and store the cursor. The following example stores every `run.completed` ledger entry, 200 at a time:
+
+```ts
+let cursor: string | undefined;
+do {
+  const page = await weir.ledger.list({ type: 'run.completed', limit: 200, cursor });
+  for (const entry of page.items) await store(entry);
+  cursor = page.nextCursor ?? undefined;
+} while (cursor);
+```
+
+Replace `store` with your own function that saves an entry.
+
+## Idempotency keys
+
+`events.publish` and `contracts.call` take an `idempotencyKey`, which the client sends as the `Idempotency-Key` header. If the workspace already accepted an event with the same key within the idempotency window, the gateway blocks the repeat instead of running it twice. The client throws `422 gateway_blocked`, and `error.problem.duplicateOf` holds the ID of the first event.
+
+- The window is 60 minutes by default. Admins change it on the **Guardrails** page, under **Idempotency window (minutes)**, from 1 to 1,440 minutes.
+- Keys are 1 to 255 printable ASCII characters. Keys that start with `drv:` are reserved for keys the platform derives itself.
+- Weir never deduplicates API calls without a key: each call is a new event.
+- Build the key from what makes the request unique in your system, for example the reservation and the request type.
+
+The following example treats a duplicate as a call that already succeeded:
+
+```ts
+import { isWeirApiError } from '@weirlabs/sdk';
+
+const data = { reservationId: 'HH-24811', requestedTime: '12:30', conversationId: 'conv_1' };
+
+try {
+  await weir.contracts.call('guest.checkin.early_request', data, {
+    idempotencyKey: `${data.reservationId}:early-checkin`,
+  });
+} catch (error) {
+  if (isWeirApiError(error) && typeof error.problem.duplicateOf === 'string') {
+    // Already sent: the first event is error.problem.duplicateOf.
+  } else {
+    throw error;
+  }
+}
+```
+
+## Errors
+
+The SDK throws three kinds of error:
+
+| Error | When |
+|---|---|
+| `WeirApiError` | The API answered with an error status, after any retries. |
+| `WeirSdkError` | `toDefinition()` can't turn a flow written with the SDK into a definition, or `runs.wait` ran out of time. |
+| Anything `fetch` throws | Timeouts (`TimeoutError`), your own `AbortSignal`, and network failures. |
+
+### WeirApiError
+
+Every API error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details document (`application/problem+json`). `WeirApiError` exposes its fields:
+
+| Property | Type | Notes |
+|---|---|---|
+| `status` | `number` | The HTTP status. |
+| `code` | `string` | A stable code, for example `gateway_blocked`. `error` when the body has no code. |
+| `type` | `string` | `urn:weir:problem:<code>` |
+| `title` | `string` | A short summary, for example `Event blocked`. |
+| `detail` | `string` or `undefined` | What happened, in plain words. Also the error's `message`. |
+| `traceId` | `string` or `undefined` | Quote it to support. |
+| `retryAfter` | `number` or `undefined` | Seconds to wait, from `Retry-After`. |
+| `errors` | `ProblemFieldIssue[]` | Field problems of a `400` or `422` (`path`, `message`). |
+| `problem` | `ProblemDetails` | The whole body, including `checks`, `eventId`, and `duplicateOf`. |
+
+To narrow the type, use `isWeirApiError(error)` or `error instanceof WeirApiError`. The following example logs the failed gateway check of a blocked call:
+
+```ts
+import { isWeirApiError } from '@weirlabs/sdk';
+
+try {
+  await weir.contracts.call('billing.refund.request', { reservationId: 'HH-24811' });
+} catch (error) {
+  if (!isWeirApiError(error)) throw error;
+  console.error(error.status, error.code, error.detail, error.traceId);
+  for (const check of error.problem.checks ?? []) {
+    if (check.ok === false) console.error(`${check.k}: ${check.d}`);
+  }
+}
+```
+
+When something other than the API answers, such as a proxy error page, the client still throws a `WeirApiError`. Its `type` is `about:blank`, its `code` is `http_error`, and its `title` is the HTTP status text.
+
+### Codes you will see
+
+The following table lists the codes the API returns to the client:
+
+| Status | Code | Meaning |
+|---|---|---|
+| `400` | `invalid_request` | The query, path, or body isn't valid. `errors` lists each field. |
+| `400` | `invalid_json` | The body isn't valid JSON. |
+| `400` | `bad_request` | The `cursor` wasn't issued for this list. |
+| `401` | `unauthorized` | There's no key, or the key isn't valid, is revoked, or has expired. |
+| `403` | `forbidden` | The key lacks the scope, or an approval needs a person. |
+| `404` | `not_found` | There's no such run, event, approval, contract, flow, or flow version in this workspace. |
+| `409` | `conflict` | The run or approval isn't in a state that allows the action, someone saved the flow's draft after you read it, or the draft is the same as the live version. |
+| `415` | `unsupported_media_type` | The body isn't `application/json`. The client always sends JSON. |
+| `422` | `gateway_blocked` | A gateway check blocked the event. `checks`, `eventId`, and possibly `duplicateOf` are set. |
+| `422` | `validation_failed` | The request is well formed but not acceptable, for example a rejection without a comment, or a flow draft with errors. |
+| `429` | `rate_limited` | Too many requests. The client retries, then throws with `retryAfter`. |
+| `500` | `internal_error` | Something went wrong on Weir's side. Quote the `traceId`. |
+
+### Gateway checks
+
+A blocked event carries every gateway check in `problem.checks`, in order. Each check has `k` (its name), `ok`, and `d` (a detail). The checks are Authentication, Schema, Permission, Budget, Rate limit, Hop limit, Agent chain, and Idempotency.
+
+Checks after the one that failed don't run: their `ok` is `null` and their detail is `Skipped`. To find the check that blocked the event, test for `ok === false`. For what each check does, see [The gateway checks](/docs/events#the-gateway-checks).
+
+### WeirSdkError
+
+`runs.wait` throws a `WeirSdkError` when `timeoutMs` runs out before the run finishes. The message names the run, for example "Run run_01jf8q2k9m3n4p5q6r7s8t9v0w did not finish in time." The run itself carries on.
+
+`toDefinition()` throws a `WeirSdkError` when flow code can't become a definition. The message names the step and says how to fix it. The causes are the following:
+
+- The flow function or a branch is `async`, or returns a promise.
+- A step has no name, or is added outside the flow function.
+- A step follows a condition or approval outside its branches.
+- A step ID isn't 1 to 64 letters, digits, `-`, or `_`.
+- The same step ID is declared twice with different settings.
+- A step output already leads to another step. Give the shared step an `id` to reach it again.
+- A `timeout` isn't minutes, hours, or days.
+- A condition's `step` isn't a step handle, a single `steps["Name"]`, or a step ID.
+- A setting is a function, symbol, or bigint.
+
+## Rate limits
+
+Weir limits calls per API key and per workspace. The client retries `429` for you, so you usually notice limits only as slower calls.
+
+| What | Limit |
+|---|---|
+| Reads, run actions, approval decisions, and flow calls (`flows.*`, `contracts.list`, `agents.list`) | 300 requests a minute per API key |
+| Live update streams (`stream`, `runs.wait`) | 25 open at once per API key |
+| Ledger verification | 6 an hour per workspace |
+| Publishing (`events.publish`, `contracts.call`) | 300 events a minute per source and 600 a minute per workspace by default. Admins change both on the **Guardrails** page. |
+
+Limited responses carry the `RateLimit-Limit`, `RateLimit-Remaining`, and `RateLimit-Reset` headers. A `429` also carries `Retry-After`. For how the limits work, see [Rate limits](/api-reference#rate-limits) in the API reference.
+
+## Webhook signatures
+
+Weir's inbound webhooks (`https://hooks.weir.morganwest.me/v1/hooks/{workspaceId}/{slug}`) accept deliveries signed with the endpoint's secret. The signature travels in the `Weir-Signature` header as `t=<unix seconds>,v1=<hex>`. It's an HMAC-SHA256 of the timestamp, a full stop, and the raw body.
+
+The SDK signs and verifies with Web Crypto, so the helpers work in every runtime the SDK supports. To create webhook endpoints, see [Webhooks and channels](/docs/webhooks-and-channels).
+
+### signWebhook
+
+```ts
+signWebhook(secret: string, body: string | Uint8Array, timestamp?: number): Promise<string>
+```
+
+Returns the `Weir-Signature` value for `body` at `timestamp`. `body` is the exact bytes you send. `timestamp` is in Unix seconds and defaults to now. Use it in the system that sends events to Weir.
+
+The following example signs a body and delivers it to a webhook endpoint:
+
+```ts
+import { SIGNATURE_HEADER, signWebhook } from '@weirlabs/sdk';
+
+const body = JSON.stringify({ reservationId: 'HH-24811', status: 'checked_out' });
+const signature = await signWebhook(process.env.WEIR_WEBHOOK_SECRET ?? '', body);
+
+await fetch('https://hooks.weir.morganwest.me/v1/hooks/ws_01jf8q2k9m3n4p5q6r7s8t9v0w/pms-checkout', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', [SIGNATURE_HEADER]: signature },
+  body,
+});
+```
+
+Replace the workspace ID and `pms-checkout` with your endpoint's URL, and set `WEIR_WEBHOOK_SECRET` to the endpoint's secret.
+
+Sign the exact string you send. If you serialise the object again after you sign it, for example by passing it to a client that re-encodes JSON, the bytes change and the signature no longer matches.
+
+### verifyWebhookSignature
+
+```ts
+verifyWebhookSignature(input: {
+  secret: string;
+  header: string | null | undefined;
+  body: string | Uint8Array;
+  now?: Date;
+  toleranceSeconds?: number;
+}): Promise<SignatureVerdict>
+```
+
+Checks a `Weir-Signature` header against the raw body, with the platform's own rules:
+
+- The timestamp must be within `toleranceSeconds` of now. The default is 300, that is, five minutes either side.
+- Any of up to five `v1` signatures may match.
+- The comparison takes constant time.
+
+Use it to test your sender, or anywhere you relay signed deliveries. It returns `{ ok: true, timestamp }` or `{ ok: false, reason }`, where `reason` is a `SignatureFailure`:
+
+| Reason | Meaning |
+|---|---|
+| `missing` | There's no header, or it's empty. |
+| `malformed` | The header isn't `t=…,v1=…`, has a bad timestamp or signature, or is over 1,000 characters. |
+| `expired` | The timestamp is outside the tolerance. |
+| `mismatch` | No signature matches the body and secret. |
+
+The following example refuses a delivery whose signature doesn't verify:
+
+```ts
+import { verifyWebhookSignature } from '@weirlabs/sdk';
+
+const verdict = await verifyWebhookSignature({ secret, header: signature, body });
+if (!verdict.ok) throw new Error(`Signature check failed: ${verdict.reason}`);
+```
+
+The package also exports two constants: `SIGNATURE_HEADER` is `'Weir-Signature'` and `SIGNATURE_TOLERANCE_SECONDS` is `300`.
+
+## Flows in code
+
+A flow written with the SDK describes the same versioned definition (`schemaVersion`, `trigger`, `settings`, `nodes`, `edges`) that the canvas builds and the platform stores. The flow builder's **Code** view shows every flow this way, and the **TypeScript SDK** tab of **Developers > API and SDK** shows one of your workspace's flows as code. For how flows run, see [Flows](/docs/flows).
+
+You can keep flows in a repository and put them into your workspace from code: `flows.push()` saves a flow as a draft and can publish it. Review the code in pull requests, then let CI push it. For the steps, see [Push and publish flows from CI](#push-and-publish-flows-from-ci). You can still open every pushed flow on the [canvas](/docs/canvas-editor), test it there, and read each version's change note.
+
+The following example describes a maintenance triage flow. An agent classifies a fault. An urgent fault needs a duty manager's approval before a contractor is requested, and any other fault notifies the caretaker:
+
+```ts title="flows/maintenance-triage.ts"
+import { contract, flow } from '@weirlabs/sdk';
+
+export default flow(
+  {
+    name: 'Maintenance triage',
+    trigger: contract('guest.issue.report', { contractId: 'ctr_01jf8q2k9m3n4p5q6r7s8t9v0w' }),
+    retries: 3,
+    timeout: '60m',
+    idempotencyKey: (event) => `${event.data.reservationId}:${event.data.category}`,
+  },
+  ({ event, step }) => {
+    const severity = step.agent('Classify severity', {
+      agentId: 'ag_01jf8q2k9m3n4p5q6r7s8t9v0w',
+      instruction: 'Classify the fault as urgent, standard or cosmetic using the SLA.',
+      decisions: ['urgent', 'standard', 'cosmetic'],
+    });
+    step.condition('Urgent?', { step: severity, field: 'decision', op: 'eq', value: 'urgent' }, {
+      true: () => {
+        step.approval('Duty manager sign-off', { title: 'Urgent fault', role: 'approver', sla: '15m' }, {
+          approved: () => {
+            step.emit('Request contractor dispatch', {
+              event: 'maintenance.dispatch.requested',
+              data: { unit: event.data.unit, severity: severity.decision },
+            });
+          },
+        });
+      },
+      false: () => {
+        step.message('Notify caretaker', {
+          channel: 'sms',
+          to: 'Caretaker rota',
+          template: `New ${severity.decision} fault in ${event.data.unit}`,
+        });
+      },
+    });
+  },
+);
+```
+
+### How the flow function works
+
+The function you pass to `flow()` runs once, synchronously, when you call `toDefinition()`. It doesn't run for each event. Each `step.*` call adds a step after the previous one and returns a reference to the step's result. You never await steps, so the function must not be `async`.
+
+Conditions and approvals end the current line of steps. Their branches are callbacks (`true` and `false`, or `approved` and `rejected`), and the steps after them go inside a branch. A branch you leave out has no steps. For example, when someone rejects an approval that has no `rejected` branch, the run ends as rejected.
+
+### flow
+
+```ts
+flow(options: FlowOptions, build: (context: FlowContext) => void): Flow
+```
+
+`flow()` takes these options:
+
+| Option | Type | Default | Notes |
+|---|---|---|---|
+| `id` | `string` | None | The flow's ID (`flw_…`) once it exists. Not part of the definition. |
+| `name` | `string` | Required | The flow's name. |
+| `description` | `string` | None | Not part of the definition. |
+| `trigger` | `TriggerSpec` | Required | From `contract`, `event`, `webhook`, `cron`, or `called`. |
+| `retries` | `number` | `3` | Retries per step, 0 to 10. |
+| `timeout` | `number` or `string` | 30 minutes | The run timeout: minutes, or `'30m'`, `'4h'`, `'2d'`. |
+| `concurrency` | `number` | `20` | Runs at once. Extra runs queue. |
+| `idempotencyKey` | Template, reference, or `(event) => …` | None | Weir drops runs whose key repeats within the idempotency window. |
+
+The build function receives a `FlowContext` with these properties:
+
+- `event`: the trigger event, for example `event.data.reservationId`, `event.id`, or `event.correlationId`.
+- `steps`: any step's result by name, for example `steps["Compose reply"].text`.
+- `run`: the run, for example `run.id` or `run.correlationId`.
+- `item`: the list item a For each run is for. Only a `step.forEach` step's `input` can read it.
+- `step`: the step methods.
+
+A `Flow` has `id`, `name`, `description`, and `toDefinition()`.
+
+### Triggers
+
+Each trigger helper returns a `TriggerSpec` for the `trigger` option:
+
+| Helper | Starts a run when |
+|---|---|
+| `contract(name, { contractId })` | The contract is called, over the API, over MCP, or by an agent. `contractId` (`ctr_…`) is required. |
+| `event(name)` | An event with that name is published to the workspace. |
+| `webhook(name)` | A signed inbound webhook publishes `name`. |
+| `cron(expression, { name })` | A five-field cron schedule fires. `name` is the event the schedule publishes, for example `schedule.daily_digest`. |
+| `called(name, { fields })` | A Run flow or For each step of another flow calls it (**Called by a flow**). `name` names the call events, for example `flow.unit_check`. `fields` are the inputs a call gives the flow, as contract fields (`name`, `type`, `required`, and so on). Leave it out for none. |
+
+Every helper also takes these options:
+
+- `filter`: a filter on the trigger event, for example `data.channel == "sms"`.
+- `stepName`: the trigger step's name. The default is `Contract: guest.issue.report` or similar.
+- `stepId`: the trigger step's ID. The default is `n1`.
+
+### Step methods
+
+Option names are the definition's own, so the **Code** and **Definition** views read the same. Settings that the platform treats as templates (marked "template" in the following table) also accept references.
+
+| Method | Step type | Options |
+|---|---|---|
+| `step.record(name, options)` | `record` | `connector`, `op` (`get`, `create`, `update`, `delete`), `object`, `key` (template), `fields` (templates), `retries` |
+| `step.http(name, options)` | `http` | `method` (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`), `url` (template), `connectionId`, `headers` (templates), `body` (template), `retries` |
+| `step.message(name, options)` | `message` | `channel` (`conversation`, `whatsapp`, `sms`, `email`, `webchat`), `to` (template), `template` (template), `retries` |
+| `step.run(name, options)` | `code` | `source` (the sandboxed module), `timeoutMs`, `connectionIds`, `retries` |
+| `step.agent(name, options)` | `agent` | `agentId`, `instruction`, `decisions`, `outputSchema`, `retries` |
+| `step.retrieve(name, options)` | `knowledge` | `sourceIds`, `query` (template), `topK` |
+| `step.sleep(name, duration)` | `delay` | `duration`, such as `'15m'`, `'PT2H'`, or `until {{ … }} - P3D` |
+| `step.waitForEvent(name, options)` | `wait` | `event`, `match` (`correlationId` or a data path such as `data.reservationId`), `timeout` |
+| `step.emit(name, options)` | `emit` | `event`, `topic`, `data` (templates) |
+| `step.mcp(name, options)` | `mcp` | `contract` (a connector tool's contract, for example `pms.get_availability`), `args` (templates), `inputSchema`, `outputSchema`, `retries` |
+| `step.runFlow(name, options)` | `subflow` | `flowId` (a flow with a **Called by a flow** or contract trigger), `input` (templates), `mode` (`wait` or `detach`), `onFailure` (`fail` or `continue`) |
+| `step.forEach(name, options)` | `foreach` | `items` (a reference to a list), `flowId`, `input` (templates that may read `item`), `concurrency` (1 to 20, default 5), `maxItems` (1 to 100, default 100), `onItemFailure` (`fail` or `continue`) |
+| `step.condition(name, options, branches)` | `condition` | `step` (a step handle, `steps["Name"]`, or a step ID), `field`, `op` (`eq`, `neq`, `in`), `value`; branches `true` and `false` |
+| `step.approval(name, options, branches)` | `approval` | `title` (template), `role` (`approver`, `admin`, `owner`), `approverGroupId`, `sla`; branches `approved` and `rejected` |
+
+Every method also takes an optional `id`, and every method returns a reference to the step's result. A code step's `source` is a module such as `export default async ({ event, steps }) => { … }`. It runs in the sandbox when the flow runs, never in your process.
+
+Some steps and settings exist only on the canvas:
+
+- **Hand off and Jev steps.** The SDK has no method for them. `NodeType` and `StepType` include `handoff` and `jev`, so run steps and definitions that contain them are typed, but a flow in code can't add one. Build them on the canvas.
+- **Keep from agent.** On the canvas, you can mark a message step **Keep from agent** (`keepFromAgent: true` in the definition) so that agents never see its text. For details, see [Flows](/docs/flows).
+- **HubSpot message settings.** Email, SMS, and WhatsApp steps send through HubSpot. On the canvas, they can also set the HubSpot connection (`hubspotConnectionId`), the address or number to send from (`channelAccountId`), and files to attach (`attachments`, links to files in HubSpot). For details, see [Send WhatsApp, SMS and email from flows](/docs/hubspot#send-whatsapp-sms-and-email-from-flows).
+
+`MessageOptions` in version 0.2.0 doesn't declare the **Keep from agent** or HubSpot options, so TypeScript flags them in an object literal. The **Code** view still prints them for a step that has them. Set them in the canvas inspector.
+
+### Flows that call flows
+
+`called()` describes a flow that only other flows start. `step.runFlow` and `step.forEach` start it. A called flow reads its inputs as `event.data`. In a `step.forEach` step, `item` is the list item that each run is for. For how calls behave, see [Calling other flows](/docs/flows#calling-other-flows).
+
+The following example defines a called flow that checks one unit, and a second flow that runs it once for every unit in an inspection request:
+
+```ts title="flows/check-every-unit.ts"
+import { called, event, flow } from '@weirlabs/sdk';
+
+// Started only by Run flow and For each steps of other flows.
+export const unitCheck = flow(
+  {
+    name: 'Unit check',
+    trigger: called('flow.unit_check', {
+      fields: [{ name: 'unitId', type: 'string', required: true }],
+    }),
+  },
+  ({ event, step }) => {
+    step.emit('Unit checked', { event: 'unit.checked', data: { unitId: event.data.unitId } });
+  },
+);
+
+export default flow(
+  { name: 'Check every unit', trigger: event('building.inspection.requested') },
+  ({ event, item, step }) => {
+    step.forEach('Check units', {
+      items: event.data.units,
+      flowId: 'flw_01kbqz3t5ee8j9w0r5w1y2z3a4', // Unit check
+      input: { unitId: item.id },
+      concurrency: 3,
+      onItemFailure: 'continue',
+    });
+  },
+);
+```
+
+`flowId` is the ID of the called flow in your workspace, so you can build a calling flow only after the called flow exists. The canvas checks whether that flow exists, can be called, and takes these inputs. `toDefinition()` doesn't.
+
+### References and templates
+
+A value such as `event.data.reservationId` or `severity.decision` is a reference: a path into run data that your code never evaluates. The engine fills it in when the flow runs.
+
+- Used on its own as a setting, a reference becomes the template `{{ event.data.reservationId }}`.
+- Inside a template literal, a reference becomes a placeholder. For example, `` `New ${severity.decision} fault` `` becomes `New {{ steps["Classify severity"].decision }} fault`.
+
+References are typed with an index signature. With `noUncheckedIndexedAccess` on, TypeScript reports deep paths such as `event.data.guest.name` as possibly undefined, although at build time they never are. In such a project, write `event.data?.guest?.name`: optional chaining builds the same reference.
+
+### Step IDs and branches that meet
+
+Steps without an `id` are numbered `n2`, `n3`, and so on, in the order the code adds them. The numbering skips IDs you used yourself.
+
+A step whose `id` already exists is the same step reached again. That's how two branches meet: write the shared step in both branches with the same `id` and identical settings. Different settings under one `id` throw a `WeirSdkError`.
+
+The SDK lays out positions on the builder's grid in the code's order. The node order in the result follows the code and carries no meaning.
+
+### toDefinition
+
+```ts
+flow.toDefinition(): FlowDefinition
+```
+
+Runs the build function and returns the definition: `{ schemaVersion: 1, trigger, settings, nodes, edges }`.
+
+- `settings` holds `retries`, `timeoutMinutes`, `concurrency`, and `idempotency` (the template text, empty when there's none).
+- The `FlowSettings` type also has the optional `handoffOnFailure`, which the canvas sets for **Hand off when a run fails**. `flow()` has no option for it.
+- Connection IDs are `{from}-{to}-{port}`. The port is `out`, `true`, `false`, `approved`, or `rejected`. Jev steps built on the canvas can also use `yes`, `no`, `other`, and `choice:<option>`.
+
+`toDefinition()` checks the shape of your code, not everything the platform validates. Whether an agent, contract, or knowledge source exists, and whether the flow can be published, is decided by the workspace. To check that from code, call [flows.validate](#flows-validate).
+
+### Push and publish flows from CI
+
+A typical set-up keeps one file per flow in a `flows/` folder, validates every flow on each pull request, and pushes and publishes them when the change reaches your main branch. Give each job its own API key with only the scopes it needs.
+
+1. In the console, go to **Developers > API keys** and create a key for pull requests with **Read flows, contracts and agents** (`flows:read`) and **Create flows and save drafts** (`flows:write`). Clear every other scope.
+2. Create a second key for releases with the same two scopes plus **Publish flows** (`flows:publish`).
+3. Store the keys as CI secrets, for example `WEIR_API_KEY_CHECK` and `WEIR_API_KEY_RELEASE`. Never commit them.
+4. Give each flow file an `id` once the flow exists, so that renaming the flow in code doesn't create a second flow. Until then, `push` matches the flow by name.
+
+Then add the following script to your repository. It validates every flow in `flows/`, and with `--publish` it pushes and publishes them:
+
+```ts title="scripts/flows.ts"
+// Validates every flow in flows/, and with --publish pushes and publishes them.
+import { readdir } from 'node:fs/promises';
+import { type Flow, WeirClient } from '@weirlabs/sdk';
+
+const publish = process.argv.includes('--publish');
+const weir = new WeirClient({
+  apiKey: process.env.WEIR_API_KEY ?? '',
+  baseUrl: 'https://api.weir.morganwest.me',
+});
+
+const files = (await readdir('flows')).filter((file) => file.endsWith('.ts'));
+let failed = false;
+
+for (const file of files) {
+  const { default: code } = (await import(`../flows/${file}`)) as { default: Flow };
+  const result = await weir.flows.validate(code.toDefinition(), code.id ? { flowId: code.id } : {});
+  for (const issue of [...result.errors, ...result.warnings]) {
+    console.log(`${file}: ${issue.severity}: ${issue.message}`);
+  }
+  if (!result.ok) {
+    failed = true;
+    continue;
+  }
+  if (publish) {
+    const pushed = await weir.flows.push(code, {
+      publish: { note: process.env.CHANGE_NOTE ?? `Published from commit ${process.env.GITHUB_SHA}` },
+    });
+    const outcome = pushed.published ? `published v${pushed.published.version}` : 'no changes to publish';
+    console.log(`${file}: ${pushed.flow.name} (${pushed.flow.id}) ${outcome}`);
+  }
+}
+
+if (failed) process.exit(1);
+```
+
+Run the script in CI. The following GitHub Actions workflow checks flows on every pull request and publishes them on `main`:
+
+```yaml title=".github/workflows/flows.yml"
+name: Flows
+on:
+  pull_request:
+    paths: ['flows/**']
+  push:
+    branches: [main]
+    paths: ['flows/**']
+
+jobs:
+  flows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Validate flows
+        if: github.event_name == 'pull_request'
+        run: npx tsx scripts/flows.ts
+        env:
+          WEIR_API_KEY: ${{ secrets.WEIR_API_KEY_CHECK }}
+      - name: Push and publish flows
+        if: github.event_name == 'push'
+        run: npx tsx scripts/flows.ts --publish
+        env:
+          WEIR_API_KEY: ${{ secrets.WEIR_API_KEY_RELEASE }}
+```
+
+Each published version gets the change note, and the audit trail records the release key as the actor. Version history in the flow builder lists the versions with their notes, so people who work on the canvas see what CI published.
+
+Keep these points in mind:
+
+- **Decide where each flow is edited.** Pushing replaces the whole draft, so a change saved on the canvas and not copied into the code is lost at the next push. Edit a flow either in code or on the canvas, not both. To bring a canvas change into code, copy it from the **Code** view.
+- **A push can fail with `409 conflict`** when someone saves the same draft on the canvas at that moment. Run the job again.
+- **Code can't express every step.** Hand off and Jev steps, loops, and some message settings exist only on the canvas. See [Limits](#limits).
+- **Test before you publish.** To try a draft without publishing it, push without `publish`, and then start a test run on the canvas.
+
+## Code generation
+
+`generateSdkCode` from `@weirlabs/sdk/codegen` writes a flow definition as SDK code. The flow builder's **Code** view runs it. It's pure and has no dependencies, so you can use it in your own tools, for example to keep readable copies of your flows in a repository.
+
+```ts
+generateSdkCode(input: CodegenInput, options: CodegenOptions): string
+```
+
+`input` is a definition or a builder draft (`trigger`, `settings`, `nodes`, `edges`). A draft's step settings can be incomplete. The following example turns a stored definition into code:
+
+```ts
+import { generateSdkCode } from '@weirlabs/sdk/codegen';
+import flowDefinition from './maintenance-triage.json' with { type: 'json' };
+
+const code = generateSdkCode(flowDefinition, {
+  name: 'Maintenance triage',
+  flowId: 'flw_01jf8q2k9m3n4p5q6r7s8t9v0w',
+  versionLabel: 'v3',
+});
+```
+
+`generateSdkCode` takes these options:
+
+| Option | Type | Notes |
+|---|---|---|
+| `name` | `string` | Required. The flow's name, written in the header comment and in `flow()`. |
+| `flowId` | `string` | Written as `id`. |
+| `description` | `string` | Written as a header comment. |
+| `versionLabel` | `string` | For the header comment, for example `v3 + unpublished changes` or `draft`. |
+| `agentNames` | `Record<string, string>` | Agent names by ID, written as comments next to agent IDs. |
+| `flowNames` | `Record<string, string>` | Flow names by ID, written as comments next to the flows that Run flow and For each steps call. |
+| `problems` | `CodegenProblem[]` | Validation problems (`nodeId`, `message`), written as `// Problem:` comments where they occur. |
+
+The generated code has these properties:
+
+- It walks from the trigger and writes each branch of a condition or approval out in full, giving every step its `id`. Running the code builds the same definition again, apart from positions. Weir tests every seeded flow this way.
+- It writes options in a fixed order per step type, and sorts keys inside `fields`, `data`, `headers`, and `args` alphabetically.
+- It declares a `const` only for a step that a later step reads, and uses `steps["Name"]` when the step isn't in scope.
+- It turns a template into a JavaScript expression only when the SDK would write it back character for character. Otherwise, the template stays a string.
+- It still generates code for invalid drafts: problems become comments.
+
+### Limits
+
+`generateSdkCode` can't express everything a flow on the canvas can hold:
+
+- **Loops.** The SDK can't express a connection back to an earlier step. The generated code marks it with a `// loops back to "Step name"` comment, so running that code builds the flow without the loop.
+- **Hand off and Jev steps.** The SDK has no method for them. The generated code writes such a step as a comment, for example `// Notify the team: a handoff step cannot be written.`, and lists the steps after it as not connected. The flow's **Hand off when a run fails** setting isn't written either.
+- **Unconnected steps.** The generated code lists them in a comment ("Not connected to the trigger, so not part of the flow yet") and leaves them out of the flow.
+- **Round trips.** Pushing generated code back with `flows.push()` saves what the code describes, so anything in this list is lost from the draft. Push generated code only for flows that have none of these.
+- **Key order.** Your own key order inside `fields` and similar maps isn't kept, because stored definitions have already lost it.
+
+The entry point also exports `variableName(name)`, which returns the camelCase variable name the generator gives a step name. It also exports the types `CodegenInput`, `CodegenNode`, `CodegenEdge`, `CodegenOptions`, and `CodegenProblem`.
+
+## Exported types and values
+
+`@weirlabs/sdk` exports these names:
+
+| Kind | Names |
+|---|---|
+| Client | `WeirClient`, `WeirClientOptions`, `API_OPERATIONS`, `parseRetryAfter`, `FINAL_RUN_STATUSES` |
+| API types | `WeirEvent`, `EventSummary`, `ListEventsQuery`, `PublishEventInput`, `PublishOptions`, `PublishEventAccepted`, `Run`, `RunDetail`, `RunStep`, `RunAction`, `RunStatus`, `StepType`, `StepStatus`, `ListRunsQuery`, `WaitForRunOptions`, `Approval`, `ApprovalStatus`, `ApprovalRisk`, `ListApprovalsQuery`, `DecideApprovalInput`, `DecidedApproval`, `LedgerEntry`, `ListLedgerQuery`, `LedgerVerification`, `Contract`, `ContractRisk`, `Agent`, `Page` |
+| Flow API types | `FlowSummary`, `FlowDetail`, `FlowStatus`, `ListFlowsQuery`, `FlowVersion`, `FlowVersionDetail`, `FlowDraftInput`, `CreateFlowInput`, `SaveFlowDraftInput`, `FlowValidation`, `FlowIssue`, `PublishedFlow`, `PushFlowOptions`, `PushedFlow` |
+| Live updates | `StreamMessage`, `StreamEntry`, `StreamSubject`, `StreamTopic`, `StreamOptions` |
+| Errors | `WeirApiError`, `WeirSdkError`, `isWeirApiError`, `ProblemDetails`, `ProblemCheck`, `ProblemFieldIssue` |
+| Webhooks | `signWebhook`, `verifyWebhookSignature`, `SIGNATURE_HEADER`, `SIGNATURE_TOLERANCE_SECONDS`, `SignatureVerdict`, `SignatureFailure` |
+| Flows | `flow`, `contract`, `event`, `webhook`, `cron`, `called`, `Flow`, `FlowOptions`, `FlowContext`, `StepApi`, `TriggerSpec`, `TriggerOptions`, `RecordOptions`, `HttpOptions`, `MessageOptions`, `CodeOptions`, `AgentOptions`, `RetrieveOptions`, `WaitOptions`, `EmitOptions`, `McpOptions`, `RunFlowOptions`, `ForEachOptions`, `ConditionOptions`, `ApprovalOptions`, `Ref`, `Expr` |
+| Definition | `FlowDefinition`, `FlowTrigger`, `FlowSettings`, `FlowNode`, `FlowEdge`, `NodeType`, `TriggerKind`, `TriggerField`, `TriggerFieldItem`, `EdgePort` |
+
+`API_OPERATIONS` lists every API operation the client calls, with its method, path, and `operationId`: `publishEvent`, `getEvent`, `listEvents`, `listRuns`, `getRun`, `cancelRun`, `retryRun`, `listApprovals`, `getApproval`, `decideApproval`, `listLedger`, `verifyLedger`, `callContract`, `listContracts`, `listAgents`, `listFlows`, `getFlow`, `listFlowVersions`, `getFlowVersion`, `createFlow`, `validateFlow`, `saveFlowDraft`, `publishFlow`, and `streamLiveUpdates`. Weir's own tests check the list against the live OpenAPI document, so the client and the API can't drift apart. The [API reference](/api-reference) describes each operation.
+
+`parseRetryAfter(header, now?)` turns a `Retry-After` value (seconds or an HTTP date) into whole seconds, or `undefined`.
+
+`FINAL_RUN_STATUSES` is `['completed', 'failed', 'rejected', 'cancelled']`: the statuses after which a run never changes again.
+
+The SDK declares the status unions (`RunStatus`, `StepStatus`, `StepType`, `ApprovalStatus`, `ApprovalRisk`) itself, and a type test keeps them equal to the platform's. You get autocomplete without depending on anything else.
+
+## What's next
+
+<Cards>
+<Card href="/guides/contracts-in-typescript" title="Contracts in TypeScript" icon="code">Call contracts from your services with generated types.</Card>
+<Card href="/api-reference" title="API reference" icon="terminal">Every endpoint the client calls, with examples.</Card>
+<Card href="/docs/versions-and-rollbacks" title="Versions and rollbacks" icon="clock">How drafts, published versions and rollbacks work, from code or the canvas.</Card>
+<Card href="/docs/mcp-server" title="MCP server" icon="plug">Call the same contracts from Claude and other MCP clients.</Card>
+<Card href="/docs/flows" title="Flows" icon="branch">How flows run, step by step.</Card>
+</Cards>

@@ -1,0 +1,40 @@
+# Load and chaos overlay (BUILD_PLAN T8.3, infra/load/README.md). Layered by infra/load/run.mjs on
+# docker-compose.apps.yml and the fake models overlay (infra/demo/phase-3/docker-compose.demo.yml)
+# under its own compose project, `weir-load`, with its own host ports, so it never touches the
+# dev stack, the gate stack or their databases. Relative paths resolve from infra/compose.
+#
+# - Postgres keeps its data on tmpfs: every run starts from a fresh, migrated, seeded database.
+# - The apps are tagged :load, so building them never replaces the dev or gate images. The web
+#   console is not started (the load runner starts only postgres, api, engine and sandbox).
+# - The engine runs as two replicas (ENGINE_REPLICAS) without a host port, so the chaos script
+#   can kill one while the other keeps working, as on a host running a second engine.
+# - k6 runs in the grafana/k6 image on this project's network and calls api:3001 directly, so
+#   the Windows or macOS Docker port proxy is not part of the measured latency.
+
+services:
+  postgres:
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data:size=4g
+    # Production settings that matter for the measurement (compose/docker-compose.yml): enough
+    # connections for two engines, the api and the load runner.
+    command: ["postgres", "-c", "max_connections=300", "-c", "log_min_duration_statement=1000"]
+
+  api:
+    image: weir-api:load
+    environment:
+      LOG_LEVEL: warn
+
+  sandbox:
+    image: weir-sandbox:load
+
+  engine:
+    image: weir-engine:load
+    ports: !reset []
+    environment:
+      LOG_LEVEL: warn
+    deploy:
+      replicas: ${ENGINE_REPLICAS:-2}
+
+  web:
+    image: weir-console:load

@@ -1,0 +1,305 @@
+export const meta = {
+  description: 'How organisations and workspaces separate your data, what each of the five roles can do, how to invite and manage people, and how to give systems access with API keys.',
+  updated: '2026-12-13',
+};
+
+This page explains who can do what in Weir. It is for Owners and Admins who set up access for people and for the systems that call Weir.
+
+Weir separates people and data at two levels:
+
+- An **organisation** is your company's account. It owns the members, the model provider keys, single sign-on and billing.
+- A **workspace** holds the work: agents, contracts, flows, knowledge, events, runs, the audit ledger, guardrail policies, API keys and webhooks.
+
+Each member has one role for the whole organisation. The role applies in every workspace they open.
+
+## Organisations and workspaces
+
+When you sign up, Weir creates your user, your organisation and a first workspace called "Production", and makes you its Owner. You can belong to several organisations. To move between organisations and workspaces, use the switcher at the top of the sidebar.
+
+Use workspaces to keep apart things that should never touch, for example one workspace per brand. Each workspace has its own:
+
+- agents, contracts, flows and knowledge sources
+- events, runs and approvals
+- audit ledger, with its own hash chain
+- guardrail policies and retention settings
+- API keys, webhooks, connections and integrations
+
+An API key, webhook or MCP connection belongs to exactly one workspace. A key issued for "Production" can't read or trigger anything in another workspace.
+
+### Create a workspace
+
+You need the Owner or Admin role. To create a workspace:
+
+1. In **Settings > Workspaces**, or in the workspace switcher's menu, click **New workspace**.
+2. Enter a name (2 to 60 characters, unique in the organisation).
+3. Optional: Enter a description.
+4. Optional: To start from the default policies, clear **Copy guardrail policies from** followed by the current workspace's name. When it is selected (the default), Weir copies every policy setting of the current workspace, including retention, the personal data field list and legal hold.
+5. Click **Create**.
+
+Weir opens the new workspace straight away.
+
+### Rename, archive and restore
+
+To rename or archive a workspace, open the menu on its card in **Settings > Workspaces** and click **Rename** or **Archive**. To archive, you type the workspace name to confirm, because archiving stops the workspace at once:
+
+- The workspace leaves the switcher and the console.
+- The gateway refuses every new event for it, from any source (API keys, webhooks, MCP, schedules and agents), with "This workspace is archived. Restore it in Settings to send events."
+- Runs already in progress can finish, but their emit steps fail.
+- Data, retention and usage are kept.
+
+To restore a workspace, find it under **Archived** in **Settings > Workspaces** and click **Restore**.
+
+You can't archive the primary workspace, which is the first one, created at sign-up. Weir writes each change to the ledger as `workspace.created`, `workspace.updated`, `workspace.archived` or `workspace.restored`.
+
+## Roles
+
+Every member has exactly one of five roles. Give each person the least access that lets them do their job; you can change a role at any time.
+
+| Role | Who it is for |
+|---|---|
+| **Owner** | The people accountable for the account: billing contact, plan, full data exports and other Owners. |
+| **Admin** | People who run the organisation day to day: members, single sign-on, model providers, API keys, guardrails, retention and privacy requests. |
+| **Builder** | People who build and operate automation: agents, contracts, flows, knowledge, test runs and run recovery. |
+| **Approver** | People who decide approvals, for example a duty manager or someone in finance. They can read everything else. |
+| **Viewer** | Auditors and observers. They read events, runs and the ledger, and change nothing. |
+
+### Permissions
+
+The following table is the role matrix that the console and the API enforce. Every service checks it again on the server, so hiding a button is never the only protection.
+
+| Capability | Owner | Admin | Builder | Approver | Viewer |
+|---|---|---|---|---|---|
+| Read events, runs, approvals, hand-offs and the ledger | Yes | Yes | Yes | Yes | Yes |
+| Send events from the console | Yes | Yes | Yes | No | No |
+| Create and edit agents and their shared voices, contracts, flows and knowledge | Yes | Yes | Yes | No | No |
+| Publish flow and contract versions | Yes | Yes | Yes | No | No |
+| Retry, cancel and replay runs | Yes | Yes | Yes | No | No |
+| Decide approvals | Yes | Yes | No | Yes | No |
+| Delegate approvals and set an out-of-office cover | Yes | Yes | No | Yes | No |
+| Give a handed-off conversation back to the agent ([Hand-offs](/docs/hand-offs)) | Yes | Yes | Yes | Yes | No |
+| Edit guardrail policies | Yes | Yes | No | No | No |
+| Change retention and legal hold | Yes | Yes | No | No | No |
+| Search, export and redact a data subject's data | Yes | Yes | No | No | No |
+| Invite, change and remove members, and reset their two-factor | Yes | Yes | No | No | No |
+| See and end anyone's out-of-office cover | Yes | Yes | No | No | No |
+| Configure single sign-on and SCIM provisioning | Yes | Yes | No | No | No |
+| Connect, rotate and disconnect model providers | Yes | Yes | No | No | No |
+| Manage API keys, webhooks, connections and integrations ([HubSpot](/docs/hubspot), including its CRM actions, [Microsoft Teams](/docs/microsoft-teams) and [hand-off settings](/docs/hand-offs#hand-off-points)) | Yes | Yes | No | No | No |
+| Allow MCP clients through [sign-in with Weir](/docs/mcp-server#sign-in-with-weir-oauth), and see and revoke them | Yes | Yes | No | No | No |
+| Create, rename, archive and restore workspaces | Yes | Yes | No | No | No |
+| Edit organisation settings, see and download invoices, and manage [spend alerts](/docs/monitoring#spend-alerts) | Yes | Yes | No | No | No |
+| Change plan and request a full organisation export | Yes | No | No | No | No |
+
+Two rules are deliberate:
+
+- Builders can't decide approvals, so the person who builds a flow is not the person who signs off its high-risk actions.
+- Approvers can decide approvals but can't change what a flow does.
+
+When someone tries an action their role doesn't allow, Weir answers "Your role does not allow this action. Ask an owner or admin of your organisation for access." The message names no role and no person.
+
+### Rules for owners
+
+Weir protects Owners from each other and from accidents:
+
+- Only an Owner can make someone an Owner, or change, remove or reset another Owner. Admins see Owner rows with a fixed "Owner" badge.
+- An organisation always has at least one Owner. Weir refuses to demote or remove the last one: "An organisation needs at least one owner. Make someone else an owner first."
+- Nobody can change, remove or reset their own membership.
+
+## Invite members
+
+You need the Owner or Admin role. To invite people:
+
+1. In **Settings > Members**, click **Invite**.
+2. Enter one or more email addresses, separated by spaces, commas or semicolons. You can invite up to 50 people at a time.
+3. Select a role: **Builder** (the default), **Approver**, **Viewer** or **Admin**.
+4. Click **Send invites**.
+
+Each person gets an email with a link that works for 7 days. Weir skips addresses that already belong to active members and tells you how many it skipped. If an address already has a pending invitation, Weir refreshes it with the new role, a new link and a new expiry instead of sending a duplicate.
+
+You can't invite someone as an Owner. Invite them with another role, then make them an Owner from the member list.
+
+In a new organisation, the optional **Invite your team** step of the setup guide opens the same dialog. The step counts as done once you send an invitation or a second member joins.
+
+### Manage pending invitations
+
+Pending invitations appear after the active members, with the status **Invited** or **Expired**. The row menu has two actions:
+
+- **Resend invite** issues a new link and extends the expiry. The old link stops working. You can't resend within 60 seconds of the last send.
+- **Revoke invite** stops the link working. You can invite the person again later.
+
+### What the invited person sees
+
+The invitation link shows who sent it, the organisation and the role. What happens next depends on the person:
+
+- **No Weir account yet**: they enter their full name and a password of at least 12 characters, which Weir checks against known breached passwords. Opening the link proves they own the inbox, so they don't get a separate verification email.
+- **An existing Weir account**: they click **Sign in to accept**, sign in with that address, and then join the organisation from the same link.
+- **Signed in as someone else**: Weir asks them to sign out first.
+
+If your organisation requires two-factor authentication, new members set up an authenticator before they reach the console. If their email domain enforces single sign-on, the invitation sends them to your identity provider instead of showing a password form.
+
+## Manage members
+
+The member list in **Settings > Members** shows, for each person:
+
+- their role
+- whether they have two-factor authentication (a tick or "Off")
+- when they were last active, as a relative time such as `2h ago` (hold the pointer over it to see the full date and time in your organisation's time zone)
+- their status
+
+You need the Owner or Admin role to change other members. Your own row has no controls.
+
+- **To change a role**, select a new role in the row's role list. The change applies at once.
+- **To remove a member**, open the row's menu, click **Remove from organisation**, and confirm. The person loses access immediately, because the console re-reads membership on every request. Their Weir account and their other organisations are untouched, and their past actions stay on the ledger.
+- **To reset a member's two-factor**, open the row's menu, click **Reset two-factor**, and confirm. Weir removes their authenticator app and recovery codes and signs them out everywhere. They must set up an authenticator at their next sign-in. Weir keeps their passkeys, so someone who signs in with a passkey still meets a two-factor requirement.
+
+If you use SCIM provisioning, your identity provider can create, suspend and remove members, and set their roles from groups. For details, see [SCIM provisioning](/docs/security-and-sso#scim-provisioning).
+
+### Out of office
+
+Owners and Admins see an **Out of office** card after the member list. It lists every active and upcoming cover in the organisation, such as "Sam Patel away 8 Dec 2026 to 12 Dec 2026, covered by Lena Okafor", marked **Active** or **Upcoming**.
+
+To stop a cover at once, click **End cover** and confirm. The cover then stops getting the member's approval alerts and can no longer decide approvals for them.
+
+Members set their own cover in **Out of office** in the account menu. For how covers work, see [Out-of-office cover](/docs/approvals#out-of-office-cover).
+
+### Member changes on the ledger
+
+Weir records every member change on the ledger, without personal data in the summary. The **Actor** column names who made the change. The entry types are:
+
+- `member.invited`
+- `member.joined`
+- `member.role`, with a summary such as "Role changed from builder to approver"
+- `member.removed`
+- `member.mfa_reset`
+- `member.cover_set` and `member.cover_ended`, for out-of-office covers
+
+## Who can decide approvals
+
+Two settings control who can approve or reject a request: the member's role, and the approval step's **Who can decide** setting.
+
+**The role.** Deciding approvals needs the Owner, Admin or Approver role. Builders and Viewers can read the approvals inbox but can't decide.
+
+**The approval step.** Each approval step in a flow has a **Who can decide** setting that narrows that one step further:
+
+| Who can decide | Members who can decide |
+|---|---|
+| Approver | Approvers, Admins and Owners |
+| Admin | Admins and Owners |
+| Owner | Owners only |
+
+Use **Admin** or **Owner** for decisions that carry real money or legal risk, and **Approver** for routine operational sign-off.
+
+When an approval is raised, Weir notifies exactly the members whose role can decide it. A rejection always needs a comment. The first decision wins: anyone who decides a moment later sees "This approval has already been decided."
+
+**Delegation and cover.** Anyone who can decide an approval can delegate it to another member whose role can decide it, and Weir tells that member at once. A member who is away can name an Owner, Admin or Approver to cover for them. While the cover is active, the cover gets the member's approval notices and can decide what the member could decide, even approvals above the cover's own role. Neither delegation nor cover takes the decision away from anyone else. For details, see [Delegating an approval](/docs/approvals#delegating-an-approval) and [Out-of-office cover](/docs/approvals#out-of-office-cover).
+
+**API keys.** An API key with the `approvals:write` scope acts at the Approver level, so it can decide only steps set to **Approver**. Steps set to **Admin** or **Owner** always need a signed-in person.
+
+Which flows must have an approval step at all is a workspace guardrail, **Flows need human approval for**: **High-risk contracts** (the default), **Medium and high risk**, or **Every contract**. For the inbox, SLAs and what happens on each branch, see [Approvals](/docs/approvals).
+
+## API keys
+
+API keys let your systems, scripts and external AI agents use the [HTTP API](/api-reference) and the [MCP server](/docs/mcp-server). Each key belongs to one workspace and carries only the scopes you give it.
+
+Weir has no separate service accounts: API keys are the machine identity. A key acts as itself, so the ledger records the key, never the person who created it, as the actor (for example "API key cdt_7k2m9q4x"). Give each integration its own key, in the workspace it works in, with only the scopes it needs. You then get a clean audit trail, and you can revoke one integration without touching the others.
+
+An MCP client can also connect without a key, by [signing in with Weir](/docs/mcp-server#sign-in-with-weir-oauth). It then acts as the Owner or Admin who allowed it, in the one workspace they chose. It stops working when that person leaves the organisation or their role can no longer manage API keys.
+
+SCIM provisioning uses its own tokens. For details, see [SCIM provisioning](/docs/security-and-sso#scim-provisioning).
+
+### Create a key
+
+Only Owners and Admins can manage keys. Other roles see "Only owners and admins can manage API keys". To create a key:
+
+1. In **Developers > API keys**, click **Create key**.
+2. Enter a name of 3 to 100 characters that says where the key is used, for example "Property system sync".
+3. Select at least one scope. For what each scope allows, see [Scopes](#scopes).
+4. Optional: If you selected **Call contracts (MCP and API)**, under **Contracts this key can call**, select **Only these** and then select the contracts. The default is **All active contracts**.
+5. Select an expiry: **In 30 days**, **In 90 days** (the default), **In 1 year** or **Never (not recommended)**. A key that never expires stays valid until someone revokes it.
+6. Click **Create key**.
+7. In **Copy your key now**, copy the key and store it in your secret manager. Weir doesn't show it again.
+8. Click **I’ve stored it**.
+
+A key is `cdt_` followed by 40 characters. Its first 12 characters are its prefix, which the console shows as `cdt_7k2m9q4x…` so you can tell keys apart. Weir stores only a SHA-256 hash of the key, never the key itself, so nobody at Weir can recover a lost key. If you lose one, create a new key.
+
+To use the key, send it as a bearer token. This example lists failed runs:
+
+```bash
+curl https://api.weir.morganwest.me/v1/runs?status=failed \
+  -H "Authorization: Bearer $WEIR_API_KEY"
+```
+
+Replace `WEIR_API_KEY` with the environment variable that holds your key.
+
+### Scopes
+
+Each scope allows a set of endpoints. The console shows the label in the second column.
+
+| Scope | Label in the console | What it allows |
+|---|---|---|
+| `events:write` | Send events | `POST /v1/events` for events that are not contracts. |
+| `contracts:call` | Call contracts (MCP and API) | `POST /v1/contracts/{name}`, contract events sent through `POST /v1/events`, listing and calling tools on the MCP server, and `GET /v1/contracts` for the active contracts the key may call. |
+| `runs:read` | Read runs | List and read runs with their steps, list and read events and the runs they started, list and read approvals, and follow the events, runs and approvals topics of the live stream. |
+| `runs:write` | Retry and cancel runs | `POST /v1/runs/{id}/retry` and `POST /v1/runs/{id}/cancel`. |
+| `approvals:write` | Decide approvals | `POST /v1/approvals/{id}` for approver-level steps, plus listing and reading approvals and the approvals topic of the live stream. |
+| `ledger:read` | Read the ledger | `GET /v1/ledger`, `POST /v1/ledger/verify` and the ledger topic of the live stream. |
+| `flows:read` | Read flows, contracts and agents | `GET /v1/flows`, a flow with its draft, its published versions, `GET /v1/contracts` for every contract, and `GET /v1/agents`. The key reads as a Viewer would. |
+| `flows:write` | Create flows and save drafts | `POST /v1/flows`, `POST /v1/flows/validate` and `PUT /v1/flows/{id}/draft`. The key edits drafts as a Builder would. |
+| `flows:publish` | Publish flows | `POST /v1/flows/{id}/publish`. The key publishes as a Builder would, and the audit trail records the key as the actor. |
+
+Publishing changes what happens to live events, so give `flows:publish` only to the key that releases flows, for example the one your CI uses on its main branch. A key that checks and saves drafts needs only `flows:read` and `flows:write`. For an example, see [Push and publish flows from CI](/docs/typescript-sdk#push-and-publish-flows-from-ci).
+
+A request without the right scope gets `403` with a message that names the scope it needed, for example "This API key does not have the runs:write scope." Calling a contract always needs `contracts:call`, whichever endpoint you use, so sending a contract's event to `/v1/events` can't bypass the key's contract list.
+
+### Limit which contracts a key can call
+
+Keys are often handed to external AI agents through MCP, so limit them to the contracts they need. For a key set to **Only these** contracts:
+
+- `tools/list` shows only those contracts.
+- The gateway refuses any other contract with "This API key may not call `{name}`".
+
+Deprecated contracts are always hidden and refused.
+
+You can also grant or revoke one key from a contract's **Access** tab. A key can't be left with an empty list: Weir answers "This is the only contract this API key can call. Revoke the key instead."
+
+### Rotate a key
+
+You can't edit a key. To rotate one:
+
+1. Create a new key with the same scopes and contract list.
+2. Deploy the new key to the system that uses the old one.
+3. Watch the old key's **Last used** column until it stops changing.
+4. Revoke the old key.
+
+**Last used** shows when the key last authenticated successfully, or "Never". Weir updates it at most once a minute per key, which is precise enough to tell whether a key is still in use.
+
+Short expiries (30 or 90 days) make rotation routine instead of an emergency.
+
+### Revoke a key
+
+To revoke a key, click the revoke icon on the key's row and confirm. Requests that use the key fail immediately with `401`. You can't undo this.
+
+Revoked keys stay in the list with the status **Revoked**, and expired keys with **Expired**, so you can still see what they were.
+
+Weir writes `key.created` (with the name, prefix, scopes, contract list and expiry) and `key.revoked` to the ledger. The key itself never appears there.
+
+### Authentication errors
+
+The API answers a request with a missing or unusable key as follows:
+
+| Situation | Response |
+|---|---|
+| No `Authorization` header | `401` "Send an API key in the Authorization header as Bearer followed by the key." |
+| Malformed or unknown key | `401` "The API key is not valid. Check that you copied the whole key." |
+| Revoked key | `401` "This API key has been revoked. Create a new key in Developers > API keys." |
+| Expired key | `401` "This API key has expired. Create a new key in Developers > API keys." |
+| Missing scope | `403` "This API key does not have the `{scope}` scope." |
+
+## What's next
+
+<Cards>
+<Card href="/docs/security-and-sso" title="Security and SSO" icon="check">Set up sign-in, two-factor, SAML and SCIM.</Card>
+<Card href="/docs/approvals" title="Approvals" icon="bell">Learn how the inbox, SLAs and decisions work.</Card>
+<Card href="/api-reference" title="API reference" icon="terminal">Look up every endpoint and the scope it needs.</Card>
+<Card href="/docs/audit-trail" title="Audit trail" icon="book">See how Weir records every change.</Card>
+</Cards>

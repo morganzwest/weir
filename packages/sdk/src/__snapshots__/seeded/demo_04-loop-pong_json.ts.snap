@@ -1,0 +1,19 @@
+import { flow, event } from "@weirlabs/sdk";
+
+// Demo: loop pong · v1
+// Phase 2 demo: answers demo.loop.pong with demo.loop.ping. With its partner flow this is a loop that the gateway stops at the hop limit.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Demo: loop pong",
+  trigger: event("demo.loop.pong"),
+  retries: 0,
+  timeout: "10m",
+  concurrency: 5,
+  idempotencyKey: (event) => event.id,
+}, ({ event, step }) => {
+  step.emit("Answer with ping", {
+    id: "n2",
+    event: "demo.loop.ping",
+    data: { round: event.data.round },
+  });
+});

@@ -1,0 +1,30 @@
+{
+  "name": "@weir/ledger",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Append, verify, redact, JCS hashing",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "devDependencies": {
+    "@weir/config": "workspace:*",
+    "@weir/testing": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@weir/db": "workspace:*",
+    "@weir/schemas": "workspace:*",
+    "@weir/telemetry": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "zod": "catalog:"
+  }
+}

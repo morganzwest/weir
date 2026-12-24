@@ -1,0 +1,20 @@
+# Copy to staging.tfvars and fill in, then:
+#   cd infra/terraform/providers/aws && terraform plan -var-file=staging.tfvars -out=staging.plan
+environment       = "staging"
+aws_region        = "eu-west-2"
+availability_zone = "eu-west-2a"
+
+# Public hosted zone that already exists in Route 53. Records are created under
+# <environment>.<hosted_zone_name> (override with stack_domain):
+#   app.staging.weirlabs.ai, api.staging.weirlabs.ai, hooks.staging.weirlabs.ai, mcp.staging.weirlabs.ai
+hosted_zone_name = "weirlabs.ai"
+# stack_domain   = "staging.weirlabs.ai"
+
+# GitHub repository allowed to deploy through OIDC (environment "staging" only).
+github_repository = "morganzwest/weir"
+# Set to false if the account already has the token.actions.githubusercontent.com provider.
+create_github_oidc_provider = true
+
+# Optional SSH deploys (DEPLOY_MODE=ssh in GitHub). Default: SSM deploys, port 22 closed.
+# deploy_ssh_public_key = "ssh-ed25519 AAAA... weir-ci-deploy"
+# ssh_ingress_cidrs     = ["0.0.0.0/0"]   # GitHub-hosted runners have no fixed addresses

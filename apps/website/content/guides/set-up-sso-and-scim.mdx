@@ -1,0 +1,198 @@
+export const meta = {
+  title: 'Set up SSO and SCIM',
+  summary:
+    'Connect Okta or Microsoft Entra ID to Weir with SAML single sign-on, provision members with SCIM, map identity provider groups to Weir roles, then test and enforce single sign-on.',
+  category: 'Security',
+  level: 'Intermediate',
+  minutes: 15,
+};
+
+## Verify your email domains
+
+In this guide, you connect your identity provider to Weir. When you finish, your people sign in with **SAML 2.0** single sign-on, and your identity provider creates, updates and removes Weir members with **SCIM 2.0**. The steps cover Okta and Microsoft Entra ID; any identity provider that follows the standards works. Weir doesn't offer OIDC sign-in, so create a SAML application in your identity provider.
+
+### Before you begin
+
+You need the following:
+
+<Checklist items={['The Owner or Admin role in Weir', 'An administrator of Okta or Microsoft Entra ID']} />
+
+### Add and verify a domain
+
+Single sign-on works only for email domains your organisation has proved it controls, so start there. To verify a domain:
+
+1. In the console, open **Settings > Security** and find the **Single sign-on** card.
+2. Under **Domains**, enter your domain (for example `example.com`) and click **Add domain**. You can add up to 20 domains.
+3. Publish the TXT record that the card shows at the domain's apex. It looks like `weir-verification=` followed by a token.
+4. Click **Verify**. DNS changes can take up to an hour to appear. Until then, the card says "We could not find the TXT record yet."
+5. Repeat for every email domain your people use.
+
+A verified domain belongs to one Weir organisation only. Only people whose email is on a verified domain can sign in through your identity provider, and only those addresses can be linked to existing accounts by SCIM. An identity provider therefore can't take over an account outside the domains you proved.
+
+<Checklist items={['Every email domain your people use is listed and shows Verified']} />
+
+## Add Weir to your identity provider
+
+The **Service provider details** section of the **Single sign-on** card shows three values to copy. They contain your organisation's ID, so copy them from the card instead of typing them:
+
+| In Weir | Looks like |
+|---|---|
+| Entity ID | `https://app.weir.morganwest.me/sso/saml/org_…` |
+| Reply (ACS) URL | `https://app.weir.morganwest.me/sso/saml/org_…/acs` |
+| Metadata URL | `https://app.weir.morganwest.me/sso/saml/org_…/metadata` |
+
+### Okta
+
+To create the application in Okta:
+
+1. In the Okta Admin Console, create an app integration with **SAML 2.0** as the sign-in method.
+2. Set **Single sign-on URL** to the Reply (ACS) URL.
+3. Set **Audience URI (SP Entity ID)** to the Entity ID.
+4. Set **Name ID format** to EmailAddress and **Application username** to Email.
+5. Add attribute statements, for example `email` from `user.email`, `firstName` from `user.firstName` and `lastName` from `user.lastName`. You enter these names in Weir in the next step.
+6. Assign the people or groups who should use Weir.
+7. On the app's **Sign On** tab, copy the **Metadata URL**.
+
+### Microsoft Entra ID
+
+To create the application in Entra:
+
+1. In **Enterprise applications**, create your own application (not one from the gallery).
+2. Under **Single sign-on**, select **SAML**.
+3. In **Basic SAML Configuration**, set **Identifier (Entity ID)** to the Entity ID and **Reply URL (Assertion Consumer Service URL)** to the Reply (ACS) URL.
+4. Keep the default **Attributes & Claims**. Weir's attribute names default to Entra's claim URIs, so email, given name, surname and display name map without changes.
+5. Assign users and groups.
+6. In the SAML certificates section, copy the **App Federation Metadata Url**.
+
+<Callout title="What Weir expects from the identity provider" tone="warning">
+
+- **Signed assertions**, RSA-SHA256 or stronger. Weir refuses a signed response that wraps an unsigned assertion. Okta and Entra both sign assertions by default.
+- **Sign-in starts in Weir.** Weir doesn't support IdP-initiated sign-in, such as opening Weir from the Okta dashboard or the My Apps portal. Hide the app tile, or point people at `https://app.weir.morganwest.me`.
+- **No single logout.** Signing out of the identity provider doesn't end a Weir session. Sessions last at most 12 hours, and SCIM deprovisioning ends them at once.
+- **Multi-factor authentication happens in the identity provider.** Weir doesn't ask for its own authenticator code after an SSO sign-in, so require MFA in your Okta or Entra policy.
+
+</Callout>
+
+<Checklist items={['A SAML application exists in your identity provider', 'Entity ID and Reply (ACS) URL copied from the console', 'Assertions are signed', 'Test users are assigned to the application']} />
+
+## Connect the identity provider in the console
+
+Return to the **Single sign-on** card in **Settings > Security**. To connect your identity provider:
+
+1. Under **Identity provider**, select a **Configuration source**:
+   - **Metadata URL** (recommended): paste the Okta Metadata URL or the Entra App Federation Metadata Url. Weir fetches it once when you save (HTTPS only, no redirects) and stores the entity ID, sign-in URL and signing certificates it finds.
+   - **Metadata XML**: paste the federation metadata document, if your network doesn't allow the fetch.
+   - **Enter manually**: enter the **Identity provider entity ID**, the **Sign-in URL** and the **Signing certificate** (PEM or base64 X.509). Weir refuses expired certificates.
+2. Under **Attribute mapping**, check Email, First name, Last name and Display name. The defaults are Entra's claim URIs. For Okta, replace them with the attribute statement names you created (`email`, `firstName` and `lastName`). When an assertion has no email attribute, Weir uses the NameID.
+3. Decide what happens the first time someone who isn't a member signs in:
+   - Leave **Create accounts on first sign-in** on (the default) to add them to the organisation with the **Default role**. Select **Viewer** (the default), **Approver** or **Builder**. Weir never gives Admin or Owner this way.
+   - Turn it off to let in only existing members and people you have invited. Anyone else sees "Your identity provider signed you in, but you don't have access to this organisation. Ask your administrator to invite you."
+4. Click **Save identity provider**.
+5. Under **Access**, turn on **Enable single sign-on**, and click **Save access**. Weir refuses to enable it until at least one domain is verified.
+
+Every change to these settings writes an `sso.updated` entry to the audit ledger with the keys that changed. Certificates appear there as SHA-256 fingerprints, never in full.
+
+<Checklist items={['Identity provider saved from its metadata', 'Attribute names match what your provider sends', 'First sign-in behaviour and default role chosen', 'Single sign-on enabled']} />
+
+## Connect SCIM provisioning
+
+SCIM lets your identity provider add, update, deactivate and remove Weir members, and push groups whose roles you map in Weir. To create a SCIM token in Weir:
+
+1. In **Settings > Security**, find the **Provisioning (SCIM)** card.
+2. Copy the **SCIM base URL**: `https://api.weir.morganwest.me/scim/v2`.
+3. Select an expiry (**In 30 days**, **In 90 days**, **In 1 year** or **Never**) and click **Generate token**.
+4. In **Copy your SCIM token now**, copy the token. It starts with `scim_`, and Weir shows it only once. Paste it straight into your identity provider as the bearer token.
+
+### Okta
+
+To turn on provisioning in Okta:
+
+1. In the same app integration, turn on **SCIM** provisioning.
+2. On the **Provisioning** tab, set **SCIM connector base URL** to the SCIM base URL.
+3. Set **Unique identifier field for users** to `userName`.
+4. Select the supported actions to push new users, profile updates and groups.
+5. Set **Authentication Mode** to HTTP Header, and enter the token.
+6. Under **To App**, enable creating users, updating user attributes and deactivating users.
+7. On the **Push Groups** tab, push the groups that should carry Weir roles.
+
+### Microsoft Entra ID
+
+To turn on provisioning in Entra:
+
+1. In the enterprise application, open **Provisioning** and set the mode to **Automatic**.
+2. Enter the SCIM base URL as **Tenant URL** and the token as **Secret Token**.
+3. Click **Test Connection**.
+4. Keep the scope to assigned users and groups, then turn provisioning on.
+
+Entra's default attribute mapping works as it is. When Entra's work email differs from `userName`, Weir keeps `userName` as the sign-in address.
+
+### What SCIM does to members
+
+The following table shows how Weir handles each identity provider action:
+
+| Identity provider action | In Weir |
+|---|---|
+| Create a user | A new member, or a link to an existing member with the same email. People created by SCIM have no Weir password and sign in with SSO. |
+| Deactivate (`active: false`) | The member is suspended and every session ends (`member.removed`, "Member deactivated by SCIM"). |
+| Reactivate | The member is active again (`member.joined`, "Member reactivated by SCIM"). |
+| Delete | The membership is removed and every session ends (`member.removed`, "Member removed by SCIM"). |
+| Change group membership | Roles are recalculated from the group mapping. |
+
+<Checklist items={['SCIM token pasted into the identity provider and the connection test passes', 'Token expiry noted in your calendar']} />
+
+## Map groups to roles
+
+Groups appear under **Group roles** on the **Provisioning (SCIM)** card once your identity provider pushes them. To map a group:
+
+1. Find the group under **Group roles**.
+2. In its role list, select **No role**, **Admin**, **Builder**, **Approver** or **Viewer**.
+
+The change applies at once and recalculates every member's role in the same transaction. A member in several mapped groups gets the highest of their roles.
+
+Give approvers their own group. Each approval step in a flow names who can decide it in **Who can decide**, and a step set to **Approver** can be decided by Approvers, Admins and Owners. Map a group such as "Duty managers" to **Approver**. Everyone your identity provider puts in that group can then work the **Approvals** inbox, without being able to change flows, agents or guardrails.
+
+<Callout title="Owners stay in Weir's hands" tone="warning">
+SCIM never changes, suspends or deletes an **Owner**: those requests get `403` "Owners are managed in Weir." Members created by SCIM who are in no mapped group get the **Default role** from the **Single sign-on** card. Members who joined by invitation keep their role until a mapped group says otherwise.
+</Callout>
+
+To replace a SCIM token later without a gap, click **Rotate** on its row. Weir issues a second token, and the first keeps working until you revoke it, so you can update the identity provider first. Weir refuses a third active token. Each token can make 1,500 requests a minute; above that, the API answers `429` with `Retry-After`.
+
+<Checklist items={['Groups pushed and mapped to roles', 'An approvers group mapped to Approver']} />
+
+## Test single sign-on
+
+Test with a member who is not an Owner, in a private browser window:
+
+1. Go to `https://app.weir.morganwest.me`, click **Continue with SSO**, and enter the work email. Weir sends you to the identity provider and back, signed in.
+2. In **Settings > Members**, check that the person is there with the role their groups map to.
+3. On the **Audit ledger** page, find `member.joined` for the first sign-in or provisioning, and `member.role` where a group mapping set the role.
+4. In the identity provider, remove the test user from the application. Check that their Weir sessions end and that the ledger records `member.removed`.
+
+If sign-in fails, the person lands back on the sign-in page with "Single sign-on didn't complete. Try again, or ask your administrator to check the configuration." Weir doesn't show or log the assertion. Check the entity ID, the Reply (ACS) URL and the certificate, and check that the user's email is on a verified domain.
+
+<Checklist items={['A non-owner signed in with Continue with SSO', 'Provisioning and deprovisioning appear on the audit ledger']} />
+
+## Enforce single sign-on
+
+When everyone can sign in with single sign-on, make it the only way in. Weir then refuses password sign-in for every address on your verified domains with "Your organisation signs in with single sign-on. Choose Continue with SSO." Passkey sign-in isn't affected.
+
+Enforcing needs single sign-on enabled, at least one verified domain, and a break-glass owner: one Owner who can still sign in with a password and authenticator if your identity provider is down or its certificate expires. To enforce single sign-on:
+
+1. On the **Single sign-on** card, under **Access**, turn on **Enforce SSO**.
+2. In **Break-glass owner**, select the Owner.
+3. Click **Save access**.
+4. In **Enforce single sign-on?**, select **Members of these domains must use single sign-on**, and click **Enforce SSO**.
+
+<Callout title="Look after the break-glass account">
+Choose an Owner whose password and authenticator are stored safely and used only in an outage. The bypass follows the person, not the setting: if they stop being an active Owner, they lose it, so choose a new one when ownership changes.
+</Callout>
+
+<Checklist items={['Enforce SSO is on', 'The break-glass owner has tested their password sign-in']} />
+
+### What's next
+
+<Cards>
+<Card href="/docs/security-and-sso" title="Security and SSO" icon="check">Read about sessions, two-factor, SSO and SCIM in detail.</Card>
+<Card href="/docs/members-and-roles" title="Members and roles" icon="search">See what each role can do.</Card>
+<Card href="/docs/approvals" title="Approvals" icon="clock">Learn how approval steps and the inbox work.</Card>
+</Cards>

@@ -1,0 +1,16 @@
+# Build context for the app images (apps/*/Dockerfile, context = repository root).
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/coverage
+**/playwright-report
+**/test-results
+**/*.log
+**/*.tsbuildinfo
+.git
+**/.env
+**/.env.*
+!**/.env.example
+docs
+infra/terraform

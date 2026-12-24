@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs `pnpm check` before a push to main, as CI does. Skip it with either of:
+#   WEIR_SKIP_CHECK=1 git push
+#   git push --no-verify
+# Installed by `pnpm install` (package.json "prepare" sets core.hooksPath to .githooks).
+
+if [ "${WEIR_SKIP_CHECK:-}" = "1" ]; then
+  echo "pre-push: WEIR_SKIP_CHECK=1, skipping pnpm check (CI still runs it)." >&2
+  exit 0
+fi
+
+# stdin: <local ref> <local sha> <remote ref> <remote sha>, one line per ref being pushed.
+to_main=false
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then to_main=true; fi
+done
+[ "$to_main" = true ] || exit 0
+
+if pnpm check; then
+  exit 0
+fi
+echo "pre-push: pnpm check failed; push stopped. Fix it, or skip with WEIR_SKIP_CHECK=1 git push." >&2
+exit 1

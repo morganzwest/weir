@@ -1,0 +1,138 @@
+export const meta = {
+  title: "Your application logs won't satisfy an auditor",
+  description: 'Logs show what software did. An audit trail for AI agents shows who decided, on what authority, and proves nothing was changed later. What to record and how.',
+  summary: 'Logs are mutable, short-lived and full of personal data. An audit trail for AI agents records the actor, the cause, the authority and any human decision, in a store you can prove has not been edited. What to record, and how to handle erasure.',
+  category: 'Compliance',
+  date: '2026-12-13',
+  updated: '2026-12-13',
+  author: 'Morgan West',
+  faq: [
+    {
+      q: 'What is the difference between an audit trail and application logs?',
+      a: 'Logs help engineers debug: they are often sampled, rotated within weeks and editable by whoever runs the log store. An audit trail records who did what, why and on whose authority, is append-only, is kept for years and can be checked for tampering.',
+    },
+    {
+      q: 'What should an audit trail for an AI agent record?',
+      a: 'For each action: when it happened, which agent or person acted, what it acted on, what caused it, which permission and configuration version allowed it, what the agent read, any human decision, and the outcome. It should also record configuration changes, such as who granted the agent a permission.',
+    },
+    {
+      q: 'How can an append-only audit trail meet GDPR erasure requests?',
+      a: 'Keep personal data out of the chained entries. Store it in the record it belongs to and put only its hash in the audit entry. To erase it, delete or redact the data and keep the hash, so the chain still verifies.',
+    },
+    {
+      q: 'Do I need a blockchain for a tamper-evident audit trail?',
+      a: 'No. A hash chain in your own database, where each entry\'s hash covers the previous entry, makes edits detectable. Letting customers and auditors verify the chain themselves gives the independence a blockchain would claim to add.',
+    },
+  ],
+};
+
+Application logs tell engineers what the software did. An auditor wants to know who decided what, on what authority, and proof that the record hasn't been changed since. For AI agents, that means recording each action with its actor, its cause, the permission that allowed it and any human decision, in a store that is append-only, tamper-evident and kept for as long as you might need to defend the decision.
+
+Most teams find this out after the first serious complaint. This post covers what the questions look like, why logs can't answer them, and what to record instead.
+
+## What an auditor actually asks
+
+Picture a guest disputing a refund three months after their stay. Whether the person asking is an auditor, a regulator, a payment provider or your own finance director, the questions are similar:
+
+- Why did this guest get £180 back on 3 March, and who decided?
+- What did the agent know when it recommended the refund?
+- Who allowed the agent to request refunds at all, and when?
+- Show me everything that happened on this booking, in order.
+- How do I know none of this was edited after the complaint arrived?
+- The guest has asked you to delete their data. Do it, and show me the rest of the record is intact.
+
+Notice how many of those questions are about authority and configuration rather than actions: who let the agent do this, and under which rules. A trail that only records what the agent did answers half of them.
+
+## Why logs fall short
+
+Logs are built for debugging, and they are good at it. They fail as evidence for six reasons.
+
+1. **They can be changed.** Whoever runs the log store can delete or rewrite lines, and usually nothing shows that they did.
+2. **They don't last.** Retention of a few weeks is common, because logs are expensive to keep. Disputes, audits and claims arrive months or years later.
+3. **They drop lines.** Under load, logs are sampled, buffered and sometimes lost. Evidence with gaps you can't explain is weak evidence.
+4. **They don't show cause.** A guest message, a model call, a tool call, an approval and a refund are five lines in three services. Unless every line carries the same correlation ID, rebuilding the chain is guesswork.
+5. **They handle personal data badly.** Either they are full of it, and you can't erase one guest from a compressed archive, or they hold none, and they can't answer the question.
+6. **They miss configuration.** The change that granted the refund permission, edited the agent's instructions or raised its budget often happened in an admin screen that writes no log at all.
+
+## What to record for each agent action
+
+Treat every action as an entry with the same fields. This is the minimum we would want to defend a decision:
+
+| Field | What it answers | Example |
+|---|---|---|
+| Time | When, to the millisecond, in UTC | `2026-03-03T10:02:41.207Z` |
+| Actor | Who or what acted: a person, an agent, an API key, a workflow or the system | Agent "Guest desk" |
+| Action | What happened | `refund.requested` |
+| Subject | What it happened to | Reservation, approval or run ID |
+| Cause | What led to it, as a correlation ID linking the whole chain | The guest message that started it |
+| Authority | The permission and configuration version that allowed it | Contract version 3, granted on 12 January by an Admin |
+| Inputs | What the agent read, as IDs and hashes | Knowledge passages used, model, prompt hash |
+| Decision | Any human decision, who made it and whether it was late | Approved by the duty manager, within SLA |
+| Outcome | What resulted, and what it cost | Refund of £180 issued; model cost £0.0042 |
+
+Record configuration changes as entries in the same trail: permissions granted and revoked, instructions edited, budgets changed, keys created. Those entries are what answer "who let it".
+
+## Make it tamper-evident
+
+"We don't edit our logs" is a promise. Tamper evidence turns it into something an outsider can check.
+
+**Append-only at the database.** The application's database role can add entries but can't update or delete them. A database rule refuses changes from anything else.
+
+**Chain the entries.** Each entry stores a hash of its own contents together with the previous entry's hash:
+
+```text
+hash = sha256( prev_hash | seq | timestamp | type | subject_id | payload_hash )
+```
+
+Change any field of any entry and its hash changes, so it no longer matches the next entry's `prev_hash`. Remove an entry and the sequence numbers show a gap. Insert one and two links break.
+
+**Let anyone verify.** Verification recomputes every hash from the first entry. The useful version runs outside your system: an auditor exports the entries and checks the chain with their own code, so they don't have to trust yours. For extra assurance, copy the latest hash somewhere you don't control, such as your auditor's records, at regular intervals.
+
+**Use a canonical form.** Hash a canonical encoding of each payload, such as JSON Canonicalization Scheme ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)), so the same data always gives the same hash whatever language or library re-serialises it.
+
+## Keep personal data out of the chain
+
+An append-only record and the right to erasure look incompatible. They aren't, if you design for it from the start.
+
+Keep the personal data, such as the guest's message, the approver's comment or the agent's reasoning, in the record it belongs to. Put only its hash in the audit entry, and write the entry's summary without names: "Duty manager sign-off approved (Early check-in)", not "Sam approved Jane Smith's early check-in".
+
+When an erasure request arrives, delete or redact the personal data and replace the entry's payload with a note of what was redacted and why, but keep its hash. The chain still verifies, because each entry's hash covers the payload's hash rather than the payload. You can still prove the entry existed, when it happened, what type it was and who acted, while the personal data is gone.
+
+## Where the rules come from
+
+None of this is legal advice, and what applies depends on your sector and what your agents do. A few frameworks come up again and again:
+
+- **UK GDPR and EU GDPR.** Accountability means being able to demonstrate compliance, not just achieve it. Where a decision with legal or similarly significant effects is made solely by automated means, people have the right to human intervention and to contest it. A record of who decided is how you show that happened.
+- **The EU AI Act.** For systems classed as high-risk, such as those used in hiring or credit decisions, the Act requires automatic logging, and deployers must keep those logs for at least six months. Most guest messaging agents won't be high-risk, but the record-keeping expectations are a good benchmark.
+- **Security audits.** Auditors for frameworks such as SOC 2 and ISO 27001 look closely at change management and logging: who can change production behaviour, and whether you would notice. An agent's instructions and permissions are production behaviour.
+- **Financial records.** If agents touch refunds, credits or invoices, those records sit inside your normal financial record-keeping. HMRC expects UK businesses to keep records for six years.
+
+## Set retention by type of data
+
+One retention period for everything is either too short for evidence or too long for personal data. Split it:
+
+- **Entries and their hashes:** years, long enough to defend a decision. Six years is a common choice in the UK.
+- **Payloads with personal data:** around a year, then redact, keeping the hashes.
+- **Conversation transcripts:** shorter again, often a few months.
+- **Legal hold:** a switch that suspends redaction when a dispute or investigation is open.
+
+## A checklist
+
+<Checklist items={[
+  'Every agent action and human decision is an entry with actor, cause and authority',
+  'Configuration changes are recorded in the same trail',
+  'The application cannot update or delete entries',
+  'Entries are hash-chained and anyone can verify the chain',
+  'Summaries and chained fields contain no personal data',
+  'Personal data can be redacted without breaking the chain',
+  'Retention is set separately for entries, payloads and transcripts',
+  'You can export a trail an auditor can check with their own code',
+]} />
+
+## How Weir handles this
+
+Weir writes every event, agent turn, step, approval and configuration change to a per-workspace [ledger](/docs/audit-trail), in the same database transaction as the change itself. The ledger is append-only and hash-chained with SHA-256 over RFC 8785 canonical JSON. You can verify it in the console, over the API, or with about 20 lines of your own code.
+
+Ledger summaries never contain personal data. Guest messages, comments and agent reasoning stay in their own records, and the ledger keeps their hashes. Redaction for a data subject request or retention keeps every hash, so the chain still verifies. Retention defaults to six years for entries, 400 days for payloads and 90 days for transcripts, with a legal hold switch.
+
+To ship the ledger to your SIEM or hand it to an auditor, see [Exporting the audit trail](/guides/exporting-the-audit-trail).

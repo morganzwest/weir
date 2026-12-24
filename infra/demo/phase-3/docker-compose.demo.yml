@@ -1,0 +1,23 @@
+# Phase 3 demo overlay (infra/demo/phase-3/README.md): layered on docker-compose.apps.yml with
+#   node infra/scripts/compose-dev.mjs up --fake-models
+# (add --demo as well to keep the Phase 2 stub). Relative paths resolve from infra/compose.
+#
+# The deterministic fake model providers (D-117, D-124, D-125) in the containerised stack, for
+# offline demos without provider keys. The images are production builds (NODE_ENV=production, and
+# Next.js' standalone server forces it), where fake mode is refused unless the operator also sets
+# WEIR_ALLOW_FAKE_MODELS=true (D-126). Never use this overlay on a host that serves real guests.
+
+x-fake-models: &fake-models
+  WEIR_MODEL_PROVIDERS: fake
+  WEIR_ALLOW_FAKE_MODELS: "true"
+
+services:
+  # Settings > Model providers test calls and Knowledge > Test retrieval (query embeddings).
+  web:
+    environment: *fake-models
+  # The api builds no adapters today; set for parity so a later route cannot disagree.
+  api:
+    environment: *fake-models
+  # agent.turn, agent steps, knowledge.ingest and the knowledge step.
+  engine:
+    environment: *fake-models

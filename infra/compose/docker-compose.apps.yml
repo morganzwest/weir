@@ -1,0 +1,245 @@
+# Local dev stack plus the four app containers (BUILD_PLAN T0.5).
+# Includes docker-compose.dev.yml (postgres, otel-collector, jaeger), so this one file starts all.
+#
+#   pnpm apps:up      build images, start everything detached, wait until healthy
+#   pnpm apps:down    stop and remove the containers (keeps the pgdata volume)
+#
+# Health: http://localhost:3000/health (web), :3001 (api), :3002 (engine). The sandbox publishes no
+# port: as in production it shares only the internal sandbox_net with the engine (SEC-05).
+# Traces: http://localhost:16686 (Jaeger), services weir-console, weir-api, weir-engine,
+# weir-sandbox. Host ports bind to 127.0.0.1 and can be moved via .env (see .env.example).
+# Do not run `pnpm dev` at the same time on the same ports.
+#
+# No real model keys? Agents, the Playground, Test retrieval and agent flow steps need a model.
+# Start with the fake models overlay (D-126), then seed with fake providers:
+#   node infra/scripts/compose-dev.mjs up --fake-models
+#   WEIR_MODEL_PROVIDERS=fake pnpm db:seed
+# Without it every agent turn ends in the fallback reply and no approval is ever raised.
+
+name: weir-dev
+
+include:
+  - docker-compose.dev.yml
+
+x-app: &app
+  restart: unless-stopped
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  depends_on:
+    otel-collector:
+      condition: service_started
+
+x-app-env: &app-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-60000}
+
+services:
+  web:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: apps/console/Dockerfile
+      args:
+        # Next.js fixes rewrites at build time: the same-origin live stream /v1/stream (D-90) is
+        # proxied to the api container here; in production Caddy routes that path instead.
+        WEIR_API_URL: http://api:3001
+    image: weir-console:dev
+    environment:
+      <<: *app-env
+      # The apps default to 127.0.0.1 for `pnpm dev`; containers listen on all interfaces.
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      # Server-side calls to the api (Developers > MCP server > Test handshake) go over the compose
+      # network; examples shown in the console use the host port the browser can reach (D-185).
+      WEIR_API_URL: http://api:3001
+      WEIR_PUBLIC_API_URL: http://127.0.0.1:${API_HOST_PORT:-3001}
+      # Sign-in (T1.1): local Postgres as weir_app, Mailpit for email.
+      DATABASE_URL: postgres://weir_app:${WEIR_APP_PASSWORD:-weir_app}@postgres:5432/${POSTGRES_DB:-weir}
+      # D-318: the built-in embedding model (Test retrieval).
+      WEIR_EMBEDDINGS_URL: http://embeddings:80
+      BETTER_AUTH_URL: http://127.0.0.1:${WEB_HOST_PORT:-3000}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+      SMTP_URL: smtp://mailpit:1025
+      EMAIL_FROM: ${EMAIL_FROM:-Weir <no-reply@weir.localhost>}
+      HIBP_ENABLED: ${HIBP_ENABLED:-true}
+      # D-282: browser alerts appear in Profile > Notifications only when both keys are set.
+      WEIR_VAPID_PUBLIC_KEY: ${WEIR_VAPID_PUBLIC_KEY:-}
+      WEIR_VAPID_PRIVATE_KEY: ${WEIR_VAPID_PRIVATE_KEY:-}
+      # Settings > Model providers (T3.3, D-116, D-117): seals provider keys under the same dev
+      # key as the engine, which opens them for model calls.
+      WEIR_KEK_LOCAL_FILE: /run/secrets/weir-kek
+      WEIR_KEK_ALLOW_LOCAL_FILE: "true"
+      # D-242: "Connect with HubSpot" when .env names a HubSpot public app (hidden otherwise).
+      WEIR_HUBSPOT_CLIENT_ID: ${WEIR_HUBSPOT_CLIENT_ID:-}
+      WEIR_HUBSPOT_CLIENT_SECRET: ${WEIR_HUBSPOT_CLIENT_SECRET:-}
+    volumes:
+      - ./secrets/dev-kek:/run/secrets/weir-kek:ro
+    depends_on:
+      otel-collector:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started
+    ports:
+      - "${APPS_BIND:-127.0.0.1}:${WEB_HOST_PORT:-3000}:3000"
+
+  # The marketing website and its docs (D-215, D-216): static pages, no database. "Sign in" goes
+  # to the console on its host port, fixed at build time.
+  website:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: apps/website/Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: http://127.0.0.1:${WEB_HOST_PORT:-3000}
+    image: weir-website:dev
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: "3010"
+    depends_on: {}
+    ports:
+      - "${APPS_BIND:-127.0.0.1}:${WEBSITE_HOST_PORT:-3010}:3010"
+
+  api:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    image: weir-api:dev
+    environment:
+      <<: *app-env
+      API_HOST: 0.0.0.0
+      API_PORT: "3001"
+      # The OpenAPI document's servers URL: the host port, not the 0.0.0.0 bind address (D-185).
+      WEIR_PUBLIC_API_URL: http://127.0.0.1:${API_HOST_PORT:-3001}
+      # POST /v1/events and the live stream (T1.6, T1.7): local Postgres as weir_app, and the
+      # console's origin and session secret so /v1/stream accepts the session cookie (D-90).
+      DATABASE_URL: postgres://weir_app:${WEIR_APP_PASSWORD:-weir_app}@postgres:5432/${POSTGRES_DB:-weir}
+      BETTER_AUTH_URL: http://127.0.0.1:${WEB_HOST_PORT:-3000}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+      # Web chat channels (T3.10, D-124): opens endpoint signing secrets the console sealed.
+      WEIR_KEK_LOCAL_FILE: /run/secrets/weir-kek
+      WEIR_KEK_ALLOW_LOCAL_FILE: "true"
+      # Weir's HubSpot app (D-313): its client secret verifies the app's webhooks and the Create
+      # Weir event workflow action. Unset: those routes answer 404.
+      WEIR_HUBSPOT_CLIENT_SECRET: ${WEIR_HUBSPOT_CLIENT_SECRET:-}
+    volumes:
+      - ./secrets/dev-kek:/run/secrets/weir-kek:ro
+    depends_on:
+      otel-collector:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${APPS_BIND:-127.0.0.1}:${API_HOST_PORT:-3001}:3001"
+
+  # D-318: Weir's built-in embedding model (multilingual-e5-small on CPU, baked into the image).
+  # Internal only: no published port. About 1 GB of memory.
+  embeddings:
+    build:
+      context: ../embeddings
+    image: weir-embeddings:dev
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:80/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  engine:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: apps/engine/Dockerfile
+    image: weir-engine:dev
+    environment:
+      <<: *app-env
+      ENGINE_HEALTH_HOST: 0.0.0.0
+      DATABASE_URL: postgres://weir_app:${WEIR_APP_PASSWORD:-weir_app}@postgres:5432/${POSTGRES_DB:-weir}
+      # D-318: the built-in embedding model (indexing and agent-turn retrieval).
+      WEIR_EMBEDDINGS_URL: http://embeddings:80
+      ENGINE_HEALTH_PORT: "3002"
+      ENGINE_SHUTDOWN_TIMEOUT_S: "30"
+      ENGINE_SHADOW_CONCURRENCY: ${ENGINE_SHADOW_CONCURRENCY:-2}
+      # Code steps (SPEC §7.5, D-108): the sandbox on sandbox_net and the capability callback server
+      # it calls for weir.fetch. Dev defaults only; production requires its own secrets.
+      SANDBOX_URL: http://sandbox:8080
+      SANDBOX_SECRET: ${SANDBOX_SECRET:-dev-only-sandbox-secret-change-me-0123456789}
+      ENGINE_CALLBACK_HOST: 0.0.0.0
+      ENGINE_CALLBACK_PORT: "3003"
+      ENGINE_CALLBACK_URL: http://engine:3003/v1/capability/fetch
+      ENGINE_CAPABILITY_SECRET: ${ENGINE_CAPABILITY_SECRET:-dev-only-capability-secret-change-me-0123456789}
+      # Connection credentials (D-106, D-111): the dev key that `pnpm apps:up` and `pnpm db:seed`
+      # create in infra/compose/secrets/dev-kek, so steps can open connections the seed stored.
+      WEIR_KEK_LOCAL_FILE: /run/secrets/weir-kek
+      WEIR_KEK_ALLOW_LOCAL_FILE: "true"
+      # D-110: exact host names steps may reach on private networks (empty: public only).
+      WEIR_EGRESS_PRIVATE_HOSTS: ${WEIR_EGRESS_PRIVATE_HOSTS:-}
+      # D-219: the console's address in the "Open in Weir" button of Teams cards.
+      WEIR_CONSOLE_URL: http://127.0.0.1:${WEB_HOST_PORT:-3000}
+      # D-281, D-282: approval alert emails go through Mailpit; browser alerts need the same VAPID
+      # keys as the console (empty: none are sent).
+      SMTP_URL: smtp://mailpit:1025
+      EMAIL_FROM: ${EMAIL_FROM:-Weir <no-reply@weir.localhost>}
+      WEIR_VAPID_PUBLIC_KEY: ${WEIR_VAPID_PUBLIC_KEY:-}
+      WEIR_VAPID_PRIVATE_KEY: ${WEIR_VAPID_PRIVATE_KEY:-}
+      # D-242: renews HubSpot OAuth tokens for the poller, adapters and CRM actions.
+      WEIR_HUBSPOT_CLIENT_ID: ${WEIR_HUBSPOT_CLIENT_ID:-}
+      WEIR_HUBSPOT_CLIENT_SECRET: ${WEIR_HUBSPOT_CLIENT_SECRET:-}
+    volumes:
+      - ./secrets/dev-kek:/run/secrets/weir-kek:ro
+    # pg-boss gets ENGINE_SHUTDOWN_TIMEOUT_S to finish active jobs after SIGTERM.
+    stop_grace_period: 40s
+    depends_on:
+      otel-collector:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      sandbox:
+        condition: service_started
+    # default: postgres, collector and the host port; sandbox_net: calls sandbox:8080 and takes
+    # its weir.fetch callbacks on engine:3003 (SEC-05).
+    networks: [default, sandbox_net]
+    ports:
+      - "${APPS_BIND:-127.0.0.1}:${ENGINE_HOST_PORT:-3002}:3002"
+
+  sandbox:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: apps/sandbox/Dockerfile
+    image: weir-sandbox:dev
+    environment:
+      <<: *app-env
+      SANDBOX_HOST: 0.0.0.0
+      SANDBOX_PORT: "8080"
+      # Shared with the engine (SPEC §7.5). Dev default only; production requires its own.
+      SANDBOX_SECRET: ${SANDBOX_SECRET:-dev-only-sandbox-secret-change-me-0123456789}
+      # sandbox_net has no route to the collector, as in production (D-62).
+      OTEL_SDK_DISABLED: "true"
+    # SEC-05 as in production: non-root, read-only, no capabilities, internal network only, so no
+    # host port either; Docker's health check covers it (`docker compose ps`).
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    networks: [sandbox_net]
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "1.0"
+          pids: 256
+
+networks:
+  # Engine to sandbox only; no gateway, so no internet and no host access (SEC-05).
+  sandbox_net:
+    internal: true

@@ -1,0 +1,13 @@
+# Maintenance SLA
+
+## Maintenance SLA §1
+
+Urgent faults (no heating in winter, water leaks, no power, security) need a contractor on site within 4 hours.
+
+## Maintenance SLA §2
+
+Standard faults (appliances, Wi-Fi, lighting) are fixed within 24 hours. Cosmetic issues are scheduled within 5 working days.
+
+## Approved contractors
+
+Heating and plumbing: Cityflow Plumbing. Electrical: Brightline Electrical. Appliances: HomeFix London. Wi-Fi: NetCare.

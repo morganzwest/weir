@@ -1,0 +1,8 @@
+# Copy to backend.hcl (git-ignored) in infra/terraform/providers/aws and run there:
+#   terraform init -backend-config=backend.hcl
+# The state bucket is created once by hand, with versioning and default encryption enabled.
+bucket       = "your-terraform-state-bucket"
+key          = "weir/staging/terraform.tfstate"
+region       = "eu-west-2"
+encrypt      = true
+use_lockfile = true

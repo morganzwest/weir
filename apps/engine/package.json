@@ -1,0 +1,33 @@
+{
+  "name": "@weir/app-engine",
+  "version": "0.0.0",
+  "private": true,
+  "description": "pg-boss workers: routing, run advancement, agent turns, ingestion, retention",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/main.ts",
+    "build": "node build.mjs",
+    "start": "node --enable-source-maps dist/main.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@weir/config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "tsx": "^4.23.15"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@weir/core": "workspace:*",
+    "@weir/engine": "workspace:*",
+    "@weir/schemas": "workspace:*",
+    "@weir/telemetry": "workspace:*",
+    "@opentelemetry/api": "catalog:",
+    "pg-boss": "~12.40.1",
+    "zod": "catalog:"
+  }
+}

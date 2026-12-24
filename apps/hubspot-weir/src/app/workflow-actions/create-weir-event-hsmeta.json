@@ -1,0 +1,90 @@
+{
+  "uid": "create_weir_event",
+  "type": "workflow-action",
+  "config": {
+    "actionUrl": "https://hooks.weir.morganwest.me/v1/hooks/hubspot/actions/create-event",
+    "isPublished": true,
+    "supportedClients": [
+      {
+        "client": "WORKFLOWS"
+      }
+    ],
+    "objectTypes": [],
+    "inputFields": [
+      {
+        "typeDefinition": {
+          "name": "event_type",
+          "type": "string",
+          "fieldType": "text"
+        },
+        "supportedValueTypes": ["STATIC_VALUE"],
+        "isRequired": true
+      },
+      {
+        "typeDefinition": {
+          "name": "details",
+          "type": "string",
+          "fieldType": "textarea"
+        },
+        "supportedValueTypes": ["STATIC_VALUE"],
+        "isRequired": false
+      },
+      {
+        "typeDefinition": {
+          "name": "weir_workspace",
+          "type": "enumeration",
+          "fieldType": "select",
+          "optionsUrl": "https://hooks.weir.morganwest.me/v1/hooks/hubspot/actions/create-event/workspaces"
+        },
+        "supportedValueTypes": ["STATIC_VALUE"],
+        "isRequired": false
+      }
+    ],
+    "outputFields": [
+      {
+        "typeDefinition": {
+          "name": "weir_event_id",
+          "type": "string",
+          "fieldType": "text"
+        }
+      },
+      {
+        "typeDefinition": {
+          "name": "weir_status",
+          "type": "string",
+          "fieldType": "text"
+        }
+      },
+      {
+        "typeDefinition": {
+          "name": "weir_message",
+          "type": "string",
+          "fieldType": "text"
+        }
+      }
+    ],
+    "labels": {
+      "en": {
+        "actionName": "Create Weir event",
+        "appDisplayName": "Weir",
+        "actionDescription": "Raise an event in Weir for the enrolled record. Weir checks it like any other event and starts the flows and agents that listen for it.",
+        "actionCardContent": "Raises an event in Weir",
+        "inputFieldLabels": {
+          "event_type": "Event type",
+          "details": "Details",
+          "weir_workspace": "Weir workspace"
+        },
+        "inputFieldDescriptions": {
+          "event_type": "Lower case words joined by dots, such as guest.checkin.early_request.",
+          "details": "Optional. A JSON object or plain text, passed to Weir as the event's details.",
+          "weir_workspace": "Only needed when this HubSpot account is connected to more than one Weir workspace."
+        },
+        "outputFieldLabels": {
+          "weir_event_id": "Weir event ID",
+          "weir_status": "Weir status",
+          "weir_message": "Weir message"
+        }
+      }
+    }
+  }
+}

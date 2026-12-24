@@ -1,0 +1,605 @@
+export const meta = {
+  description: 'Every weir command with its usage, flags, the scope it needs and examples. Reference for @weirlabs/cli 0.1.',
+  updated: '2026-12-13',
+};
+
+This page lists every command of the [Weir CLI](/docs/cli) with its usage, its flags, the scope the credential needs and an example. To install the CLI and sign in, see [CLI](/docs/cli).
+
+Commands are a noun then a verb, such as `weir runs list`. Run `weir --help` for the list of commands, or add `--help` to any command for its own help.
+
+## Flags on every command
+
+| Flag | What it does |
+|---|---|
+| `--json` | Prints the API's own JSON instead of a table. Lists print one page `{ items, nextCursor }`, or one array with `--all`. Streams print one JSON object per line. |
+| `--profile <name>` | Uses this profile for one command. |
+| `--no-color` | Turns colour off. Colour is also off when `NO_COLOR` is set, when output is not a terminal and when `TERM` is `dumb`. |
+| `--no-input` | Never prompts. A command that would ask a question fails with exit code 2 instead. |
+| `--yes`, `-y` | Answers yes to confirmations. |
+| `--quiet`, `-q` | Prints only the result, such as an ID. |
+| `--verbose` | Logs each request to stderr: method, route, status, duration and trace ID. It never logs headers, bodies or tokens. `WEIR_DEBUG=1` does the same. |
+| `--help`, `-h` | Shows help for the command. |
+| `--version` | Prints the CLI, SDK and Node.js versions. |
+
+Results go to stdout. Progress, prompts, warnings and errors go to stderr, so `weir runs list --json | jq` always receives clean JSON.
+
+Durations such as `--since` and `--timeout` take a number and a unit: `30s`, `5m`, `2h` or `7d`.
+
+## Account
+
+### weir login
+
+Sign in through the browser and save a profile.
+
+```bash
+weir login [--profile <name>] [--host <url>] [--workspace <ws_id>] [--no-browser] [--scopes <list>] [--with-key] [--no-store]
+```
+
+**Scope:** None
+
+| Flag | What it does |
+|---|---|
+| `--host <url>` | API host (default https://api.weir.morganwest.me). |
+| `--workspace <ws_id>` | Offer only this workspace on the consent screen. |
+| `--device` | Sign in with a device code (not available yet). |
+| `--no-browser` | Print the address instead of opening it. |
+| `--scopes <list>` | Ask for fewer scopes, for example runs:read,ledger:read. |
+| `--with-key` | Read an API key from stdin and save it instead. |
+| `--no-store` | Save nothing; the session lasts for this command. |
+
+```bash
+weir login
+weir login --profile sandbox --workspace ws_01jc3wq8m4d2tt9e6h0k7v5xyz
+weir login --scopes runs:read,ledger:read
+weir login --with-key < key.txt
+```
+
+### weir logout
+
+Revoke the session on the server and delete the stored tokens.
+
+```bash
+weir logout [--profile <name>] [--all]
+```
+
+**Scope:** None
+
+| Flag | What it does |
+|---|---|
+| `--all` | Sign out of every profile. |
+
+```bash
+weir logout
+weir logout --all
+```
+
+### weir whoami
+
+Show who and where the current credential acts as.
+
+```bash
+weir whoami [--json]
+```
+
+**Scope:** Any credential
+
+```bash
+weir whoami
+weir whoami --json | jq .scopes
+```
+
+### weir profiles
+
+List profiles.
+
+```bash
+weir profiles [--json]
+```
+
+**Scope:** None
+
+```bash
+weir profiles
+```
+
+### weir profiles rm
+
+Revoke and delete a profile.
+
+```bash
+weir profiles rm <name>
+```
+
+**Scope:** None
+
+```bash
+weir profiles rm sandbox
+```
+
+### weir switch
+
+Make another profile the current one. Without a name, pick from a list.
+
+```bash
+weir switch [<profile>]
+```
+
+**Scope:** None
+
+```bash
+weir switch sandbox
+weir switch
+```
+
+## Events
+
+### weir events publish
+
+Publish an event through the gateway.
+
+```bash
+weir events publish <name> [--data <json> | --data-file <path>] [--idempotency-key <key>] [--wait] [--timeout <dur>]
+```
+
+**Scope:** `events:write`
+
+| Flag | What it does |
+|---|---|
+| `--data <json>` | Data as JSON. |
+| `--data-file <path>` | Read data from a file; - reads stdin. |
+| `--idempotency-key <key>` | The same key within the window is blocked as a duplicate. |
+| `--wait` | Wait for the runs it started (exit 8 if one fails). |
+| `--timeout <dur>` | With --wait, give up after this long (exit 9). |
+
+```bash
+weir events publish guest.checkin.early_request \
+  --data '{"reservationId":"AA-24811","requestedTime":"12:30"}' \
+  --idempotency-key AA-24811:early
+
+# Data from a file, then wait up to 5 minutes for the runs it starts
+weir events publish app.deployed --data-file payload.json --wait --timeout 5m
+```
+
+### weir events get
+
+Show one event with its checks and the runs it started.
+
+```bash
+weir events get <evt_id> [--json]
+```
+
+**Scope:** `runs:read`
+
+```bash
+weir events get evt_01jf8q2m6c0x4n7d3k9t2v5wqa
+```
+
+### weir events list
+
+List recent events, newest first.
+
+```bash
+weir events list [--name <pattern>] [--status accepted|blocked] [--since <dur>] [--limit <n>] [--all]
+```
+
+**Scope:** `runs:read`
+
+| Flag | What it does |
+|---|---|
+| `--name <pattern>` | Event name, * allowed (guest.*). |
+| `--status <status>` | accepted or blocked. |
+| `--test` | Test events instead of live ones. |
+| `--since <dur>` | Only the last 1h, 2d and so on. |
+| `--limit <n>` | Page size (default 20). |
+| `--all` | Follow cursors to the end. |
+
+```bash
+weir events list --name 'guest.*' --since 1h
+weir events list --status blocked --all --json
+```
+
+## Runs
+
+### weir runs list
+
+List runs, filtered by status, flow or time.
+
+```bash
+weir runs list [--status <s>] [--flow <name|flw_id>] [--since <dur>] [--limit <n>] [--all]
+```
+
+**Scope:** `runs:read`
+
+| Flag | What it does |
+|---|---|
+| `--status <status>` | queued, running, waiting, completed, failed, rejected, cancelled. |
+| `--flow <name\|flw_id>` | Flow name or ID. |
+| `--test` | Test runs instead of live ones. |
+| `--since <dur>` | Only the last 1h, 2d and so on. |
+| `--limit <n>` | Page size (default 20). |
+| `--all` | Follow cursors to the end. |
+
+```bash
+weir runs list --since 2h
+weir runs list --status failed --flow "Late checkout"
+```
+
+### weir runs get
+
+Show a run and its steps.
+
+```bash
+weir runs get <run_id> [--json]
+```
+
+**Scope:** `runs:read`
+
+```bash
+weir runs get run_01jf8p9x4m2c6v8b0n1q3w5e7r
+```
+
+### weir runs wait
+
+Block until a run finishes. Exit 8 if it fails, 9 on timeout.
+
+```bash
+weir runs wait <run_id> [--timeout <dur>] [--json]
+```
+
+**Scope:** `runs:read`
+
+| Flag | What it does |
+|---|---|
+| `--timeout <dur>` | Give up after this long (default 30m). |
+
+```bash
+weir runs wait run_01jf8q2nqk3v7w9x0y1z2a3b4c --timeout 5m
+```
+
+### weir runs logs
+
+A run’s step timeline, followed live with --follow.
+
+```bash
+weir runs logs <run_id> [--follow] [--json]
+```
+
+**Scope:** `runs:read`
+
+| Flag | What it does |
+|---|---|
+| `--follow, -f` | Keep streaming until the run ends. |
+
+```bash
+weir runs logs run_01jf8q2nqk3v7w9x0y1z2a3b4c --follow
+```
+
+### weir runs cancel
+
+Cancel a running or waiting run.
+
+```bash
+weir runs cancel <run_id> [--yes]
+```
+
+**Scope:** `runs:write`
+
+```bash
+weir runs cancel run_01jf8p9x4m2c6v8b0n1q3w5e7r
+```
+
+### weir runs retry
+
+Retry a failed run from its failed step.
+
+```bash
+weir runs retry <run_id> [--wait] [--timeout <dur>]
+```
+
+**Scope:** `runs:write`
+
+| Flag | What it does |
+|---|---|
+| `--wait` | Wait for the retried run to finish. |
+| `--timeout <dur>` | With --wait, give up after this long. |
+
+```bash
+weir runs retry run_01jf8n1x5v7b9m3q2w4e6r8t0y --wait
+```
+
+## Approvals
+
+### weir approvals list
+
+Approvals, waiting ones first.
+
+```bash
+weir approvals list [--status waiting|approved|rejected|withdrawn] [--limit <n>] [--all]
+```
+
+**Scope:** `runs:read` or `approvals:write`
+
+| Flag | What it does |
+|---|---|
+| `--status <status>` | Default: waiting. |
+| `--since <dur>` | Only the last 1h, 2d and so on. |
+| `--limit <n>` | Page size (default 20). |
+| `--all` | Follow cursors to the end. |
+
+```bash
+weir approvals list
+weir approvals list --status approved --limit 50
+```
+
+### weir approvals get
+
+One approval with its run and SLA.
+
+```bash
+weir approvals get <apr_id> [--json]
+```
+
+**Scope:** `runs:read` or `approvals:write`
+
+```bash
+weir approvals get apr_01jf8pa0k2m4n6b8v0c2x4z6l8
+```
+
+### weir approvals decide
+
+Approve or reject, with a comment.
+
+```bash
+weir approvals decide <apr_id> (--approve | --reject) [--comment <text>] [--yes]
+```
+
+**Scope:** `approvals:write`
+
+| Flag | What it does |
+|---|---|
+| `--approve` | Approve. |
+| `--reject` | Reject (a comment is required). |
+| `--comment <text>` | Stored with the decision and in the ledger. |
+
+```bash
+weir approvals decide apr_01jf8pa0k2m4n6b8v0c2x4z6l8 --approve --comment "Contractor booked"
+```
+
+## Ledger
+
+### weir ledger list
+
+Read the tamper-evident ledger.
+
+```bash
+weir ledger list [--type <type>] [--correlation <cor_id>] [--since <dur>] [--limit <n>] [--all]
+```
+
+**Scope:** `ledger:read`
+
+| Flag | What it does |
+|---|---|
+| `--type <type>` | For example run.completed or cli_session.*. |
+| `--correlation <cor_id>` | One chain of events. |
+| `--since <dur>` | Only the last 1h, 2d and so on. |
+| `--limit <n>` | Page size (default 20). |
+| `--all` | Follow cursors to the end. |
+
+```bash
+weir ledger list --type 'cli_session.*' --since 7d
+weir ledger list --correlation cor_01jf8q2m6c0x4n7d3k9t2v5wqb
+```
+
+### weir ledger verify
+
+Check the hash chain end to end. Exit 6 if a link is broken.
+
+```bash
+weir ledger verify [--json]
+```
+
+**Scope:** `ledger:read`
+
+```bash
+weir ledger verify
+```
+
+## Contracts
+
+### weir contracts list
+
+Contracts in the workspace, with their versions.
+
+```bash
+weir contracts list [--json]
+```
+
+**Scope:** `flows:read` or `contracts:call`
+
+```bash
+weir contracts list
+```
+
+### weir contracts call
+
+Call a contract the way an agent would, through the gateway.
+
+```bash
+weir contracts call <name> [--data <json> | --data-file <path>] [--idempotency-key <key>] [--wait]
+```
+
+**Scope:** `contracts:call`
+
+| Flag | What it does |
+|---|---|
+| `--data <json>` | Data as JSON. |
+| `--data-file <path>` | Read data from a file; - reads stdin. |
+| `--idempotency-key <key>` | The same key within the window is blocked as a duplicate. |
+| `--wait` | Wait for the runs it started (exit 8 if one fails). |
+| `--timeout <dur>` | With --wait, give up after this long (exit 9). |
+
+```bash
+weir contracts call billing.refund.request \
+  --data '{"reservationId":"AA-24811","amountPence":4500}'
+```
+
+## Live
+
+### weir tail
+
+Stream the workspace’s events, runs and approvals as they happen.
+
+```bash
+weir tail [--topics events,runs,approvals] [--name <pattern>] [--json]
+```
+
+**Scope:** `runs:read` or `ledger:read`
+
+| Flag | What it does |
+|---|---|
+| `--topics <list>` | Comma-separated: events, runs, approvals, ledger. |
+| `--name <pattern>` | Only events whose name matches. |
+
+```bash
+weir tail
+weir tail --topics events,runs --json
+```
+
+## Project
+
+### weir init
+
+Set up flows as code in the current folder.
+
+```bash
+weir init [--workspace <ws_id>] [--dir weir] [--pull]
+```
+
+**Scope:** `flows:read`
+
+| Flag | What it does |
+|---|---|
+| `--workspace <ws_id>` | Default: the current credential’s workspace. |
+| `--dir <dir>` | Folder for flows and the lock file (default weir). |
+| `--pull` | Pull every flow straight away. |
+
+```bash
+weir init --pull
+```
+
+## Flows
+
+### weir flows list
+
+Flows in the workspace and whether the repository has them.
+
+```bash
+weir flows list [--json]
+```
+
+**Scope:** `flows:read`
+
+```bash
+weir flows list
+```
+
+### weir flows pull
+
+Write workspace flows into the repository as TypeScript.
+
+```bash
+weir flows pull [<name>...] [--all] [--draft] [--force]
+```
+
+**Scope:** `flows:read`
+
+| Flag | What it does |
+|---|---|
+| `--all` | Every flow of the workspace. |
+| `--draft` | The latest draft instead of the live version. |
+| `--force` | Overwrite files with local changes. |
+
+```bash
+weir flows pull --all
+weir flows pull "Maintenance triage" --draft
+```
+
+### weir flows validate
+
+Check every flow locally, then on the server, without saving.
+
+```bash
+weir flows validate [<file>...] [--local]
+```
+
+**Scope:** `flows:write` (none with `--local`)
+
+| Flag | What it does |
+|---|---|
+| `--local` | Skip the server check (no credential needed). |
+
+```bash
+weir flows validate
+weir flows validate --local
+```
+
+### weir flows diff
+
+What push would change, step by step.
+
+```bash
+weir flows diff [<file>...] [--format text|markdown|json] [--exit-code]
+```
+
+**Scope:** `flows:read`
+
+| Flag | What it does |
+|---|---|
+| `--format <format>` | text, markdown (for a CI job summary) or json. |
+| `--exit-code` | Exit 7 when there are differences. |
+
+```bash
+weir flows diff
+weir flows diff --format markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
+### weir flows push
+
+Create draft versions from the repository; optionally publish them.
+
+```bash
+weir flows push [<file>...] [--check] [--publish] [--note <text>] [--force] [--yes]
+```
+
+**Scope:** `flows:write`, plus `flows:publish` with `--publish`
+
+| Flag | What it does |
+|---|---|
+| `--check` | Validate and diff only; exit 7 if anything would change. |
+| `--publish` | Publish the drafts too (needs flows:publish). |
+| `--note <text>` | Change note when publishing, up to 500 characters (default "Published from the Weir CLI"). |
+| `--force` | Overwrite canvas edits newer than the lock file. |
+
+```bash
+weir flows push
+weir flows push --check
+weir flows push --publish --note "Shorter timeout" --yes
+```
+
+### weir flows publish
+
+Make a flow’s draft the live version.
+
+```bash
+weir flows publish <name|flw_id> [--note <text>] [--yes]
+```
+
+**Scope:** `flows:publish`
+
+| Flag | What it does |
+|---|---|
+| `--note <text>` | Change note, up to 500 characters (default "Published from the Weir CLI"). |
+
+```bash
+weir flows publish "Maintenance triage" --note "Reviewed by the duty manager"
+```

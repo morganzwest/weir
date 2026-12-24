@@ -1,0 +1,51 @@
+{
+  "name": "weir",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "author": "Morgan West",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/morganzwest/weir.git"
+  },
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm run infra:up && turbo run dev",
+    "infra:up": "node infra/scripts/compose-dev.mjs up",
+    "infra:down": "node infra/scripts/compose-dev.mjs down",
+    "infra:ps": "node infra/scripts/compose-dev.mjs ps",
+    "infra:logs": "node infra/scripts/compose-dev.mjs logs -f",
+    "apps:up": "node infra/scripts/compose-dev.mjs up --apps",
+    "apps:down": "node infra/scripts/compose-dev.mjs down --apps",
+    "apps:logs": "node infra/scripts/compose-dev.mjs logs -f --apps",
+    "db:generate": "pnpm --filter @weir/db run db:generate",
+    "db:migrate": "pnpm --filter @weir/db run db:migrate",
+    "db:seed": "pnpm --filter @weir/core run db:seed",
+    "demo:traffic": "node infra/demo/traffic.mjs",
+    "vault:rewrap": "pnpm --filter @weir/core vault:rewrap",
+    "package-push": "node infra/scripts/package-push.mjs",
+    "prepare": "node infra/scripts/install-git-hooks.mjs",
+    "lint": "pnpm run lint:biome && pnpm run lint:deps",
+    "lint:biome": "biome check .",
+    "lint:deps": "pnpm --filter @weir/website run design && depcruise apps packages --config .dependency-cruiser.cjs",
+    "lint:unused": "knip",
+    "format": "biome check --write .",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test test:integration",
+    "test:unit": "turbo run test",
+    "test:integration": "turbo run test:integration",
+    "test:e2e": "turbo run test:e2e",
+    "test:gate": "node infra/scripts/gate.mjs",
+    "check": "biome ci . && pnpm run lint:deps && pnpm run lint:unused && turbo run typecheck test test:integration"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "dependency-cruiser": "^18.9.0",
+    "knip": "^6.50.0",
+    "turbo": "^2.11.13",
+    "typescript": "catalog:"
+  }
+}

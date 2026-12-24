@@ -1,0 +1,60 @@
+{
+  "name": "@weirlabs/sdk",
+  "version": "0.2.0",
+  "description": "TypeScript SDK for Weir: define flows in code and call the HTTP API v1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/morganzwest/weir.git",
+    "directory": "packages/sdk"
+  },
+  "homepage": "https://weir.morganwest.me/docs",
+  "license": "MIT",
+  "author": "Morgan West",
+  "type": "module",
+  "sideEffects": false,
+  "keywords": [
+    "weir",
+    "workflows",
+    "agents",
+    "sdk"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./codegen": "./src/codegen.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./codegen": {
+        "types": "./dist/codegen.d.ts",
+        "import": "./dist/codegen.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@weir/config": "workspace:*",
+    "@weir/core": "workspace:*",
+    "@weir/schemas": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Installed as /usr/local/sbin/weir-deploy-bundle by bootstrap.sh (ADR 0002).
+# Receives a Weir release bundle (tar.gz, built by .github/workflows/release.yml) on stdin,
+# extracts it to /opt/weir/releases/<tag> and runs the host's own /usr/local/sbin/weir-deploy
+# (infra/scripts/deploy.sh, installed root-owned by bootstrap.sh) on it.
+#
+#   weir-deploy-bundle <tag> < bundle.tar.gz
+#
+# The bundle is data, never code: nothing in it is executed on the host (a deploy.sh inside it is
+# ignored), it may hold only directories and regular files, and weir-deploy checks the compose
+# file against the host policy. So the deploy identity (the SSH forced command's one sudo rule, or
+# the SSM document on AWS) can choose a release, not run commands as root.
+# WEIR_ENV and WEIR_CONFIG_SOURCE come from /etc/weir/deploy.env (written by bootstrap.sh).
+
+set -Eeuo pipefail
+umask 027
+
+readonly TAG="${1:-}"
+readonly MAX_BUNDLE_BYTES=$((64 * 1024 * 1024))
+readonly DEPLOY_BIN="${WEIR_DEPLOY_BIN:-/usr/local/sbin/weir-deploy}"
+
+die() {
+  echo "weir-deploy-bundle: $*" >&2
+  exit 1
+}
+
+[[ "${EUID}" -eq 0 ]] || die "must run as root"
+[[ "${TAG}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "usage: weir-deploy-bundle <tag> < bundle.tar.gz"
+[[ -x "${DEPLOY_BIN}" ]] || die "${DEPLOY_BIN} is missing; re-run bootstrap.sh on this host"
+
+if [[ -r /etc/weir/deploy.env ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  . /etc/weir/deploy.env
+  set +a
+fi
+export WEIR_ENV="${WEIR_ENV:-staging}"
+export WEIR_CONFIG_SOURCE="${WEIR_CONFIG_SOURCE:-file}"
+
+weir_dir="${WEIR_DIR:-/opt/weir}"
+release_dir="${weir_dir}/releases/${TAG}"
+
+install -d -m 0750 "${weir_dir}/releases"
+rm -rf "${release_dir}"
+install -d -m 0750 "${release_dir}"
+bundle="$(mktemp "${weir_dir}/releases/.bundle.XXXXXX")"
+trap 'rm -f "${bundle}"' EXIT
+head -c "$((MAX_BUNDLE_BYTES + 1))" >"${bundle}"
+(( $(stat -c %s "${bundle}") <= MAX_BUNDLE_BYTES )) || die "bundle is larger than ${MAX_BUNDLE_BYTES} bytes"
+tar -xzf "${bundle}" -C "${release_dir}" --no-same-owner --no-same-permissions || die "cannot extract the bundle"
+rm -f "${bundle}"
+
+# Symlinks, hard links, devices or FIFOs could make weir-deploy read or write files outside the
+# release directory.
+odd="$(find "${release_dir}" -mindepth 1 \( \( ! -type d ! -type f \) -o \( -type f -links +1 \) \) -print -quit)"
+[[ -z "${odd}" ]] || die "bundle may hold only directories and regular files: ${odd#"${release_dir}"/}"
+[[ -f "${release_dir}/infra/compose/docker-compose.yml" ]] || die "bundle has no infra/compose/docker-compose.yml"
+
+"${DEPLOY_BIN}" "${TAG}" "${release_dir}"
+
+find "${weir_dir}/releases" -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} +

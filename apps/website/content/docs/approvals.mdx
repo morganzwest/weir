@@ -1,0 +1,344 @@
+export const meta = {
+  description: 'How approvals work in Weir: a flow pauses at a Human approval step until a person approves or rejects it in the console or over the API. Covers who can decide, notifications, delegation, out-of-office cover, SLAs and the audit record.',
+  updated: '2026-12-14',
+};
+
+An approval puts a person between a decision and its effects. This page explains how approvals work, how to decide and delegate them, and what Weir records. It is for builders who add approval steps to flows, and for the Approvers, Admins and Owners who decide them.
+
+Some requests shouldn't go ahead until a person says yes: a refund over a threshold, an early check-in that needs housekeeping to move, or a booking hold in another system. In Weir, a flow pauses at a **Human approval** step. The request lands in the approvals inbox with the context and the agent's recommendation, and the run carries on as soon as someone decides.
+
+A waiting run holds no compute, so an approval can wait minutes or days. Weir writes the decision, who made it and when to the [audit trail](/docs/audit-trail).
+
+## How approvals work
+
+Only **Human approval** steps in flows create approvals. When a run reaches one, the step pauses, the run's status becomes `waiting`, and Weir creates the approval in the same transaction.
+
+Two workspace rules make sure risky work has an approval step:
+
+- **Risky contracts need one.** The workspace's approval tier is set in **Guardrails**, under **Flows need human approval for** (**High-risk contracts** by default). If a contract at or above that tier triggers a flow, every step with a side effect that a run can reach must come after an approval step. Otherwise, Weir doesn't publish the flow. Side-effect steps are Record action, HTTP request, Send message, Emit event, MCP tool, Run flow and For each steps, and Code steps that use connections. See [Validation](/docs/flows#validation).
+- **Agents can't skip them.** An agent never calls an MCP tool inside its turn if the tool requires approval or its risk is at or above the approval tier. Instead, the agent's call publishes the contract's event, and a flow with an approval step calls the tool after a person approves. See [Tools from other systems](/docs/agents#tools-from-other-systems).
+
+There is one exception to the first rule. An MCP tool step may run before the approval if the tool says it is read-only and doesn't require approval. This lets the approver see real facts, such as the booking and what was paid.
+
+### What an approval captures
+
+When Weir creates an approval, it fills in the following fields:
+
+| Field | Where it comes from |
+|---|---|
+| Title | The step's title template, filled in from the run, for example `Early check-in for {{ event.data.reservationId }}`. Up to 200 characters. |
+| Role | The step's role: `approver`, `admin` or `owner`. |
+| SLA | The step's SLA, such as `15m`, `4h` or `PT2H`. The due time is the time the run paused plus the SLA. |
+| Risk | The trigger contract's risk, or medium when a contract didn't start the flow. |
+| Requested by | The agent behind the first agent-sourced event in this correlation, if there is one; otherwise System. |
+| Recommendation | The decision and reason of the run's latest agent step, if it has one. |
+| Context | The trigger event's data. Weir replaces the value of any credential-like field (password, secret, token, API key, card number, CVV, PIN and similar) with `[hidden]`. |
+| Details | Optional. The step's details template, filled in from the run: the facts and the agent's note for the approver. Up to 4,000 characters. |
+| Fields | Optional. The step's fields that the approver can change, each prefilled from its value template. See [Fields the approver can change](#fields-the-approver-can-change). |
+
+To configure the step on the canvas, give it a title that people understand at a glance, the lowest role that should decide, and an SLA that matches how quickly someone should look.
+
+### Fields the approver can change
+
+An approval step can ask the approver to check and change up to 10 values before approving, such as the amount to refund and the email the guest gets. To add a field, open the step's inspector and go to **Fields the approver can change**. Each field has the following settings:
+
+| Setting | What it does |
+|---|---|
+| Label | What the approver sees, such as "Amount to refund (£)". Weir makes the field's name from the label (`amount`), and you can change the name. |
+| Type | **Text** (up to 500 characters), **Long text** (up to 10,000 characters) or **Number**, with an optional minimum and maximum. Approvers can type numbers with `£` and commas. |
+| Value | A template for the prefilled value, such as `{{ steps["Assess and draft"].amount }}`. |
+| Required | The approver can't approve while the field is empty. |
+
+When the run pauses, Weir fills in each value. The approver sees the fields prefilled in the inbox and from **Approve** in the Overview's **Needs a person** card, can change them, and then approves. If a value doesn't fit (empty when required, not a number, out of range or too long), Weir shows the problem next to the field and records no decision.
+
+Later steps read the decided values as `steps["Approve the refund"].values.amount`. `steps["Approve the refund"].edited` lists the fields that the approver changed. A rejection keeps the prefilled values. Approvals decided over the API use the prefilled values.
+
+## Who can decide
+
+To decide an approval, a member needs a role that decides approvals (Owner, Admin or Approver) at or above the step's role:
+
+| Step role | Who can decide |
+|---|---|
+| `approver` | Approvers, Admins and Owners |
+| `admin` | Admins and Owners |
+| `owner` | Owners only |
+
+Builders and Viewers can read the inbox but can't decide. A member without the right role sees **You cannot decide this approval** and the roles that can. API keys with the `approvals:write` scope can decide `approver` approvals only; `admin` and `owner` approvals need a person in the console.
+
+An approval goes to everyone whose role can decide it, and the first decision wins. Two features widen who can act on an approval. Neither takes the decision away from anyone:
+
+- **Delegation.** A member who can decide an approval can hand it to a named colleague, who is told at once. See [Delegating an approval](#delegating-an-approval).
+- **Out-of-office cover.** While a member is away, the colleague who covers for them hears about their approvals and may decide what they could decide. See [Out-of-office cover](#out-of-office-cover).
+
+## Notifications
+
+When Weir creates an approval, every active member whose role can decide it gets an **Approval needed** notification in the bell, with the approval's title and the flow. Selecting the notification opens the inbox at that approval. The **Approvals** item in the side panel shows the number pending, and the count on the rail's **Operate** icon includes it. The Overview's **Needs a person** card lists the four oldest, and you can approve or reject them in place.
+
+Weir sends three notices about approvals:
+
+| Notice | Who gets it |
+|---|---|
+| Approval needed | Members whose role can decide the approval |
+| Approval past SLA | Owners and Admins |
+| Approval delegated to you | The member it was delegated to |
+
+When a member who gets one of these notices is away and has set a cover, the colleague who covers for them gets it too. See [Out-of-office cover](#out-of-office-cover).
+
+To hear about approvals in Microsoft Teams as well, an Owner or Admin can add a Teams channel in **Settings > Integrations**. Weir then posts a card to the channel when an approval is needed, approved, rejected or past its SLA, with an **Open in Weir** button. Weir tells only the delegate about a delegation, never a Teams channel. People still decide approvals in the approvals inbox, not in Teams. See [Microsoft Teams](/docs/microsoft-teams).
+
+Approvals from test runs raise no notifications, alerts or Teams cards.
+
+### Email and browser alerts
+
+Each member chooses whether to hear about approvals outside the console. The bell always shows every notice. The **Approval alerts** table chooses where else each of the three approval notices goes, with an **Email** box and a **Browser** box for each:
+
+- **Approval needed**: an approval you may decide is waiting.
+- **Approval past SLA**: an approval is still waiting after its SLA (Owners and Admins).
+- **Delegated to you**: someone handed an approval to you.
+
+Until you change anything, email is off for all three notices. Browser alerts are on for all three on each device where you turn browser alerts on. Choices are per organisation: if you belong to several organisations, set each one.
+
+To choose your alerts:
+
+1. In the account menu, click **Notifications** (**Profile > Notifications**).
+1. In the **Approval alerts** table, select the **Email** and **Browser** boxes you want.
+1. Click **Save**.
+
+To turn on browser alerts on a device:
+
+1. On the device, open **Profile > Notifications**.
+1. Click **Turn on browser alerts**.
+1. When the browser asks, allow notifications.
+
+The card then says **On for this device**. Weir lists the device by browser and system (for example, "Chrome on Windows"), with the push service it uses and when it last got an alert.
+
+**Emails** go to your account's email address. The subject is the notice and the flow, such as "Approval needed · Early check-in". The email says why you are told, and gives the approval's title, the flow, and the SLA in words with its due time in your organisation's time zone. An **Open in Weir** button opens the approval in the inbox. Emails never include the context, the agent's recommendation or a comment.
+
+**Browser alerts** show on your computer or phone even when Weir isn't open. An alert says the notice and the flow, such as "Approval needed: Early check-in", and opens the approval when you select it.
+
+Browser alerts have the following behaviour and limits:
+
+- **Turn off on this device** stops alerts in the browser you are using. **Remove** next to a listed device stops alerts on that device after you confirm, so you can switch off a device you no longer have.
+- You can turn on browser alerts for up to 10 devices per organisation.
+- If the browser has blocked notifications for Weir, the card says so. Allow notifications in the browser's site settings, then try again.
+- Browser alerts appear only when the Weir installation has them set up. Without that, **Profile > Notifications** shows the email column alone.
+
+Alerts follow the bell. Only a new notice sends an alert, so a notice that the bell folds into an unread one sends nothing more. Weir sends an alert a moment after the notice and checks again first. If the approval was decided in the meantime, you are no longer a member, or you turned that alert off, Weir sends nothing. Weir retries a failed email several times, and removes a device whose browser subscription has expired.
+
+## The approvals inbox
+
+To open the inbox, click **Approvals** in the side panel, under **Operate > Needs you**. The inbox has two tabs:
+
+- **Pending**: approvals waiting for a decision, oldest first, each with its risk.
+- **Decided**: approved, rejected and withdrawn approvals, newest decision first.
+
+When you click an approval, its detail shows the following:
+
+- **Context**: the trigger data as readable rows, such as the guest, reservation, apartment, requested time or amount. Weir leaves out credentials.
+- **Recommendation**: what the agent decided and why, shown in agent blue.
+- **Requested by**: the agent that started the chain, or System.
+- **If approved** and **If rejected**: the step that each decision leads to in the run's flow version, or **Run completes** and **Run ends as rejected** when nothing is connected.
+- **Waiting since**, **Decided by** (the roles that can decide), the flow and a link to the run.
+- **Past SLA**, in red, once the SLA has passed.
+- **Delegated to**, while a pending approval is delegated: "You" or the member's name, and who delegated it.
+
+Delegated pending approvals carry a badge in the list and the detail: **Delegated to you**, or **Delegated to** and the member's name. While you cover for someone, the inbox shows a banner, such as "Covering for Sam Patel until 12 Dec 2026". Approvals that you can decide only through that cover carry a **Covering for** badge.
+
+The list updates live. New approvals flash once, and nothing moves while your pointer or focus is in the list, so you never click the wrong item.
+
+## Decide an approval
+
+To decide an approval:
+
+1. In **Approvals**, on the **Pending** tab, click the approval.
+1. If the approval has fields, check them and change any values that need it.
+1. Enter a comment. A comment is optional to approve and required to reject, up to 2,000 characters.
+1. Click **Approve** or **Reject**.
+
+If you reject without a comment, the console asks you to "Add a reason so the guest reply and audit trail explain the decision."
+
+After you decide, the inbox selects the oldest remaining pending approval, so you can work through a queue in order.
+
+A decision has the following effects:
+
+- **First decision wins.** The decision is atomic. If someone else decided a moment before you, you see **Already decided** and nothing changes.
+- **The run resumes at once** from the `approved` or `rejected` port. A rejection with no `rejected` connection ends the run as `rejected`.
+- **The step's output records the decision**: `{ approvalId, decision, decidedBy, decidedAt, comment }`, plus `values` and `edited` when the step has fields. Later steps can use the output, for example to tell the guest why a request was declined. `decidedBy` is a user ID, never a name.
+- **The step's logs say where the decision was made**: "Approved in the approvals inbox" or "Approved through the API".
+
+## Delegating an approval
+
+When you can decide a pending approval but someone else should look at it, delegate it to them.
+
+To delegate an approval:
+
+1. In the approval's detail, click **Delegate**, next to the decision buttons.
+1. In **Delegate to**, select a member.
+1. Click **Delegate**.
+
+Delegation works as follows:
+
+- **Who you can select:** other active members whose role can decide this approval (an Approver, Admin or Owner, at or above the step's role). If no one qualifies, the dialog says "No other member may decide this approval."
+- **Who can delegate:** anyone who can decide the approval, including a member who can decide it only because they cover for someone.
+- **What the delegate gets:** an **Approval delegated to you** notice in the bell, with the approval's title, the flow and your name, plus an email or browser alert if they turned those on. If the delegate is away, the colleague who covers for them gets it too.
+- **What doesn't change:** everyone who could decide the approval still can, including you, and the first decision still wins. Delegating doesn't move the SLA.
+- **Delegating again** hands the approval to someone else, and the inbox shows the latest delegate. Weir refuses to delegate to the member it is already delegated to: "This approval is already delegated to them."
+
+You can delegate only a pending approval. Only a signed-in member can delegate, in the console; API keys can't delegate. Weir records each delegation on the ledger as `approval.delegated`. See [The audit record](#the-audit-record).
+
+## Out-of-office cover
+
+So that approvals don't stall while an approver is on holiday, set the days you are away and a colleague who covers for you.
+
+To set out-of-office cover:
+
+1. In the account menu, click **Out of office** (**Profile > Out of office**).
+1. Select your **First day away** and **Last day away**. Days follow your organisation's time zone, and both days are included.
+1. In **Cover**, select another active Owner, Admin or Approver.
+1. Click **Set out of office**.
+
+While the cover is active, from the first day to the last:
+
+- **Your cover hears what you would hear.** Approval needed, approval past SLA and delegated approval notices that reach you also reach your cover, in the bell and by email or browser alert as they chose. Weir doesn't pass on other notices, such as failed runs.
+- **Your cover may decide what you could decide.** That includes approvals above their own role: an Approver who covers for an Admin may decide approvals that need an Admin. They may also delegate them. Weir records a decision made this way with `coveringFor` (your user ID) on the ledger.
+- **You can still decide.** Nothing is taken from you, and the first decision still wins.
+- **Cover doesn't chain.** If your cover is away too, their own cover doesn't inherit your approvals.
+
+A cover applies only while you and your cover are both active members and you have a role that decides approvals. Members who don't decide approvals see "You do not decide approvals here, so there is nothing to cover."
+
+You have one cover at a time. To change its dates or the colleague, save again. To stop it at once, click **End cover** and confirm; your cover stops getting your approval alerts and can no longer decide approvals for you. The page shows the cover as **Upcoming** before the first day and **Active** during it, and lists anyone you cover for under **You are covering**.
+
+Weir refuses a cover in the following cases:
+
+| Message | Why |
+|---|---|
+| "The last day must be on or after the first day." | The dates are the wrong way round. |
+| "The last day has already passed." | You can set only a cover that is still to come or in progress. |
+| "A cover can last up to 365 days." | The period is longer than a year. |
+| "Choose someone other than yourself." | You can't cover for yourself. |
+| "Your cover must be an active owner, admin or approver." | The colleague can't decide approvals. |
+
+Owners and Admins see every active and upcoming cover in the organisation on the **Covers** tab of **Settings > Members**, such as "Sam Patel away 8 Dec 2026 to 12 Dec 2026, covered by Lena Okafor". They can click **End cover** for anyone, for example when someone comes back early. Weir records setting and ending covers as `member.cover_set` and `member.cover_ended` on the primary workspace's ledger, with user IDs and dates only.
+
+## SLAs and escalation
+
+Every approval step has an SLA. When the SLA passes and the approval is still pending, Weir does the following:
+
+1. Marks the approval **Past SLA** in the inbox.
+1. Adds "Past SLA: still waiting for a decision" to the run's step log.
+1. Writes `approval.sla_breached` to the ledger.
+1. Sends Owners and Admins an **Approval past SLA** notification.
+
+That is the whole escalation. Weir **never decides an approval automatically**, and doesn't reassign it by itself. Anyone who can decide the approval can [delegate it](#delegating-an-approval) to a colleague who can. Weir records a decision made after the SLA as past SLA on the ledger.
+
+The flow's run timeout still applies while a run waits. If the run times out first, it fails and Weir withdraws the approval. If late decisions should still count, set the run timeout comfortably longer than the SLA.
+
+## Withdrawn approvals
+
+Weir **withdraws** an approval when its run stops before anyone decides:
+
+- **A person cancels the run.** Weir withdraws the approval with the comment "Run cancelled" and records who cancelled.
+- **The run ends another way**, for example by timing out. Weir withdraws the approval with the comment "Run failed".
+- **A parent run ends.** If a Run flow or For each step started the run, and the parent run ends while waiting for it, Weir cancels the run and withdraws the approval with the comment "Run cancelled". See [Calling other flows](/docs/flows#calling-other-flows).
+
+A withdrawn approval moves to the **Decided** tab with a **Withdrawn** badge. Nobody can decide it ("This approval was withdrawn because its run stopped.").
+
+## Approvals over the API
+
+Use the API to build your own approval surface, or to let a trusted service decide routine approvals.
+
+To list approvals, call `GET /v1/approvals` with an API key that has the `runs:read` or `approvals:write` scope. The endpoint accepts the following query parameters:
+
+- `status`: `pending`, `approved`, `rejected` or `withdrawn`.
+- `cursor` and `limit`: page through results. `limit` is 1 to 200; the default is 50.
+
+Each item carries the ID, run, flow, step name, title, status, risk, role, SLA, due time, breach time and timestamps. The list leaves out the context, the agent's reason and comments, because they may hold personal data.
+
+To decide an approval, call `POST /v1/approvals/{id}` with an API key that has the `approvals:write` scope. The following examples reject one approval with curl, and approve every pending low-risk Approver approval with the TypeScript SDK:
+
+<CodeTabs label="Client">
+
+```bash tab=curl
+curl https://api.weir.morganwest.me/v1/approvals/apr_01jf8r4m5n6p7q8r9s0t1v2w3x \
+  -H "Authorization: Bearer $WEIR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "decision": "rejected", "comment": "Housekeeping cannot turn the apartment round before 15:00." }'
+```
+
+```ts tab=TypeScript
+import { WeirClient } from '@weirlabs/sdk';
+
+const weir = new WeirClient({
+  apiKey: process.env.WEIR_API_KEY!,
+  baseUrl: 'https://api.weir.morganwest.me',
+});
+
+const { items } = await weir.approvals.list({ status: 'pending' });
+for (const approval of items) {
+  if (approval.risk === 'low' && approval.role === 'approver') {
+    await weir.approvals.decide(approval.id, { decision: 'approved' });
+  }
+}
+```
+
+</CodeTabs>
+
+A successful decision returns `200 OK`:
+
+```json title="200 OK"
+{
+  "approvalId": "apr_01jf8r4m5n6p7q8r9s0t1v2w3x",
+  "runId": "run_01jf8q2kbc4d5e6f7g8h9j0k1m",
+  "status": "rejected",
+  "decidedAt": "2026-12-08T10:02:41.207Z"
+}
+```
+
+The endpoint returns the following errors:
+
+| Status | When |
+|---|---|
+| `403` | The key lacks `approvals:write`, or the approval needs an Admin or Owner. |
+| `404` | No such approval in this workspace. |
+| `409` | The approval is already decided or withdrawn, or the run is no longer waiting for it. |
+| `422` | A rejection without a comment, or a comment over 2,000 characters. |
+
+Weir attributes a decision made with an API key to the key on the ledger. For full references, see [List approvals](/api-reference#list-approvals) and [Decide an approval](/api-reference#decide-approval).
+
+## The audit record
+
+Weir records every stage of an approval on the ledger, with the approval as the subject:
+
+| Entry | Actor | Written when |
+|---|---|---|
+| `approval.requested` | The flow | The run paused at the step. Records the role, SLA, due time, risk, requesting agent, the agent's recommended decision and a hash of the context. When the step has details and fields, also records their hashes and the field names. |
+| `approval.granted` | The person or API key | Someone approved. Records the role, who decided, whether it was past SLA and a hash of the comment. Adds `coveringFor` when the decision was made through an [out-of-office cover](#out-of-office-cover), and `editedKeys`, the names of the fields the approver changed (never their values). |
+| `approval.rejected` | The person or API key | Someone rejected. Records the same fields as `approval.granted`. |
+| `approval.sla_breached` | The flow | The SLA passed while the approval was pending. |
+| `approval.withdrawn` | The person who cancelled, or the flow | The run stopped before a decision. |
+| `approval.delegated` | The person who delegated | Someone delegated a pending approval. Records the role, who it was delegated to and by (user IDs), the previous delegate, and `coveringFor` when the person delegated through a cover. |
+
+Ledger summaries name only the step and the flow, such as "Duty manager sign-off approved (Early check-in)" or "Duty manager sign-off delegated (Early check-in)".
+
+The title, context, details, field values, agent's reason and your comment never enter the ledger. They can hold personal data, so Weir keeps them on the approval, where privacy requests and retention can reach them, and the ledger keeps their hashes. Anyone can later prove that the comment on an approval is the one recorded at the time.
+
+## Approvals in test runs
+
+A test run of a draft flow creates real approvals, marked **Test** in the inbox. Decide them as usual to test both branches. Test approvals raise no notifications or alerts, even when delegated.
+
+## If you run Weir yourself
+
+If you host Weir yourself, approval emails and browser alerts need the following configuration:
+
+- **Emails.** The engine sends emails through the same SMTP relay as sign-in emails. Set `SMTP_URL` and `EMAIL_FROM` on the engine as well as the console. Without them, the engine logs one warning and sends no alert emails. The **Open in Weir** button uses `WEIR_CONSOLE_URL`, or `BETTER_AUTH_URL` when that isn't set. With neither, the email tells the person to open the approvals inbox instead.
+- **Browser alerts.** Set a VAPID key pair in `WEIR_VAPID_PUBLIC_KEY` and `WEIR_VAPID_PRIVATE_KEY`, with the same values on the console and the engine. Without them, Weir hides browser alerts in **Profile > Notifications** and sends none. `.env.example` has a one-line command that creates a pair. If you change the pair, browser alerts stop until each person turns them off and on again on each device.
+- **Push services.** Alerts go through the browsers' own push services, only to `https` addresses at Google (`fcm.googleapis.com`, `android.googleapis.com`), Mozilla (`*.push.services.mozilla.com`), Microsoft (`*.notify.windows.com`) and Apple (`*.push.apple.com`). The engine needs outbound access to them.
+
+## What's next
+
+<Cards>
+<Card href="/guides/your-first-approval-flow" title="Your first approval flow" icon="check">Build a flow that waits for a duty manager.</Card>
+<Card href="/docs/flows" title="Flows" icon="branch">Approval steps, branches, SLAs and run timeouts.</Card>
+<Card href="/docs/members-and-roles" title="Members and roles" icon="book">Give people the Approver role.</Card>
+<Card href="/api-reference#decide-approval" title="Decide an approval" icon="terminal">Approve or reject over the HTTP API.</Card>
+</Cards>

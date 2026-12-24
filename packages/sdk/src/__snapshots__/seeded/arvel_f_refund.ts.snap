@@ -1,0 +1,77 @@
+import { flow, contract } from "@weirlabs/sdk";
+
+// Refund request · v1
+// Calculates the eligible amount, gets a policy recommendation, and only moves money after Finance approves.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Refund request",
+  trigger: contract("billing.refund.request", { contractId: "ctr_01kbqz3t5ee8j9w0r5w1y2z303" }),
+  retries: 2,
+  timeout: "1440m",
+  concurrency: 5,
+  idempotencyKey: (event) => `${event.data.reservationId}:${event.data.amount}`,
+}, ({ event, step }) => {
+  const calculateEligibleRefund = step.run("Calculate eligible refund", {
+    id: "n2",
+    source: `export default async ({ event }) => {
+  const requested = Number(event.data.amount);
+  if (!Number.isFinite(requested) || requested <= 0) return { eligible: 0, requested: 0 };
+  // Refund policy §2: 50% of unused nights; the agent and Finance review the figure.
+  return { eligible: Math.round(requested * 50) / 100, requested };
+};
+`,
+  });
+  step.agent("Assess against refund policy", {
+    id: "n3",
+    agentId: "ag_01kbqz3t5ee8j9w0r5w1y2z304",
+    instruction: "Recommend full, partial or decline with clause and amount.",
+    decisions: ["recommend_full", "recommend_partial", "recommend_decline"],
+  });
+  step.approval("Finance approval", {
+    id: "n4",
+    title: "Refund needs Finance approval",
+    role: "approver",
+    sla: "PT4H",
+  }, {
+    approved: () => {
+      step.http("Issue refund via payment provider", {
+        id: "n5",
+        method: "POST",
+        url: "https://api.payments.example/v1/refunds",
+        connectionId: "conn_payments",
+        headers: { "Content-Type": "application/json" },
+        body: `{
+  "reservationId": "${event.data.reservationId}",
+  "amount": ${calculateEligibleRefund.eligible},
+  "currency": "${event.data.currency}"
+}`,
+      });
+      step.emit("Tell guest refund is approved", {
+        id: "n6",
+        event: "guest.reply.requested",
+        topic: "refund_approved",
+        data: {
+          amount: calculateEligibleRefund.eligible,
+          conversationId: event.data.conversationId,
+          currency: event.data.currency,
+          guestName: event.data.guestName,
+          reservationId: event.data.reservationId,
+        },
+      });
+    },
+    rejected: () => {
+      step.emit("Tell guest refund is declined", {
+        id: "n7",
+        event: "guest.reply.requested",
+        topic: "refund_declined",
+        data: {
+          amount: event.data.amount,
+          conversationId: event.data.conversationId,
+          currency: event.data.currency,
+          guestName: event.data.guestName,
+          reservationId: event.data.reservationId,
+        },
+      });
+    },
+  });
+});

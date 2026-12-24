@@ -1,0 +1,24 @@
+node_modules/
+.turbo/
+.next/
+.next-*/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+playwright-report/
+test-results/
+test-results-demo/
+test-results-gate/
+playwright-report-gate/
+test-results-production/
+playwright-report-production/
+# Dev-only key material (D-111) and the Phase 2 demo and Phase 4 gate certificates
+infra/compose/secrets/
+infra/demo/phase-2/.certs/
+infra/demo/phase-4/.certs/
+# Load and chaos test results (T8.3); the recorded run is in docs/perf/results.md
+infra/load/.out/

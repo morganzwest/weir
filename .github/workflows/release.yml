@@ -1,0 +1,28 @@
+# Release: a version tag (v*.*.*) runs every check, then builds, scans and publishes the images to
+# the image registry (GHCR by default, see ci.yml). Nothing in this repository deploys to a server
+# (D-357).
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      push-images: true
+    # Used only when the repository variable IMAGE_REGISTRY is not GHCR (ci.yml header).
+    secrets:
+      REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+    permissions:
+      contents: read
+      packages: write

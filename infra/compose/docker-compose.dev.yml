@@ -1,0 +1,84 @@
+# Local development infrastructure (BUILD_PLAN T0.2).
+# Start with `pnpm dev` (or `pnpm infra:up`); stop with `pnpm infra:down`.
+# Every host port binds to 127.0.0.1 by default and can be moved via .env (see .env.example).
+
+name: weir-dev
+
+services:
+  postgres:
+    build:
+      context: ../postgres
+      dockerfile: Dockerfile
+    image: weir-postgres:16-dev
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-weir}
+      WEIR_OWNER_PASSWORD: ${WEIR_OWNER_PASSWORD:-weir_owner}
+      WEIR_APP_PASSWORD: ${WEIR_APP_PASSWORD:-weir_app}
+    # WAL-G is in the image but disabled here: no archive_mode / archive_command in dev.
+    command: ["postgres", "-c", "max_connections=200", "-c", "log_min_duration_statement=500"]
+    ports:
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    shm_size: 256m
+    healthcheck:
+      # TCP check: the entrypoint's temporary init server listens on the socket only,
+      # so this passes only after init/00-roles.sql has run and the real server is up.
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U postgres -d "$${POSTGRES_DB}"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector.dev.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "${OTEL_BIND:-127.0.0.1}:${OTEL_GRPC_PORT:-4317}:4317"
+      - "${OTEL_BIND:-127.0.0.1}:${OTEL_HTTP_PORT:-4318}:4318"
+      - "${OTEL_BIND:-127.0.0.1}:${OTEL_HEALTH_PORT:-13133}:13133"
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    restart: unless-stopped
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    # All-in-one, in-memory storage; receives OTLP from the collector on the compose network.
+    ports:
+      - "${JAEGER_BIND:-127.0.0.1}:${JAEGER_UI_PORT:-16686}:16686"
+    healthcheck:
+      # Jaeger v2 all-in-one serves its health check extension on :13133.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/status"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+    restart: unless-stopped
+
+  # Catches every email the apps send in development (D-67). Web UI and REST API on
+  # http://localhost:8025 (E2E tests read verification links from /api/v1); SMTP on 1025.
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    environment:
+      MP_MAX_MESSAGES: "5000"
+      MP_SMTP_AUTH_ACCEPT_ANY: "true"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
+    ports:
+      - "${MAILPIT_BIND:-127.0.0.1}:${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_BIND:-127.0.0.1}:${MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+    restart: unless-stopped
+
+volumes:
+  pgdata: {}

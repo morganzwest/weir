@@ -1,0 +1,24 @@
+{
+  "name": "@weir/integrations",
+  "version": "0.0.0",
+  "private": true,
+  "description": "HubSpot help desk, Microsoft Teams, Stripe and Web Push HTTP clients; no database",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@weir/config": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@weir/schemas": "workspace:*"
+  }
+}

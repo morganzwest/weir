@@ -1,0 +1,257 @@
+export const meta = {
+  title: 'Build a flow on the canvas',
+  summary: 'Build a late checkout flow step by step: a contract trigger, a record lookup, an agent decision, a condition and a human approval. Then test it and publish it.',
+  category: 'Builders',
+  level: 'Beginner',
+  minutes: 25,
+};
+
+## Plan the flow
+
+In this guide, you build a late checkout flow on the canvas, test it and publish it. It is for builders who have not built a flow before.
+
+### What you build
+
+The flow handles a guest's request to check out late:
+
+<Chain items={['guest.checkout.late_request', 'Look up reservation', { label: 'Apply late checkout policy', kind: 'agent' }, 'Approved by policy?', { label: 'Duty manager sign-off', kind: 'person' }, 'guest.checkout.confirmed']} />
+
+An agent applies the late checkout policy. When the policy clearly allows the request, the flow confirms it straight away. Anything else waits for the duty manager.
+
+### Plan any flow with four questions
+
+Five minutes on paper saves an hour on the canvas. Before you build any flow, answer these questions:
+
+1. **What starts it?** A contract call, an event, or a webhook from another system.
+2. **What does it need to know?** Records to look up, and knowledge to retrieve.
+3. **Who decides?** An agent, a rule, a person, or an agent with a person checking.
+4. **What does it change?** Every step that writes to another system, sends a message or emits an event is a side effect. Side effects are where approvals matter.
+
+For this flow, a contract call starts it, it looks up the reservation, an agent decides with a person checking, and it emits an event to confirm or decline.
+
+### Before you begin
+
+Make sure you have the following:
+
+- The **Builder**, **Admin** or **Owner** role.
+- An agent whose model provider is connected. The agent step needs one to publish. If you have none, create one in **Agents > New agent**.
+- A contract named `guest.checkout.late_request`, at risk tier **Medium**, with two required fields: `reservationId` (string) and `requestedTime` (string, format **Time**). If you have not made a contract before, [Your first approval flow](/guides/your-first-approval-flow) shows you how.
+
+<Checklist items={['Trigger, inputs, decision and side effects written down', 'An agent with a connected provider', 'Contract guest.checkout.late_request at Medium risk']} />
+
+## Create the flow
+
+Create the flow with a contract trigger:
+
+1. In **Flows**, click **New flow**.
+2. Under **What starts it?**, select **Contract call**.
+3. In the contract list, select `guest.checkout.late_request`. If another flow already uses the contract, the dialog says so, because both flows would run on every call.
+4. Under **Start from**, select **Blank**. Building from blank once shows you every step; the other templates are useful shortcuts later.
+5. In the name field, enter `Late checkout request`.
+6. Click **Create and open**, or press Ctrl+Enter (⌘+Enter on a Mac).
+
+The canvas opens with one step, the trigger. The flow starts as a draft, and nothing runs until you publish it.
+
+The other triggers under **What starts it?** are **Event** (any event with a given name, from any source), **Webhook** (an outside system posts to a signed endpoint you set up in **Developers > Webhooks**), **Schedule** (on a timetable, in your organisation's time zone) and **Another flow** (a step of another flow runs it).
+
+### Find your way around the canvas
+
+The builder has these parts:
+
+- The **step palette** lists every step by group: Low-code actions, Custom code, AI, Control, People and Events. To search, type in **Find a step**.
+- The **inspector**, on the right, edits the selected step. On narrow screens it opens as a drawer.
+- To add a step after the selected step, click the step in the palette; the builder connects it for you. You can also drag a step onto the canvas.
+- To connect two steps, drag from an output port to the other step. Each output port has one connection.
+- To save the draft, press Ctrl+S (⌘+S). Ctrl+Z undoes, F2 renames, Delete removes the selection, and Esc clears it.
+
+### Leave the trigger unfiltered
+
+Select the trigger. Besides what starts the flow, its inspector has **Only when (optional)**: an expression on the event, such as `event.data.channel == "WhatsApp"`. Events that do not match are recorded but start no run. Leave it empty for this flow.
+
+<Checklist items={['Flow created as a draft', 'Trigger: Contract call on guest.checkout.late_request', 'You can add, connect and rename steps']} />
+
+## Look up the reservation
+
+Most decisions need context that the request does not carry. A **Record action** step gets, creates, updates or deletes a record in a connected system.
+
+1. Select the trigger.
+2. In the palette, under **Low-code actions**, click **Record action**.
+3. Press F2 and rename the step `Look up reservation`.
+4. In the inspector, set these values:
+   - **System**: **PMS**
+   - **Operation**: **Get**
+   - **Object**: `reservation`
+5. Click in **Record key** to open the value picker, and select `reservationId` under **Trigger**. The field shows a chip for `{{ event.data.reservationId }}`.
+
+The value picker lists the trigger's fields from the contract, the outputs of earlier steps and the run's own fields, and marks which ones fit. When you pick values rather than type paths, validation catches a typo or a deleted field, not a guest who is waiting.
+
+A get returns the record's fields plus `found: true`, or only `found: false` when there is no such record. Later steps read the output as `steps["Look up reservation"].<field>`.
+
+<Callout title="Which systems a record action reaches" tone="warning">
+In this version, **PMS** and **Work orders** in the **System** list are built-in sample systems for building and testing flows. They are not linked to your own property system. To read and write your own systems, use an **HTTP request** step with a stored connection, or an **MCP tool** step for a system that offers an MCP server. [Connect your property system](/guides/connect-your-property-system) covers both.
+</Callout>
+
+Action steps have a **Retries for this step** setting under **Advanced**. Leave it empty to use the flow's default. Weir saves each step's result, so a retry repeats only the step that failed. Steps that change something receive an idempotency key, so a retried call is not applied twice.
+
+<Checklist items={['Look up reservation added after the trigger', 'Record key picked from the contract with the value picker', 'You know which systems a record action can reach today']} />
+
+## Let an agent decide
+
+Add an agent step that applies the policy:
+
+1. Select **Look up reservation**.
+2. In the palette, under **AI**, click **Agent step**.
+3. Rename the step `Apply late checkout policy`.
+4. In **Agent**, select your operations agent. The hint warns you if its provider is not connected or it is paused.
+5. In **Instruction for this step**, enter `Decide the late checkout request using the late checkout policy and the reservation. Cite the clause you applied.`
+6. In **Allowed decisions**, enter `approve, needs_review`.
+
+The agent receives its own system prompt, the knowledge it has been granted, the trigger event and the outputs of earlier steps, with personal data fields masked. It must answer with exactly one allowed decision and a reason. An answer that is not one of the decisions counts as a failed attempt, and Weir retries it; it never reaches the next step.
+
+Keep decisions few, and name them for what the flow does next. `needs_review` is not a failure: it is the agent saying that a person should look, and the flow is built to handle it.
+
+<Callout title="Agents in steps cannot act on their own">
+An agent step decides; it does not change anything. The steps you place after it change contracts, records, messages and events, which makes the flow reviewable. [Writing policies agents can follow](/guides/writing-policies-agents-can-follow) covers the knowledge side.
+</Callout>
+
+<Checklist items={['Apply late checkout policy added after the lookup', 'Instruction asks the agent to cite the clause', 'Two allowed decisions: approve and needs_review']} />
+
+## Branch on the decision
+
+Add a condition that checks the agent's decision:
+
+1. Select **Apply late checkout policy**.
+2. In the palette, under **Control**, click **Condition**.
+3. Rename the step `Approved by policy?`.
+4. Check that **When the output of** is `Apply late checkout policy`. A new condition reads the latest agent step for you, and only steps that run before the condition are listed.
+5. Check that **Field** is `decision`.
+6. In **Comparison**, select **equals**. The other options are **does not equal** and **is one of**, which takes a comma-separated list.
+7. In **Value**, enter `approve`. The hint lists the possible values, taken from the agent step's decisions.
+
+The condition has two output ports, `true` and `false`, labelled **Yes** and **No** on the canvas. A sentence under the form reads the rule back to you, which is a good check before you move on.
+
+Conditions compare text exactly: `approve` does not equal `Approve`. If the field is missing, it counts as empty, so **does not equal** is true for it. Make the `false` branch the safe one.
+
+<Checklist items={['Condition reads the agent step decision', 'equals approve', 'true and false ports visible on the canvas']} />
+
+## Confirm approved requests
+
+Add the step that confirms a late checkout. It goes on the condition's `true` branch:
+
+1. Select **Approved by policy?**.
+2. In the palette, under **Events**, click **Emit event**. It connects to the condition's first free port, `true`.
+3. Rename the step `Confirm late checkout`.
+4. In **Event name**, enter `guest.checkout.confirmed`. The hint shows what will react ("Will trigger: …" or "Nothing listens to this event yet.").
+5. Under **Data**, click **Add field**, then enter `reservationId` with the value `{{ event.data.reservationId }}`.
+6. Click **Add field** again, then enter `requestedTime` with the value `{{ event.data.requestedTime }}`.
+
+Emitted events carry only the fields you map, never the whole trigger.
+
+### Reply to the guest instead
+
+A **Send message** step can reply to the guest directly instead of emitting an event:
+
+- For a web chat or HubSpot conversation, set **Channel** to **Same as conversation** and **To** to the conversation ID.
+- Email and SMS steps go through a [HubSpot connection](/docs/hubspot#send-whatsapp-sms-and-email-from-flows), as a reply in the guest's existing HubSpot thread on that channel. Set **To** to the guest's email address or phone number. HubSpot cannot start a new conversation, so you cannot reach a guest who has never written on that channel. HubSpot's API does not send WhatsApp messages today.
+
+Emitting an event that a guest-facing agent listens to is often the cleaner design.
+
+A message the flow sends into a conversation also reaches the agent that talks to that guest. On its next turn, the agent reads it as an update from the team: a confirmed outcome that it will not contradict or ask for again. When a message carries something the agent must never see, such as a door code or a payment link, select **Keep from agent** under **Advanced** in the step's inspector. The guest gets the message, and the agent's history only says that a confidential message was sent. The text is still in the step's output on the run page, like every step result, for people who can open runs.
+
+<Checklist items={['Confirm late checkout connected from true', 'reservationId and requestedTime mapped in Data']} />
+
+## Add a human approval
+
+Requests the agent does not approve go to the duty manager. Because the `true` port is now taken, the next step connects to `false`:
+
+1. Select **Approved by policy?**.
+2. In the palette, under **People**, click **Human approval**. It connects to the condition's first free port, `false`.
+3. Rename the step `Duty manager sign-off`.
+4. In **Title in the inbox**, enter `Late checkout for {{ event.data.reservationId }} at {{ event.data.requestedTime }}`.
+5. In **Who can decide**, select **Approver**. This lets Approvers, Admins and Owners decide.
+6. In **SLA**, select **15 min**.
+7. Drag from the approval's `approved` port onto **Confirm late checkout**. Two branches can lead to the same step.
+
+If a step ends up on the wrong branch, right-click its connection and click **Change branch**.
+
+When a run reaches this step, it pauses with the status **waiting**. An item appears in **Approvals**, with the agent's latest decision and reason as the recommendation, and members who can decide get a notification. Nothing is decided automatically, even after the SLA passes.
+
+Next, add the decline. To add it on the `rejected` branch:
+
+1. Right-click the approval's `rejected` port, click **Add step on this branch**, and select **Emit event**.
+2. Rename the step `Decline late checkout`.
+3. In **Event name**, enter `guest.checkout.declined`.
+4. Under **Data**, add `reservationId` with the value `{{ event.data.reservationId }}`, and `comment` with the value `{{ steps["Duty manager sign-off"].comment }}`.
+
+### Why this flow can skip the person
+
+On the `true` branch, the flow confirms without a person. Whether that is allowed is a workspace decision, not a builder's. In **Guardrails**, **Flows need human approval for** sets a risk tier. If the trigger contract is at or above it, every side-effect step must come after a human approval, or the flow does not publish. Side-effect steps are record actions (lookups included), HTTP requests, messages, emitted events, MCP tools that change something, Run flow and For each steps, and code that uses connections.
+
+The default tier is **High-risk contracts**, so this medium-risk contract can confirm on the agent's word. If you raise the contract to High, validation tells you exactly which steps need an approval in front of them.
+
+<Checklist items={['Duty manager sign-off on the false branch', 'Confirm late checkout reached from true and from approved', 'Decline late checkout reached from rejected', 'You know how the approval tier decides where approvals are required']} />
+
+## Set the flow settings and validate
+
+Set the flow's settings, then check it for problems:
+
+1. In the **More flow actions** menu, click **Flow settings**.
+2. Check **Retries per step** (0 to 10). This is the default for steps without their own.
+3. Check **Run timeout (minutes)**. Time spent waiting for approvals counts.
+4. Check **Concurrency limit**. Runs over the limit queue in order.
+5. In **Idempotency key**, enter `{{ event.data.reservationId }}:{{ event.data.requestedTime }}`. The same request within the workspace's idempotency window then does not start a second run.
+6. Click **Save to draft**.
+7. Click **Validate**. Errors, shown as red borders on the step, block publishing; warnings are advice.
+8. For each issue, click **Go to** to select the step, then fix it. Common issues on a first flow are a step that reads a field from a step that does not run before it, a condition with no value, and a branch left unconnected.
+9. Click **Save draft**.
+
+<Checklist items={['Idempotency key set in Flow settings', 'Validate shows no errors', 'Draft saved']} />
+
+## Test the flow
+
+Run the draft with a sample request:
+
+1. Click **Test run**.
+2. In **Trigger payload**, enter a payload that matches the contract:
+
+   ```json
+   {
+     "reservationId": "HH-24811",
+     "requestedTime": "13:00"
+   }
+   ```
+
+3. Read the warning in the dialog: "Record, HTTP and message steps run for real. Emit steps are not sent." Point test payloads at test records.
+4. Click **Start test run**, then open the run.
+
+The run page shows each step as it runs, with its input, output and logs. The agent step opens on **Agent reasoning**: the decision, reason, model, tokens and cost, and the knowledge it was given.
+
+If the run waits at **Duty manager sign-off**, decide it in **Approvals**. Test items carry a **Test** badge and raise no notifications.
+
+Try a payload that should go each way. Then try one that breaks the contract, such as `"requestedTime": "1pm"`, to see the gateway refuse it before any run starts.
+
+If the agent step fails because of the model provider, its error names the provider, the reason and the fix, for example "Anthropic refused the API key. Check it in Settings, Providers.", with a link to the settings page. Once the key or the provider is back, click **Retry from failed step** to continue the run.
+
+<Checklist items={['Test runs went down both branches', 'A bad payload was refused by the gateway']} />
+
+## Publish and watch the flow
+
+Publish the flow so contract calls start runs:
+
+1. Click **Publish**. The dialog lists what changed against the live version: steps added, removed and changed, connections, moved steps and settings.
+2. In **Change note**, enter a note for the person who reads the history in a year, such as `First version: agent applies the late checkout policy, duty manager reviews anything it does not approve`.
+3. Click **Publish** to confirm.
+
+The flow is now **Active**, and every matching contract call starts a run on this version. Later changes stay in the draft until you publish again, and runs already in flight keep the version they started on. **Version history**, in the **More flow actions** menu, lists every version with its publisher and change note. **Restore to draft** brings an old version back into the editor as a change you can undo.
+
+To watch the flow, click **Show live traffic** in the **More flow actions** menu if it is off. Each step shows its runs over the last hour. The **Code** view shows the same flow as TypeScript using `@weirlabs/sdk`, and **Definition** shows the JSON. Both are read-only; edits happen on the canvas.
+
+<Checklist items={['Published v1 with a clear change note', 'Live traffic shows runs arriving']} />
+
+### What's next
+
+<Cards>
+<Card href="/docs/canvas-editor" title="Canvas editor" icon="branch">Every step, shortcut and validation rule.</Card>
+<Card href="/docs/flows" title="Flows" icon="book">How runs, retries and timeouts work.</Card>
+<Card href="/docs/versions-and-rollbacks" title="Versions and rollbacks" icon="clock">Publishing, history and restoring.</Card>
+</Cards>

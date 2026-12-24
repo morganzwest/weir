@@ -1,0 +1,321 @@
+export const meta = {
+  description: 'A contract is a named, typed, and versioned action that agents, API keys, MCP clients, and flows can call. Learn what a contract holds, how Weir validates calls, and how to create, grant, and call contracts.',
+  updated: '2026-12-14',
+};
+
+A contract is the shape of something you allow people and systems to request, such as "request an early check-in", "report a fault", or "request a refund". This page is for builders who design contracts in the console and developers who call them.
+
+A contract has a name, a typed list of fields, a risk tier, and a version history. Calling a contract publishes an event with the contract's name and the call's data. The flows that the contract triggers then do the work.
+
+Contracts keep agents safe and integrations predictable:
+
+- **Agents act only through contracts.** An agent's tools are exactly the contracts granted to it, and the gateway refuses anything else.
+- **Weir validates every call.** The data must match the contract's JSON Schema, field by field, before anything runs.
+- **One definition serves every caller.** The same contract is a tool for agents, an endpoint on the HTTP API, a tool on the MCP server, and a trigger for flows.
+
+## What a contract holds
+
+Every contract has the following parts:
+
+| Part | What it is |
+|---|---|
+| Name | The contract's identity and the name of the event a call publishes, such as `guest.checkin.early_request`. You can't change it. |
+| Title | A short human name, 3 to 120 characters. |
+| Description | What the contract does and when to call it, up to 1,000 characters. Agents and MCP clients read it as the tool's description, so write it for them. In the console, this is **When should an agent use it?** |
+| Risk tier | Low, medium, or high. Decides whether the flows the contract triggers need a human approval. |
+| Approval policy | A short note for people on how calls are approved, up to 200 characters, or `None`. |
+| Fields | 1 to 50 typed fields. Weir generates the JSON Schema from them. |
+| Status | Active or deprecated. |
+| Versions | Every published change, each with a change note. |
+
+## Names
+
+A contract's name is an event name. It's lowercase words separated by dots, with at least two segments and at most 200 characters, matching `^[a-z0-9_]+(\.[a-z0-9_]+)+$`.
+
+Names are unique in a workspace and never change, because flows, grants, and callers refer to them.
+
+Where a tool name can't contain dots, the dots become underscores. For example, `guest.checkin.early_request` is the tool `guest_checkin_early_request` on the MCP server and in model providers' tool formats.
+
+## Fields and the JSON Schema
+
+Each field has a name, a type, whether it's required, and an optional description of up to 300 characters. Field names start with a letter or underscore, use only letters, digits, and underscores, and are at most 64 characters. The names `__proto__`, `constructor`, and `prototype` are reserved.
+
+Fields have one of these types:
+
+| Type | Console label | Accepts | Options |
+|---|---|---|---|
+| `string` | **Text**, **Date**, **Time**, **Date and time**, **Email** | Text | An optional format: date (`YYYY-MM-DD`), time (24-hour `HH:MM`), date and time, or email. |
+| `number` | **Number** | Any JSON number | None |
+| `boolean` | **Yes or no** | `true` or `false` | None |
+| `enum` | **One of a list** | One of a fixed list of text values | 1 to 50 options, each up to 100 characters. |
+| `list` | **List** | A JSON array | What each item is: text (with an optional format), a number, true or false, a choice, or an object with its own fields. Without it, any values. |
+| `object` | **Group of fields** | A JSON object | Its own fields, each with a name, type, required flag, and description. Without them, any keys. |
+
+From the fields, Weir generates a JSON Schema (draft 2020-12) that allows no other properties. The following schema is version 3 of an early check-in contract:
+
+```json title="guest.checkin.early_request v3"
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "guest.checkin.early_request",
+  "type": "object",
+  "properties": {
+    "reservationId": { "type": "string", "description": "The booking reference", "minLength": 1 },
+    "requestedTime": { "type": "string", "description": "Arrival time the guest asked for", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$", "minLength": 1 },
+    "channel": { "type": "string", "enum": ["Web chat", "Email", "Phone"] }
+  },
+  "required": ["reservationId", "requestedTime"],
+  "additionalProperties": false
+}
+```
+
+The schema's `title` is the contract name. A required text field gets `minLength: 1`, and a time field gets the `HH:MM` pattern.
+
+### Lists and objects
+
+A list or object field describes nested data, for example the statuses a search takes or the guest a booking is for. These rules apply:
+
+- Nested fields go at most 3 levels below the top-level fields.
+- One object holds at most 50 fields, and a contract holds at most 200 fields at all levels.
+- Weir checks an object's fields like top-level ones: names are unique within the object, required fields must be present, and other keys are refused. An object with no fields takes any keys.
+- The **Schema** tab lists nested fields under the field that holds them, as `guest.name` or `rooms[].beds`.
+
+The following part of a schema has a list of statuses and a guest object:
+
+```json title="Part of a schema with a list and an object"
+"statuses": {
+  "type": "array",
+  "description": "Ticket statuses to include",
+  "items": { "type": "string", "enum": ["open", "closed"] }
+},
+"guest": {
+  "type": "object",
+  "properties": { "name": { "type": "string", "minLength": 1 } },
+  "required": ["name"],
+  "additionalProperties": false
+}
+```
+
+### Validation
+
+The gateway validates call data with Ajv in strict mode. It lists up to five problems and counts the rest. These rules apply:
+
+- An empty string doesn't satisfy a required text field: it counts as missing.
+- A property that isn't a field is refused, with "A field is not part of this contract" or the property's name when it's a valid field name.
+- Validation errors name the field and never repeat the value, for example "requestedTime must be HH:MM", "nights must be a number", "channel must be one of Web chat, Email, Phone", or "reservationId is required".
+- Errors name nested fields and list items by their path, for example "guest.name is required", "rooms[0].beds must be a number", or "statuses must be a list".
+
+## Risk tiers
+
+Every contract has a low, medium, or high risk tier. New contracts start at medium. The risk tier tells Weir which requests need a person:
+
+- **The approval rule.** On the **Guardrails** page, **Flows need human approval for** sets the workspace's approval tier: **High-risk contracts** (the default), **Medium and high risk**, or **Every contract**. If a contract's risk tier is at or above that tier, every flow it triggers must put a **Human approval** step before any step that acts outside Weir. Those steps are record, HTTP, message, emit, MCP tool, **Run flow**, **For each**, and code steps that use connections. An MCP tool that only reads and needs no approval is the exception. If a flow breaks the rule, you can't publish it. For details, see [Validation](/docs/flows#validation) in Flows.
+- **Granting.** Granting a high-risk contract to an agent, or to an API key with a contract list, asks you to confirm.
+- **Lowering.** Publishing a version that lowers a high-risk contract asks you to confirm first.
+- **MCP.** The MCP tool definition marks low-risk contracts as read-only and high-risk contracts as destructive, so MCP clients can warn their users.
+
+The approval policy text is for people. The console shows it beside the contract when you grant it, but Weir doesn't enforce it. The approval tier and the **Human approval** steps in your flows enforce approval.
+
+## Versions
+
+Every change to a contract publishes a new version with a change note of 3 to 500 characters. Published versions never change.
+
+- Weir validates calls from API keys, MCP clients, flows, and people against the **current** version.
+- Weir validates an agent's call against the version its tool came from, so a turn that started before you published finishes consistently.
+- Every event records the contract version it was checked against, in `contractVersion`.
+- Flows that a contract triggers keep triggering across versions, because they match on the contract, not the version.
+
+### Deprecation
+
+Deprecating a contract retires it without deleting it. After you deprecate a contract:
+
+- The Permission check refuses every call to it, whoever makes it.
+- It disappears from agents' tools and from the MCP server's tool list.
+- You can't grant it or publish a new version, but you can revoke existing grants.
+
+Reactivating the contract brings it back. Weir never deletes contracts, so the history of every call stays readable.
+
+## Access
+
+Different callers get access to contracts in different ways:
+
+| Caller | How access works | Who can change it |
+|---|---|---|
+| Agents | Only contracts granted to them, on the contract's **Access** tab or the agent's **Access and knowledge** tab. | Owners, Admins, and Builders |
+| API keys | A key with the `contracts:call` scope can call every active contract, or only a list you select. | Owners and Admins |
+| MCP clients | A client that uses an API key gets the key's scope and contract list. A client that signs in with Weir acts as the person who allowed it. `tools/list` shows only what the client can call. | Owners and Admins |
+| Flows | An emit step may publish any contract's event. The Schema check still validates its data. | Anyone who can publish flows |
+| People | Owners, Admins, and Builders can call any active contract from the console. | Not applicable |
+
+Use a contract list for keys you give to external AI agents: least privilege applies to them as much as to your own agents.
+
+Weir writes every grant and revocation to the ledger as `contract.access`, and as `agent.permissions` on the agent's side.
+
+## What happens on a call
+
+A call passes the gateway, is stored, and starts work asynchronously:
+
+<Chain items={['contract call', 'gateway checks', 'event stored and on the ledger', 'flow run starts', { label: 'duty manager approval', kind: 'person' }, 'side effects']} />
+
+1. The gateway runs its checks. **Schema** validates the data against the contract version. **Permission** checks that the caller may call the contract: an agent must be granted it, a key needs `contracts:call` and the name in its list, and the contract must be active. The Budget, Rate limit, Hop limit, Agent chain, and Idempotency checks follow. For details, see [The gateway checks](/docs/events#the-gateway-checks).
+2. If every check passes, Weir stores the event with the contract ID and version, and writes it to the ledger as `event.received`.
+3. In the same transaction, every active flow with this contract as its trigger (and a matching filter) starts a run. Agents that listen to the contract's name take a turn, except the agent that made the call.
+4. The caller gets the event and the run IDs straight away. The work continues asynchronously. To follow it, use [Get a run](/api-reference#get-run), the live stream, or the console.
+
+A contract with no flow still records its calls. The console shows "No flow yet. Calls are recorded but nothing runs."
+
+## Create a contract
+
+Owners, Admins, and Builders can create contracts. To create a contract:
+
+1. In the console, open **Contracts** and click **New contract**.
+2. Under **What it does**, enter a **Title**.
+3. Optional: change the **Name** that Weir makes from the title. You can't change it after you create the contract.
+4. In **When should an agent use it?**, enter what the contract does and when to call it.
+5. Under **What the agent must provide**, click **Add field** for each field, and enter its name, type, and description. Select **Required** for fields that callers must send.
+6. Under **How careful to be**, select a **Risk tier**.
+7. Optional: select **A person must approve each call**, and edit the **Approval policy** text.
+8. Click **Create contract**.
+
+While you fill in the dialog, **What agents see** shows the contract as an agent reads it. The new contract opens on its **Schema** tab, which shows the fields and the generated JSON Schema.
+
+To start from a template in a new organisation, open **Setup guide** in **Help and docs**. It offers an early check-in request, a maintenance fault report, a refund request, or a custom contract, and fills in the same dialog.
+
+## Publish a new version
+
+To change a contract's fields, title, description, risk tier, or approval policy, publish a new version:
+
+1. Open the contract and click **New version**.
+2. Make your changes.
+3. In **Change note**, enter what changed and why.
+4. Click the publish button. Its label names the new version, for example **Publish v4**.
+
+The new version applies to new calls at once. If you removed or renamed a field, the gateway refuses callers that still send it.
+
+Weir refuses a version that's identical to the current one, with "Nothing to publish: this is the same as v3." If someone else publishes while you're editing, Weir asks you to reload: "Someone published v4 of this contract. Reload to see it."
+
+## Deprecate or reactivate a contract
+
+To deprecate a contract:
+
+1. Open the contract and click **Deprecate**.
+2. In the confirmation dialog, click **Deprecate**.
+
+To bring it back, open the contract, click **Reactivate**, and confirm.
+
+## Grant a contract
+
+To grant a contract to an agent or an API key:
+
+1. Open the contract and click the **Access** tab.
+2. Turn on the switch for each agent or API key that may call the contract.
+3. If the contract is high risk, confirm the grant.
+
+When you create an API key in **Developers > API keys**, **Contracts this key can call** offers **All active contracts** or **Only these**. **All active contracts** is the default, and it also covers contracts you create later.
+
+## Call a contract
+
+You can call a contract over the HTTP API, over MCP, from an agent, from a flow, or from the console.
+
+### Over the HTTP API
+
+Send `POST /v1/contracts/{name}` with the contract's data as the body, and an API key with the `contracts:call` scope. The response is the same as for publishing an event: `202 Accepted` with the event, the runs it started, and the checks.
+
+The following example calls the early check-in contract with an idempotency key, in curl and with the [TypeScript SDK](/docs/typescript-sdk):
+
+<CodeTabs label="Client">
+
+```bash tab=curl
+curl https://api.weir.morganwest.me/v1/contracts/guest.checkin.early_request \
+  -H "Authorization: Bearer $WEIR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: HH-24811:early-checkin" \
+  -d '{ "reservationId": "HH-24811", "requestedTime": "12:30" }'
+```
+
+```ts tab=TypeScript
+import { WeirClient } from '@weirlabs/sdk';
+
+const weir = new WeirClient({
+  apiKey: process.env.WEIR_API_KEY!,
+  baseUrl: 'https://api.weir.morganwest.me',
+});
+
+const { event, runs } = await weir.contracts.call(
+  'guest.checkin.early_request',
+  { reservationId: 'HH-24811', requestedTime: '12:30' },
+  { idempotencyKey: 'HH-24811:early-checkin' },
+);
+console.log(event.contractVersion, runs);
+```
+
+</CodeTabs>
+
+Set `WEIR_API_KEY` to your API key. Send an `Idempotency-Key` so that a retried request can't start the work twice. For the full reference, see [Call a contract](/api-reference#call-contract) in the API reference.
+
+### Over MCP
+
+The workspace MCP server lists the contracts your key can call as tools. Calling a tool publishes the contract's event and returns its status, event ID, correlation ID, and the runs it started. It doesn't wait for the runs to finish. For setup, see [MCP server](/docs/mcp-server).
+
+### From an agent
+
+Grant the contract to the agent. In a turn, the model sees the contract as a tool, and the agent publishes the call as itself. For details, see [Contracts: the only way an agent acts](/docs/agents#contracts-the-only-way-an-agent-acts).
+
+### From a flow
+
+An emit step whose event is the contract's name calls the contract. That lets one flow hand work to another. Map the fields the contract needs: the builder warns when an emit step sends no data to a contract with required fields.
+
+MCP tool steps call connector contracts: the tools of [MCP servers you connect](/docs/mcp-server#calling-external-mcp-servers) and the [CRM actions of a HubSpot connection](/docs/hubspot#crm-actions).
+
+A Run flow or For each step can also run one flow that has the contract as its trigger, with one input per contract field. Weir checks the call against the contract as usual, but it starts only that flow, as a child of the calling run, and no agent takes a turn on it. For details, see [Calling other flows](/docs/flows#calling-other-flows).
+
+### From the console
+
+On a contract's page, click **Call contract**. The **Send an event** dialog opens with the contract's name and an example of every field filled in. Click **Send event** to publish it.
+
+## Errors
+
+A call over the HTTP API can return these errors:
+
+| Status | Code | When |
+|---|---|---|
+| `400` | `invalid_request`, `invalid_json` | The body isn't a JSON object or isn't valid JSON, or the path isn't valid. |
+| `401` | `unauthorized` | There's no API key, or the key isn't valid, is revoked, or has expired. |
+| `403` | `forbidden` | The key lacks the `contracts:call` scope. |
+| `404` | `not_found` | The workspace has no contract with that name. |
+| `413` | `payload_too_large` | The request body is larger than 1 MiB. |
+| `415` | `unsupported_media_type` | The body isn't `application/json`. |
+| `422` | `gateway_blocked` | A check blocked the call. For example, the data doesn't match the schema, the key may not call this contract, the contract is deprecated, or the idempotency key is a duplicate. The problem body lists every check, the blocked event's ID, and, for duplicates, `duplicateOf`. |
+| `422` | `validation_failed` | The data can't form an event at all, for example because it's larger than 256 KiB. Weir stores nothing. |
+| `429` | `rate_limited` | The Rate limit check blocked the call. Wait for `Retry-After` seconds. |
+
+Weir stores blocked calls as blocked events. They appear on the contract's **Recent calls** tab with the reason, so you can see what was refused and why.
+
+## Contracts in the console
+
+The **Contracts** page lists every contract with these columns: its latest version, risk tier, who can call it (**Callable by**: the granted agents, or "People and API only"), the flow it triggers, calls in the last 24 hours, and how many were blocked.
+
+A contract's page has five tabs:
+
+| Tab | What it shows |
+|---|---|
+| **Schema** | The fields and the generated JSON Schema. |
+| **Access** | A switch for each agent and each API key, and the approval rule that applies. |
+| **MCP and API** | The MCP tool definition, an HTTP example, and the tool formats for each model provider, all generated from the one schema. |
+| **Versions** | Every version with its change note and publisher. |
+| **Recent calls** | The latest 50 calls, accepted and blocked. Each opens its event. |
+
+Everyone in the workspace can read contracts. Owners, Admins, and Builders create, version, deprecate, and grant contracts to agents. Owners and Admins change what API keys can call.
+
+Weir writes these ledger entries:
+
+- `contract.published` when you create a contract or publish a version.
+- `contract.deprecated` and `contract.reactivated` when you deprecate or reactivate one.
+
+## What's next
+
+<Cards>
+<Card href="/guides/contracts-in-typescript" title="Contracts in TypeScript" icon="code">Keep contract schemas in Git and call them with generated types.</Card>
+<Card href="/docs/agents" title="Agents" icon="robot">Grant contracts to agents and see how they call them.</Card>
+<Card href="/docs/approvals" title="Approvals" icon="check">Put a person between a risky contract and its effects.</Card>
+<Card href="/docs/mcp-server" title="MCP server" icon="plug">Expose contracts as tools to any MCP client.</Card>
+</Cards>

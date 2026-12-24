@@ -1,0 +1,332 @@
+export const meta = {
+  title: 'Connect your property system',
+  summary: 'Bring reservation events into Weir with signed webhooks, send changes back with MCP tools or HTTP steps, and keep both sides in step with idempotency and safe replays.',
+  category: 'Builders',
+  level: 'Intermediate',
+  minutes: 30,
+};
+
+## Plan the integration
+
+In this guide, you connect a property management system to Weir so that reservations stay in step. The property system tells Weir when a booking is created, amended or cancelled. Flows react, and anything Weir changes goes back to the property system exactly once.
+
+<Chain items={['pms.booking.created', 'Welcome flow', 'Update booking', 'pms.booking.updated']} />
+
+Weir doesn't ship a named connector for any particular property management system. Instead, it gives you general building blocks that work with any system that can send or receive HTTPS requests:
+
+| Direction | Building block | Where you set it up |
+|---|---|---|
+| Property system to Weir | **Inbound webhook**: a signed endpoint that turns each delivery into an event | **Developers > Webhooks** |
+| Property system to Weir | **HTTP API**: your integration calls `POST /v1/events` or a contract with an API key | **Developers > API keys** |
+| Weir to property system | **MCP tool** step or agent tool, when the system offers an MCP server | **Developers > Connections** |
+| Weir to property system | **HTTP request** step with a stored connection, for a REST API | The flow builder |
+
+### Before you begin
+
+Webhooks, API keys and connections hold secrets, so only **Owners** and **Admins** can create them. **Builders** build the flows that use them. You also need someone who can configure the property system's outgoing webhooks, or a small integration service that can sign requests.
+
+<Checklist items={['Owner or Admin access for webhooks and connections', 'Builder access for flows', 'Access to the property system webhook settings, or an integration service you control', 'The property system API documentation']} />
+
+## Design your events and contracts
+
+Before you connect anything, decide what Weir hears. Every event name must match `^[a-z0-9_]+(\.[a-z0-9_]+)+$`: lower case and dot separated. Pick a prefix for the system, then a noun and a verb for each event:
+
+| Property system notification | Weir event |
+|---|---|
+| New booking | `pms.booking.created` |
+| Dates, apartment or guest count changed | `pms.booking.amended` |
+| Booking cancelled | `pms.booking.cancelled` |
+| Guest checked in | `pms.stay.checked_in` |
+
+### Give each event a schema
+
+The gateway validates an event against the schema of the active contract with the same name, whatever the event's source. So contracts are how you type your inbound data.
+
+To create a contract for an event, click **Contracts > New contract** and enter the event name as the contract's **Name**. For example, `pms.booking.created` could have these fields:
+
+| Field | Type | Format | Required |
+|---|---|---|---|
+| `reservationId` | string | None | Yes |
+| `unit` | string | None | Yes |
+| `arrival` | string | Date | Yes |
+| `departure` | string | Date | Yes |
+| `adults` | number | | Yes |
+| `channel` | enum: `direct`, `ota`, `corporate` | | No |
+| `updatedAt` | string | Date and time | Yes |
+
+Weir refuses a delivery that doesn't fit with `422` and a reason such as "arrival must be a date (YYYY-MM-DD)", so bad data never starts a run. Contract schemas refuse unknown fields, so map only what Weir needs and have the integration drop the rest.
+
+<Callout title="Send only what flows need" tone="warning">
+Property systems hold a great deal of personal data. Every field you accept is stored on the event, may be shown to approvers, and is kept for the payload retention period. A reservation reference is usually enough for flows to look up the rest when they need it.
+</Callout>
+
+Include `updatedAt`, or a revision number, on every event. It makes two different updates to the same booking look different, which matters for duplicate detection later.
+
+<Checklist items={['An event name for each notification you need', 'A contract per event with the same name', 'Only the fields flows need, with formats for dates and times', 'An updatedAt or revision field on every event']} />
+
+## Receive events with a webhook
+
+Each inbound webhook endpoint publishes exactly one event name, so create one endpoint per event.
+
+To create an endpoint:
+
+1. In **Developers > Webhooks**, click **Add endpoint**.
+2. In **Add inbound webhook**, enter a **Name**, for example `PMS booking created`.
+3. In **Publishes event**, enter the event name, for example `pms.booking.created`.
+4. Click **Create endpoint**.
+5. Copy the signing secret. It starts with `whsec_`, is shown once, and is stored encrypted.
+6. Copy the endpoint URL from the **Endpoint** column. It has the form `https://hooks.weir.morganwest.me/v1/hooks/{workspaceId}/{slug}`, where the slug comes from the name.
+
+### Sign a delivery
+
+Every delivery must carry a `Weir-Signature` header of the form `t=<unix seconds>,v1=<hex>`. The hex value is an HMAC-SHA256, keyed with the signing secret, over the timestamp, a full stop and the exact body bytes. The timestamp must be within 5 minutes of Weir's clock. The body must be a JSON object of at most 64 KB, and it becomes the event's data.
+
+The following script sends a signed delivery. Set `WEIR_WEBHOOK_SECRET` to the endpoint's signing secret and `WEIR_WORKSPACE_ID` to your workspace ID:
+
+```bash title="Send a signed delivery"
+BODY='{"reservationId":"HH-24811","unit":"London 4.12","arrival":"2026-12-12","departure":"2026-12-15","adults":2,"updatedAt":"2026-12-08T09:30:00Z"}'
+TS=$(date +%s)
+SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$WEIR_WEBHOOK_SECRET" | sed 's/^.* //')
+
+curl -X POST "https://hooks.weir.morganwest.me/v1/hooks/$WEIR_WORKSPACE_ID/pms-booking-created" \
+  -H "Content-Type: application/json" \
+  -H "Weir-Signature: t=$TS,v1=$SIG" \
+  --data "$BODY"
+```
+
+If you run a small integration service between the property system and Weir, `@weirlabs/sdk` signs for you. The following function forwards a booking and reports a refusal:
+
+```ts title="forward-booking.ts"
+import { signWebhook } from '@weirlabs/sdk';
+
+export async function forwardBooking(booking: Record<string, unknown>) {
+  const body = JSON.stringify(booking);
+  const res = await fetch(process.env.WEIR_WEBHOOK_URL!, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'weir-signature': await signWebhook(process.env.WEIR_WEBHOOK_SECRET!, body),
+    },
+    body,
+  });
+  if (res.status === 429) throw new Error('Rate limited: retry after the Retry-After header');
+  if (!res.ok) throw new Error(`Weir refused the delivery: ${res.status}`);
+  return res.json(); // { eventId } or { eventId, duplicate: true }
+}
+```
+
+### Responses
+
+Weir answers a delivery with one of these statuses:
+
+| Status | Meaning |
+|---|---|
+| `202` | Accepted: `{ eventId }` |
+| `200` | Already received: `{ eventId, duplicate: true }` with the first event's ID |
+| `401` | The signature is missing, expired or wrong. Nothing is stored |
+| `404` | No active webhook at this address (unknown, disabled or deleted) |
+| `422` | Blocked by a gateway check, for example the schema. The body lists the checks |
+| `429` | Rate limited. Retry after `Retry-After` |
+
+For the other statuses (`400`, `409`, `413` and `415`), see [Responses and errors](/docs/webhooks-and-channels#responses-and-errors).
+
+### Test the endpoint
+
+1. On the endpoint's row, click **Send test**. The payload starts from the contract's required fields.
+2. Edit the payload and send it.
+
+Weir signs the test with the real secret and sends it through the real path, marked as a test. A test starts only test runs and no agent turns. To check the outcome, click **More actions** on the row, then click **Recent deliveries**. It lists the last 20 deliveries with their outcome and a link to the event.
+
+<Checklist items={['One endpoint per event name', 'Signing secret stored in the property system or integration service', 'A test delivery accepted', 'A wrongly signed request refused with 401']} />
+
+## Start flows and agents from those events
+
+An accepted event can start flows, give subscribed agents a turn, and resume runs that are waiting for it.
+
+### Start a flow
+
+1. Click **Flows > New flow**.
+2. Under **What starts it?**, select **Webhook**.
+3. Select the endpoint. The dialog shows how many events it has received today.
+
+A webhook trigger reacts only to events that came from a signed webhook. If the same event name may also arrive from the HTTP API or another flow, select **Event** instead.
+
+To narrow the trigger, use its **Only when (optional)** field. For example, this condition starts the flow only for direct bookings:
+
+```text
+event.data.channel == "direct"
+```
+
+Inside the flow, every field of the delivery is available as `{{ event.data.<field> }}` through the value picker, typed from the contract.
+
+<Callout title="Webhook flows need an endpoint">
+You can build and publish a webhook flow before its endpoint exists. Validation then warns "No active webhook sends pms.booking.created. Create one in Developers." Until an endpoint publishes that event, the flow never starts.
+</Callout>
+
+### Let an agent react
+
+1. Open the agent's **Access and knowledge** tab.
+2. Add the event under **Listens to**.
+3. Click **Save access**.
+
+Each accepted event gives the agent a turn. Agents act only by calling contracts they have been granted, so an agent listening to bookings can't change one unless you grant it a contract that does.
+
+<Checklist items={['A flow triggered by each event you need', 'Filters used instead of early-exit conditions', 'Agents subscribed only where they add value']} />
+
+## Send changes back
+
+Weir reaches your property system in one of two ways, depending on what the system offers: an MCP server or a REST API.
+
+### Use an MCP server
+
+If the property system offers an MCP server, an Owner or Admin connects it:
+
+1. In **Developers > Connections**, click **Add connection**.
+2. Enter a **Name** and a **Contract prefix**, for example `pms`.
+3. Enter the **Server URL**. Only public `https` addresses are allowed.
+4. In **Authentication**, select **No authentication**, **Bearer token**, **OAuth client credentials** or **OAuth (sign in)**, and enter the credentials it asks for. Weir stores credentials encrypted and never shows them again.
+5. Click **Add and test**. Weir lists the server's tools. With **OAuth (sign in)**, the button is **Add and sign in**: you sign in at the system's own sign-in page, and Weir lists the tools when you come back. See [Sign in with OAuth](/docs/mcp-server#sign-in-with-oauth).
+6. Turn on the tools you need. Each one becomes a contract named `prefix.tool`, for example `pms.update_booking`. Weir suggests a risk tier from the server's hints (read-only tools low, destructive tools high). You can change the tier and the **Approval** setting.
+7. On each tool you turned on, open **Policies** and decide what it may return and how it may be called. See [Set policies for MCP tools](#set-policies-for-mcp-tools).
+
+Tools you turn on appear in the flow builder's palette under **Low-code actions** as **MCP tool** steps, with a field per argument. You can grant them to agents like any contract.
+
+A tool that needs approval, or whose risk is at or above the workspace approval tier, is never called directly from a conversation. It goes out as a contract event, so a flow with an approval step can handle it. An agent can call several tools in one turn, such as the availability and then the rate, up to its **Tool calls per turn** (3 by default). See [Several tool calls in one turn](/docs/agents#several-tool-calls-in-one-turn).
+
+Weir re-syncs a connected server every 30 minutes, and soon after the server says in an answer that its tools changed. New tools appear turned off, without anyone testing the connection again. To sync straight away, click **Sync now**.
+
+### Set policies for MCP tools
+
+A property system's tools usually answer with more than the agent needs. Each tool's **Policies** sheet has four tabs:
+
+- **Redaction**: hide phone numbers, email addresses, card numbers and other values, for everyone or only from the agent. To preview the rules before you save, paste a sample result or call a read-only tool.
+- **Locked arguments**: fix an argument, such as the building or the account, so agents and flows can neither see nor change it.
+- **Caching**: answer repeated calls of a read-only tool, such as an availability check, from memory for up to an hour.
+- **Limits**: cap the calls a minute and a day, so a busy agent can't overload the system.
+
+For each option, see [Tool policies](/docs/mcp-server#tool-policies).
+
+### Use a REST API
+
+If the property system offers a REST API, use an **HTTP request** step with these settings:
+
+- **Method** and **URL**. The URL must start with `https://` and a fixed host. Values from the event can go in the path or query, where they are URL-encoded, but never in the host.
+- **Connection**: a stored connection holds the base URL and the credential headers. The URL must sit under the connection's base URL, and the stored headers are added last, so a step can never send credentials elsewhere.
+- **Headers**: non-secret headers only. Weir refuses `Authorization`, `Proxy-Authorization` and `Cookie`, because flow definitions are stored and shown in plain text.
+- **Body template**: Weir fills in JSON bodies safely, so event values can't break out of a string.
+
+For example, this body template sends the requested arrival time and the run ID:
+
+```text title="Body template"
+{
+  "arrivalTime": "{{ event.data.requestedTime }}",
+  "note": "Changed by Weir run {{ run.id }}"
+}
+```
+
+The step follows these rules:
+
+- Requests time out after 30 seconds, and responses over 1 MB fail.
+- Redirects aren't followed, and private or internal addresses are refused.
+- A `2xx` answer completes the step with `status`, `headers`, `body` and `latencyMs`.
+- `408`, `425`, `429` and `5xx` answers are retried. Other `4xx` answers fail without a retry.
+
+A property system inside your own network, with its own certificate authority, needs two operator settings on the server that runs Weir. These aren't workspace settings:
+
+- `WEIR_EGRESS_PRIVATE_HOSTS` lists host names that may resolve to private network addresses.
+- `WEIR_EGRESS_EXTRA_CA_FILE` names a PEM file of extra certificate authorities that HTTP steps trust on top of the public roots.
+
+Loopback, link-local addresses and IP literals stay blocked either way.
+
+<Callout title="Adding HTTP connections" tone="warning">
+In this version, **Developers > Connections** adds MCP servers only. Connections for HTTP request steps appear in the step's **Connection** list, but there is no screen in the console for adding them yet. If your property system has an MCP server, we recommend that route.
+</Callout>
+
+### Keep codes and links from the agent
+
+Some answers from your property system are for the guest only, such as a door code or a payment link. Send them with a **Send message** step and select **Keep from agent**.
+
+The guest gets the message, and the guest-facing agent's history shows only that a confidential message was sent. The agent never has the value to repeat, or to be talked into revealing. People who can open the run still see the value in the step outputs, as they see every step result.
+
+<Checklist items={['An MCP connection tested, or an HTTP connection available in the step', 'Only the tools you need turned on, with risk tiers reviewed', 'Redaction previewed on every tool that returns guest data', 'No secrets in step headers or URLs']} />
+
+## Keep reservations in sync
+
+Two systems stay in step when each change is applied once, in a known place, and both sides can tell an old message from a new one.
+
+### Send state, not instructions
+
+Have the property system send the booking's current state on every change (dates, apartment, guest count and `updatedAt`), not only "dates changed". A flow that receives the full state can decide what to do even if an earlier delivery was delayed.
+
+### Use one flow per kind of change
+
+Build a separate flow for each event:
+
+| Event | What the flow does |
+|---|---|
+| `pms.booking.created` | Prepares the stay: welcome tasks, access and reminders |
+| `pms.booking.amended` | Re-checks what depends on dates or apartment |
+| `pms.booking.cancelled` | Stops what is pending and releases what was prepared |
+
+### Stop duplicate runs with the flow's idempotency key
+
+In **Flow settings**, set **Idempotency key** to a template that identifies a business change, for example:
+
+```text
+{{ event.data.reservationId }}:{{ event.data.updatedAt }}
+```
+
+If a run of this flow with the same key started within the workspace's idempotency window (60 minutes by default, set in **Guardrails**) and hasn't failed or been cancelled, no second run starts. The event's **What it triggered** lists "Skipped: duplicate of" the first run. Failed runs don't block a new attempt.
+
+### Wait for the other side to confirm
+
+When the property system confirms a change asynchronously, add an **Await event** step after the step that asks for the change, with these settings:
+
+- **Event to wait for**: `pms.booking.updated`.
+- **Match on**: `data.reservationId`. The run resumes when a `pms.booking.updated` event arrives whose `reservationId` equals the trigger event's.
+- **Time out after**: for example, **2 hours**. On timeout the step fails, so the run fails, and Owners, Admins and Builders are notified.
+
+**Same correlation ID** works only when the reply carries the run's correlation, which a webhook delivery doesn't, so match on a data field instead. Later steps read the confirmation as `steps["<step name>"].data.<field>`.
+
+<Checklist items={['The property system sends full state with updatedAt', 'Separate flows for created, amended and cancelled', 'Idempotency key set on each flow', 'Await event matched on data.reservationId where confirmations are asynchronous']} />
+
+## Handle retries and replays
+
+Networks fail, systems resend, and people click buttons twice. Weir has a defence at each layer, and this step explains which one protects you where.
+
+### Inbound duplicates
+
+- **The same signed request again**, with the same timestamp and body, within the 5-minute signature window gets `200` with the original event. A sender that retries after a timeout is safe. A delivery that was blocked, for example by the rate limit, can be resent and is evaluated again. After 5 minutes, Weir refuses the old signature with `401`, so re-sign before you resend.
+- **The same body again** from a webhook, even re-signed, is a duplicate within the idempotency window. This is why `updatedAt` matters: two real updates must not have identical bodies.
+- **Through the HTTP API**, send an `Idempotency-Key` header with `POST /v1/events` or `POST /v1/contracts/{name}`. Weir refuses a repeat within the window with `422`, naming the original event, instead of running it twice.
+
+### Outbound duplicates
+
+Every step that changes something gets a key made of the run, the step and the attempt. HTTP request steps send it as an `Idempotency-Key` header, and MCP tool steps send it with the call.
+
+If a worker stops after the request but before the result is saved, the step runs again with the same key. A property system that honours `Idempotency-Key` then applies the change once. Check that yours does. If it doesn't, make your updates safe to repeat: set a value instead of adding to it.
+
+Failed steps retry with exponential backoff, from 1 second up to 5 minutes, as many times as the flow's **Retries per step** allows. Only the failed step repeats. Earlier steps are checkpointed and never run again.
+
+### Recover when something goes wrong
+
+Use this table to pick the right recovery:
+
+| Situation | What to do |
+|---|---|
+| A run failed because the property system was down | Open the run and click **Retry from failed step**. Completed steps are reused, and the failed step runs again |
+| You fixed the flow and want to process an event again | On a finished run's page, click **Replay on** the current version, for example **Replay on v3**. It starts a new run of the same trigger. Side effects happen again, and the confirmation says so |
+| An event was blocked and the cause is fixed | Open the event on the **Events** page and click **Replay event**. All checks run again except idempotency |
+| A sender is misbehaving | On the webhook's row, click **More actions**, then **Disable**. It answers `404` until you click **Enable**. **Rotate secret** issues a new secret, and the old one stops working at once |
+
+Every delivery, run, retry and replay is on the **Audit ledger**, with the correlation that ties them together.
+
+<Checklist items={['Updates include updatedAt so real changes are never deduplicated', 'API calls send an Idempotency-Key', 'The property system honours Idempotency-Key, or updates are safe to repeat', 'The team knows when to retry, replay a run or replay an event']} />
+
+### What's next
+
+<Cards>
+<Card href="/docs/webhooks-and-channels" title="Webhooks and channels" icon="plug">Endpoints, signing, test deliveries and responses.</Card>
+<Card href="/api-reference#receive-webhook" title="Receive webhook" icon="terminal">The delivery endpoint in the API reference.</Card>
+<Card href="/docs/mcp-server" title="MCP server" icon="code">Connect MCP servers and set tool policies.</Card>
+</Cards>

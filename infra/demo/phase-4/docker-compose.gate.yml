@@ -1,0 +1,68 @@
+# Phase 4 release gate overlay (infra/demo/phase-4/README.md, D-138). Layered by
+# infra/scripts/gate.mjs on docker-compose.apps.yml and the fake models overlay
+# (infra/demo/phase-3/docker-compose.demo.yml) under its own compose project, `weir-gate`, with
+# its own host ports, so it never touches the dev stack or its database. Relative paths resolve
+# from infra/compose (the first compose file's directory).
+#
+# - Postgres keeps its data on tmpfs: every `up` after a `down` is a fresh database, and nothing
+#   is left on disk.
+# - The apps are tagged :gate, so building the gate never replaces the dev images.
+# - The partner stub answers as api.sms-gateway.example and api.payments.example on the compose
+#   network (the seeded connections' hosts); only the engine may reach it (D-110 allow-list) and
+#   trusts its throwaway CA.
+
+services:
+  postgres:
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/postgresql/data:size=1g
+
+  web:
+    image: weir-console:gate
+  api:
+    image: weir-api:gate
+  sandbox:
+    image: weir-sandbox:gate
+
+  engine:
+    image: weir-engine:gate
+    environment:
+      WEIR_EGRESS_PRIVATE_HOSTS: api.sms-gateway.example,api.payments.example
+      NODE_EXTRA_CA_CERTS: /run/gate/ca.crt
+    volumes:
+      - ../demo/phase-4/.certs/ca.crt:/run/gate/ca.crt:ro
+    depends_on:
+      partners:
+        condition: service_healthy
+
+  partners:
+    image: node:22-alpine
+    init: true
+    restart: unless-stopped
+    user: "node"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command: ["node", "/partners/server.mjs"]
+    environment:
+      STUB_CERT_DIR: /certs
+      STUB_PORT: "443"
+    volumes:
+      - ../demo/phase-4/partners:/partners:ro
+      - ../demo/phase-4/.certs:/certs:ro
+    networks:
+      default:
+        aliases: [api.sms-gateway.example, api.payments.example]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('https').get({host:'127.0.0.1',port:443,path:'/health',rejectUnauthorized:false},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30

@@ -1,0 +1,210 @@
+export const meta = {
+  title: 'Get started with the Weir CLI',
+  summary:
+    'Install @weirlabs/cli, sign in through the browser, follow runs and approvals from the terminal, then keep a flow in your repository and push it from GitHub Actions.',
+  category: 'Developers',
+  level: 'Beginner',
+  minutes: 20,
+};
+
+## Get ready
+
+In this guide, you install the Weir CLI and use it from your terminal and from CI. By the end, you have the following:
+
+- The `weir` command installed and signed in to one of your workspaces.
+- A habit for watching events, runs and approvals without opening the console.
+- A flow kept as a TypeScript file in a repository, checked on every pull request and pushed as a draft when you merge.
+
+Before you begin, make sure you have the following:
+
+- Node.js 22.18 or later. Run `node --version` to check. The CLI runs TypeScript flow files with Node's built-in type stripping, which needs 22.18.
+- A Weir account that is an active member of an organisation. Any role can sign in. What you can do depends on your role: a viewer can read, a builder can also publish events, operate runs and write flows.
+- For the last two steps, a Git repository on GitHub and permission to add a repository secret.
+
+## Install the CLI
+
+Install the CLI in the repository where you keep your Weir work, so that everyone and CI use the same version:
+
+```bash
+npm install --save-dev @weirlabs/cli @weirlabs/sdk
+```
+
+Then run it with `npx weir`. With pnpm, Yarn or Bun, use `pnpm add -D`, `yarn add -D` or `bun add -d`.
+
+To use `weir` everywhere on your computer instead, install it globally:
+
+```bash
+npm install --global @weirlabs/cli
+```
+
+To try a single command without installing anything, run `npx @weirlabs/cli --help`.
+
+Check the installation:
+
+```bash
+weir --version
+```
+
+The output names the CLI, SDK and Node.js versions, such as `weir 0.1.1 (sdk 0.2.0, node 22.18.0)`.
+
+The CLI can keep your session in the operating system's keychain through the optional `@napi-rs/keyring` package, which npm installs with it. If it cannot install on your system, the CLI still works and stores the session in an encrypted file instead. See [Where the CLI keeps credentials](/docs/cli#where-the-cli-keeps-credentials).
+
+## Sign in
+
+Run:
+
+```bash
+weir login
+```
+
+The CLI opens the console in your browser. If no browser opens, copy the address it prints. Then do the following:
+
+1. Sign in to Weir if you are not already. Single sign-on and two-factor authentication work as usual.
+2. On **Sign in to the Weir CLI**, check that the screen says **Verified: Weir CLI** and names your computer's operating system.
+3. Choose the organisation and the workspace. A session is for one workspace.
+4. Leave the access as it is, or clear what this session does not need. Access your role cannot use is shown but cannot be chosen.
+5. Click **Allow**. The browser says you can close the tab, and the terminal shows who you are signed in as.
+
+Confirm it:
+
+```bash
+weir whoami
+```
+
+A session renews itself while you use it and ends 90 days after you sign in, when you run `weir login` again. To sign out, run `weir logout`. You can also see and sign out every session in the console under **Profile and security**, **Weir CLI sessions**.
+
+Signing in and out is recorded in the workspace's ledger as `cli_session.authorized` and `cli_session.revoked`.
+
+## Use more than one workspace
+
+Each workspace you use gets its own profile. Sign in to a second workspace with a profile name:
+
+```bash
+weir login --profile sandbox
+```
+
+Then choose which profile to use:
+
+```bash
+weir profiles          # list them; * marks the current one
+weir switch sandbox    # make sandbox the current profile
+weir runs list --profile default   # or use another profile for one command
+```
+
+You can also set `WEIR_PROFILE` in your shell, or name a profile in the repository's `weir.config.ts`.
+
+## Watch what happens
+
+Stream the workspace's events, runs and approvals as they happen:
+
+```bash
+weir tail
+```
+
+Press Ctrl+C to stop. In another terminal, publish a test event:
+
+```bash
+weir events publish guest.checkin.early_request \
+  --data '{"reservationId":"AA-24811","requestedTime":"12:30"}' \
+  --idempotency-key AA-24811:early
+```
+
+The event goes through the same gateway checks as any other, and the CLI prints the checks and the runs it started. If a check blocks the event, the CLI names the check and exits with code 6.
+
+Look at what the run did:
+
+```bash
+weir runs list --since 1h
+weir runs logs run_01jf8q2nqk3v7w9x0y1z2a3b4c --follow
+```
+
+If the run waits for an approval and your role can decide it, decide it from the terminal:
+
+```bash
+weir approvals list
+weir approvals decide apr_01jf8pa0k2m4n6b8v0c2x4z6l8 --approve --comment "Contractor booked"
+```
+
+Add `--json` to any command for the API's own JSON, which you can pipe into `jq`.
+
+## Keep a flow in your repository
+
+In the repository, set up flows as code and pull the workspace's flows:
+
+```bash
+weir init --pull
+```
+
+This creates the following:
+
+- `weir.config.ts`, which names the workspace the flows belong to and where they live.
+- `weir/flows/`, with one TypeScript file per flow, written from the flow's current version.
+- `weir/weir.lock.json`, which records each file's flow ID, version and hash. Commit it: it is how the CLI notices when someone changed a flow on the canvas.
+
+Open a flow file and change something small, such as an agent step's instruction. Then check the file and see what would change:
+
+```bash
+weir flows validate
+weir flows diff
+```
+
+`diff` lists the changes step by step, by step ID. When you are happy, save them as a draft:
+
+```bash
+weir flows push
+```
+
+Push never publishes on its own, so nothing changes for new runs yet. Open the flow in the console to review the draft, or publish it from the terminal:
+
+```bash
+weir flows publish "Maintenance triage" --note "Shorter timeout"
+```
+
+If someone edited the flow on the canvas since your last pull, push stops with exit code 7 and tells you to run `weir flows pull` first, so that their change is not overwritten.
+
+## Check and push flows from GitHub Actions
+
+CI uses an API key, not a sign-in. In the console, go to **Developers**, **API keys**, and create a key with **Read flows, contracts and agents** (`flows:read`) and **Create flows and save drafts** (`flows:write`). Add **Publish flows** (`flows:publish`) only if merging to main should make flows live. Add the key to the GitHub repository as a secret called `WEIR_API_KEY`.
+
+Add `.github/workflows/weir-flows.yml`:
+
+```yaml
+name: Weir flows
+on:
+  pull_request:
+    paths: ["weir/**", "weir.config.ts"]
+  push:
+    branches: [main]
+    paths: ["weir/**", "weir.config.ts"]
+
+permissions:
+  contents: read
+
+jobs:
+  flows:
+    runs-on: ubuntu-latest
+    env:
+      WEIR_API_KEY: ${{ secrets.WEIR_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx weir flows validate
+      - if: github.event_name == 'pull_request'
+        run: npx weir flows diff --format markdown >> "$GITHUB_STEP_SUMMARY"
+      - if: github.event_name == 'push'
+        run: npx weir flows push --yes
+```
+
+On a pull request, the job checks every flow and writes the diff into the job summary. On main, it saves the drafts. To publish them as well, change the last step to `npx weir flows push --publish --yes`.
+
+When `CI` is set, the CLI never prompts and prints no colour. Drafts that CI saves are recorded in the ledger under the API key's name, and drafts you push are recorded under your name.
+
+## Next steps
+
+- Read the [CLI](/docs/cli) page for profiles, credential storage and exit codes.
+- See every flag of every command in the [CLI command reference](/docs/cli-commands).
+- Build flows in code with the [TypeScript SDK](/docs/typescript-sdk).

@@ -1,0 +1,186 @@
+# Weir alert rules (T8.1, NFR-10, D-176), Prometheus rule format: load into Grafana Cloud
+# (Mimir ruler, `mimirtool rules load`), self-hosted Prometheus or Mimir, or import into Grafana
+# alerting. Runbook for every alert: docs/runbooks/observability.md#<alert name in lower case>.
+# Tested by weir.rules.test.yml (`promtool test rules`, run by infra/observability/validate.mjs).
+# Every series here is listed in ../metrics.json. Labels: severity critical pages, warning tickets.
+
+groups:
+  - name: weir-queues
+    rules:
+      - alert: QueueBacklogHigh
+        expr: |
+          max by (deployment_environment, messaging_destination_name) (
+            pgboss_queue_jobs{pgboss_job_state="ready"}
+          ) > 500
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Queue {{ $labels.messaging_destination_name }} has {{ $value }} jobs ready and waiting"
+          description: More than 500 jobs have been ready but not picked up for 10 minutes. Workers are behind, stuck or down.
+          runbook_url: docs/runbooks/observability.md#queuebackloghigh
+
+      - alert: QueueBacklogCritical
+        expr: |
+          max by (deployment_environment, messaging_destination_name) (
+            pgboss_queue_jobs{pgboss_job_state="ready"}
+          ) > 5000
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Queue {{ $labels.messaging_destination_name }} has {{ $value }} jobs ready and waiting"
+          description: More than 5000 jobs have been ready but not picked up for 10 minutes. Runs are badly delayed.
+          runbook_url: docs/runbooks/observability.md#queuebackloghigh
+
+      - alert: EngineMetricsMissing
+        expr: absent_over_time(pgboss_queue_jobs[10m])
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: The engine has sent no queue metrics for 15 minutes
+          description: Either every engine container is down or its telemetry no longer reaches the backend.
+          runbook_url: docs/runbooks/observability.md#enginemetricsmissing
+
+  - name: weir-errors
+    rules:
+      - alert: ApiErrorRateHigh
+        expr: |
+          (
+            sum by (deployment_environment) (rate(weir_span_calls_total{service_name="weir-api", span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}[5m]))
+            /
+            sum by (deployment_environment) (rate(weir_span_calls_total{service_name="weir-api", span_kind="SPAN_KIND_SERVER"}[5m]))
+          ) > 0.05
+          and
+          sum by (deployment_environment) (rate(weir_span_calls_total{service_name="weir-api", span_kind="SPAN_KIND_SERVER"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of API requests fail with a server error"
+          description: More than 5% of API requests have returned 5xx for 5 minutes (at more than 6 requests a minute).
+          runbook_url: docs/runbooks/observability.md#apierrorratehigh
+
+      - alert: ProviderErrorRateHigh
+        expr: |
+          (
+            sum by (deployment_environment, provider) (increase(weir_provider_duration_ms_count{outcome!="ok"}[10m]))
+            /
+            sum by (deployment_environment, provider) (increase(weir_provider_duration_ms_count[10m]))
+          ) > 0.2
+          and
+          sum by (deployment_environment, provider) (increase(weir_provider_duration_ms_count{outcome!="ok"}[10m])) >= 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of {{ $labels.provider }} model calls fail"
+          description: More than 20% of calls to this model provider have failed for 10 minutes. Agents fall back or retry, so turns are slower and dearer.
+          runbook_url: docs/runbooks/observability.md#providererrorratehigh
+
+  - name: weir-runs
+    rules:
+      - alert: FailedRunsSpike
+        expr: |
+          (
+            sum by (deployment_environment) (rate(weir_runs_finished_total{status="failed"}[15m]))
+            /
+            sum by (deployment_environment) (rate(weir_runs_finished_total[15m]))
+          )
+          > clamp_min(
+            3 * (
+              sum by (deployment_environment) (rate(weir_runs_finished_total{status="failed"}[1d]))
+              /
+              sum by (deployment_environment) (rate(weir_runs_finished_total[1d]))
+            ),
+            0.1
+          )
+          and
+          sum by (deployment_environment) (increase(weir_runs_finished_total{status="failed"}[15m])) >= 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of runs failed in the last 15 minutes"
+          description: At least 5 runs failed in 15 minutes and the failure share is over three times the day's share (and over 10%).
+          runbook_url: docs/runbooks/observability.md#failedrunsspike
+
+  - name: weir-host
+    rules:
+      - alert: DiskUsageHigh
+        expr: |
+          max by (deployment_environment, mountpoint) (
+            system_filesystem_utilization{mountpoint=~"/|/hostfs/pgdata"}
+          ) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+          description: The root volume (/) or the Postgres data volume (/hostfs/pgdata) is over 80% full.
+          runbook_url: docs/runbooks/observability.md#diskusagehigh
+
+      - alert: DiskUsageCritical
+        expr: |
+          max by (deployment_environment, mountpoint) (
+            system_filesystem_utilization{mountpoint=~"/|/hostfs/pgdata"}
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+          description: Over 90% full. Postgres stops accepting writes when its volume fills.
+          runbook_url: docs/runbooks/observability.md#diskusagehigh
+
+  - name: weir-postgres
+    rules:
+      - alert: PostgresConnectionsNearLimit
+        expr: |
+          sum by (deployment_environment) (postgresql_backends)
+          /
+          max by (deployment_environment) (postgresql_connection_max)
+          > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Postgres is using {{ $value | humanizePercentage }} of max_connections"
+          description: New connections will be refused when the limit is reached.
+          runbook_url: docs/runbooks/observability.md#postgresconnectionsnearlimit
+
+      - alert: PostgresMetricsMissing
+        expr: absent_over_time(postgresql_backends[10m])
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: The collector has read no Postgres statistics for 15 minutes
+          description: Postgres is down, or the collector cannot sign in as weir_monitor.
+          runbook_url: docs/runbooks/observability.md#postgresmetricsmissing
+
+  - name: weir-backups
+    rules:
+      - alert: BackupTooOld
+        expr: |
+          time() - max by (deployment_environment) (
+            max_over_time(weir_backup_last_success_timestamp_seconds[30h])
+          ) > 26 * 3600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The last successful base backup is {{ $value | humanizeDuration }} old"
+          description: The nightly WAL-G base backup has not succeeded for more than 26 hours (NFR-05).
+          runbook_url: docs/runbooks/observability.md#backuptooold
+
+      - alert: BackupNeverReported
+        expr: absent_over_time(weir_backup_last_success_timestamp_seconds[30h])
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: No successful base backup has been reported for 30 hours
+          description: Either backups are failing, the timer is not running, or backup.sh cannot reach the collector.
+          runbook_url: docs/runbooks/observability.md#backuptooold

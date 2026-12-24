@@ -1,0 +1,72 @@
+{
+  "name": "Demo: booking follow-up",
+  "description": "Phase 2 demo: started by the booking sync flow's emit; checks whether the apartment is ready and plans the check-in on the matching branch.",
+  "note": "Phase 2 demo flow",
+  "definition": {
+    "schemaVersion": 1,
+    "trigger": { "kind": "event", "name": "demo.booking.synced" },
+    "settings": {
+      "retries": 3,
+      "timeoutMinutes": 30,
+      "concurrency": 5,
+      "idempotency": "{{ event.id }}"
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "name": "Event: demo.booking.synced",
+        "x": 400,
+        "y": 40,
+        "cfg": { "kind": "event", "name": "demo.booking.synced" }
+      },
+      {
+        "id": "n2",
+        "type": "record",
+        "name": "Look up reservation",
+        "x": 400,
+        "y": 180,
+        "cfg": {
+          "connector": "pms",
+          "op": "get",
+          "object": "reservation",
+          "key": "{{ event.data.reservationId }}"
+        }
+      },
+      {
+        "id": "n3",
+        "type": "condition",
+        "name": "Apartment ready?",
+        "x": 400,
+        "y": 320,
+        "cfg": { "stepNodeId": "n2", "field": "apartmentReady", "op": "eq", "value": "true" }
+      },
+      {
+        "id": "n4",
+        "type": "code",
+        "name": "Offer early check-in",
+        "x": 260,
+        "y": 460,
+        "cfg": {
+          "source": "export default async ({ event }) => ({ plan: \"early\", bookingRef: event.data.bookingRef });\n"
+        }
+      },
+      {
+        "id": "n5",
+        "type": "code",
+        "name": "Plan standard check-in",
+        "x": 560,
+        "y": 460,
+        "cfg": {
+          "source": "export default async ({ event, steps }) => ({ plan: \"standard\", readyAt: steps[\"Look up reservation\"].readyAt, bookingRef: event.data.bookingRef });\n"
+        }
+      }
+    ],
+    "edges": [
+      { "id": "n1-n2-out", "from": "n1", "to": "n2", "port": "out" },
+      { "id": "n2-n3-out", "from": "n2", "to": "n3", "port": "out" },
+      { "id": "n3-n4-true", "from": "n3", "to": "n4", "port": "true" },
+      { "id": "n3-n5-false", "from": "n3", "to": "n5", "port": "false" }
+    ]
+  }
+}

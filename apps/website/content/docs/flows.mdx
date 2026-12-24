@@ -1,0 +1,606 @@
+export const meta = {
+  description: 'How Weir flows work: triggers, every step type, branching, durable runs, retries and timeouts, waiting for people and events, calling other flows, validation, publishing and test runs.',
+  updated: '2026-12-13',
+};
+
+This page explains how flows work in Weir and lists every trigger, step type and setting. It is for builders who design flows and for anyone who reads runs. To build a flow step by step, follow [Build a flow on the canvas](/guides/build-a-flow-on-the-canvas).
+
+A **flow** is the process that runs when something happens: a guest asks to check in early, a booking is created, or a contractor confirms a visit. You build it on the canvas as a graph of steps. Each publish creates an immutable, numbered version. An event, a contract call, a webhook or another flow starts it.
+
+Each time a flow starts, it creates a **run**. Runs are durable: Weir saves each step's result before the next step starts, so a run survives restarts, deploys and crashed workers. A run can pause for days while it waits for a person or another system. Every run, step, retry and decision is written to the [audit trail](/docs/audit-trail).
+
+## What a flow is made of
+
+A flow has one trigger, its settings, steps (nodes) and connections (edges). Weir stores it as a JSON definition. In the builder, the **Definition** view shows the exact definition and the **Code** view shows a TypeScript equivalent.
+
+The following definition is shortened. It starts from a contract, looks up a reservation, then asks a duty manager to approve:
+
+```json title="A flow definition (shortened)"
+{
+  "schemaVersion": 1,
+  "trigger": { "kind": "contract", "name": "guest.checkin.early_request", "contractId": "ctr_01jf8b2c3d4e5f6g7h8j9k0m1n" },
+  "settings": { "retries": 3, "timeoutMinutes": 30, "concurrency": 20, "idempotency": "{{ event.data.reservationId }}:{{ event.data.requestedTime }}" },
+  "nodes": [
+    { "id": "n1", "type": "trigger", "name": "Early check-in requested", "x": 400, "y": 40, "cfg": { "kind": "contract", "name": "guest.checkin.early_request", "contractId": "ctr_01jf8b2c3d4e5f6g7h8j9k0m1n" } },
+    { "id": "n2", "type": "record", "name": "Look up reservation", "x": 400, "y": 180, "cfg": { "connector": "pms", "op": "get", "object": "reservation", "key": "{{ event.data.reservationId }}" } },
+    { "id": "n3", "type": "approval", "name": "Duty manager sign-off", "x": 400, "y": 320, "cfg": { "title": "Early check-in for {{ event.data.reservationId }}", "role": "approver", "sla": "PT15M" } }
+  ],
+  "edges": [
+    { "id": "n1-n2-out", "from": "n1", "to": "n2", "port": "out" },
+    { "id": "n2-n3-out", "from": "n2", "to": "n3", "port": "out" }
+  ]
+}
+```
+
+A flow's status is `draft` until its first publish, then `active` or `paused`. Only active flows start runs.
+
+### Settings
+
+Every flow has the following settings. You change them in **Flow settings** in the builder.
+
+| Setting | Default | Allowed | What it does |
+|---|---|---|---|
+| Retries per step | 3 | 0 to 10 | How many times Weir tries a failed step again. A step can set its own. |
+| Run timeout | 30 minutes | 1 to 527,040 minutes (366 days) | The run fails if it has not finished in this time, waits included. |
+| Concurrency limit | 20 | 1 to 1,000 | How many runs of this flow can be running or waiting at once. |
+| Idempotency key | Empty | A template of up to 500 characters | Stops duplicate runs for the same business request. |
+| Hand off when a run fails | Off | On or off | A failed run hands its conversation to your team, and agents stop replying to it. Stored as `handoffOnFailure`. See [Hand-offs](/docs/hand-offs). |
+
+### Templates
+
+Most step settings are **templates**: text with values that Weir fills in when the step runs. Each placeholder holds one path in double braces:
+
+- `{{ event.data.reservationId }}` reads the trigger event (`event.id`, `event.name`, `event.data`, `event.correlationId` and the other envelope fields).
+- `{{ steps["Look up reservation"].unit }}` reads the output of an earlier step, by the step's name.
+- `{{ run.correlationId }}` reads the run (`id`, `flowId`, `flowVersion`, `correlationId`, `hop`, `test`, `startedAt`).
+- `{{ item.unitId }}` reads the list item a run is for. Only the inputs of a [For each](#for-each) step can read `item`.
+
+A template that is exactly one placeholder keeps the value's JSON type. In longer text, Weir writes the values into the text. A path that does not exist resolves to `null`, and the step logs a warning that names the path. Unknown roots and fields are errors at publish, so Weir catches typos before anything runs. In the builder, the value picker inserts paths for you. The full rules are in [Templates and values](/docs/canvas-editor#templates-and-values).
+
+Step names are checkpoint keys: later steps use them to find an output. Give every step a distinct name.
+
+## Triggers
+
+Every flow has exactly one trigger. The following table lists the trigger kinds:
+
+| Trigger | Starts a run when | Settings |
+|---|---|---|
+| Contract | The contract is called by an agent, an API key, an MCP client, a flow's emit step or a person. | The contract. |
+| Event | An accepted event with this name arrives, from any source. | The event name. |
+| Webhook | An event with this name arrives through an inbound webhook endpoint. | The webhook's event name. |
+| Schedule | The platform scheduler publishes the flow's `schedule.<slug>` event. | A five-field cron expression, for example `0 7 * * *`. |
+| Called by a flow | A Run flow or For each step of another flow calls it. An event with the same name never starts it. | The call event name (`flow.<slug>` by default) and the inputs it takes. See [Calling other flows](#calling-other-flows). |
+
+Any trigger can have a filter, so the flow starts only for some events. For example, this filter starts the flow only for short web chat stays:
+
+```text
+event.data.channel == "Web chat" && event.data.nights in [1, 2, 3]
+```
+
+Filters compare paths under `event.` with `==`, `!=` and `in [...]`, joined by `&&` and `||`. An event that does not match starts nothing and writes nothing, so the run list has no runs that end at once. The full rules are in [Events](/docs/events#how-events-start-work). A call from another flow does not check the filter.
+
+<Callout title="Schedule triggers" tone="warning">
+
+You can build, validate and publish schedule triggers, but this release does not run the scheduler that fires them. Until it does, publish a named event from your own scheduler and use an event trigger.
+
+</Callout>
+
+A webhook trigger needs an active webhook endpoint that sends its event name. The builder warns you when there is none. To create one, go to **Developers > Webhooks**. See [Webhooks and channels](/docs/webhooks-and-channels).
+
+## Step types
+
+The step palette groups the steps you can add after the trigger. Every step except the trigger produces an output that later steps can read. How the palette and inspector work is in [Canvas editor](/docs/canvas-editor).
+
+| Step | Type | What it does | Outputs |
+|---|---|---|---|
+| Record action | `record` | Gets, creates, updates or deletes a record in a connected system. | `out` |
+| HTTP request | `http` | Calls an HTTPS endpoint, optionally with a stored connection's credentials. | `out` |
+| Send message | `message` | Sends a message to a conversation or channel. | `out` |
+| Code (TypeScript) | `code` | Runs your TypeScript in an isolated sandbox. | `out` |
+| Agent step | `agent` | An agent reads the context and picks one of the decisions you allow. | `out` |
+| Knowledge lookup | `knowledge` | Retrieves the most relevant chunks from knowledge sources. | `out` |
+| Jev decision | `jev` | Asks Jev, TypeSafe's decision model, typed questions about earlier data, and can branch on an answer. | `out`; or `yes` and `no`; or one per option and `other` |
+| Condition | `condition` | Branches on an earlier step's output. | `true`, `false` |
+| Delay | `delay` | Sleeps durably for a time or until a date. | `out` |
+| Await event | `wait` | Pauses until a matching event arrives. | `out` |
+| Human approval | `approval` | Pauses for a decision in the approvals inbox. | `approved`, `rejected` |
+| Emit event | `emit` | Publishes an event through the gateway. | `out` |
+| MCP tool | `mcp` | Calls a tool of a connected MCP server, or a HubSpot CRM action. | `out` |
+| Run flow | `subflow` | Starts another flow, then waits for its result or carries on. | `out` |
+| For each | `foreach` | Runs another flow once for each item of a list. | `out` |
+| Hand off | `handoff` | Hands the run's conversation to a person on your team, and stops agents replying to it. | `out` |
+
+### Record action
+
+Settings: the system (`connector`), the operation (`get`, `create`, `update` or `delete`), the object, the key and the fields. The output is the record plus `found`, `created`, `updated` or `deleted`.
+
+The built-in systems in this release are sample connectors that run over fixture data:
+
+- **PMS** (`pms`), with the objects `reservation` and `occupancy`.
+- **Work orders** (`work_orders`), with the object `work_order`.
+
+To reach your own systems, use an HTTP request or an MCP tool step.
+
+### HTTP request
+
+Settings: the method, the URL, an optional connection, the headers and the body. The output is `{ status, headers, body, latencyMs }`.
+
+Weir protects where a request goes and what it carries:
+
+- The URL must start with `https://` and a fixed host, so event data can never choose the destination. With a connection, the URL must sit inside the connection's base URL.
+- Credentials belong in the connection, which stores headers encrypted. The step refuses `Authorization`, `Proxy-Authorization` and `Cookie` headers.
+- Requests to private or internal addresses are refused, and redirects are not followed.
+- Every request carries an `Idempotency-Key` header.
+
+Weir retries status 408, 425, 429 and 5xx answers and network errors. Other 4xx answers fail the step without a retry.
+
+### Send message
+
+Settings: the channel, the recipient (`to`) and the message template (up to 4,000 characters).
+
+| Channel | Delivers |
+|---|---|
+| `conversation` | A reply where the conversation came from: in HubSpot for a conversation from a [HubSpot connection](/docs/hubspot), otherwise in web chat. |
+| `webchat` | To web chat conversations. |
+| `email`, `sms`, `whatsapp` | Through HubSpot only, as a reply in the guest's existing HubSpot conversation on that channel. HubSpot cannot start a new conversation. |
+
+For the `email`, `sms` and `whatsapp` channels:
+
+- `to` is the guest's email address or phone number, or a HubSpot conversation ID.
+- `hubspotConnectionId` picks the HubSpot connection. When empty, Weir uses the oldest active connection that has the channel.
+- `channelAccountId` picks the address or number to send from.
+- `attachments` holds up to 5 links to files already in HubSpot.
+- HubSpot's API does not send WhatsApp messages today, so WhatsApp steps fail with a message that says so.
+
+See [Send WhatsApp, SMS and email from flows](/docs/hubspot#send-whatsapp-sms-and-email-from-flows).
+
+**Keep from agent** (`keepFromAgent: true`) is for messages that carry something an agent must never see or repeat, such as a door access code or a payment link:
+
+- The guest gets the message as usual.
+- Messages a flow sends to a conversation normally appear in the agents' conversation history as team updates. A kept message appears there only as a fixed note: the team sent a confidential message, and its content is withheld. The agent knows something was sent, so it does not ask again, but the text never reaches the model.
+- The published version that the run executed decides whether a message is kept.
+- The step's output in the run trace still holds the text, as every step result does, so people with access to runs can see it.
+
+### Code (TypeScript)
+
+Settings: the source, a time limit (up to 10,000 ms, which is also the default) and the connections the code can call. Export a default function that receives `{ event, steps, run }` and returns a JSON value of at most 256 KB. This example reports whether an apartment is ready:
+
+```ts title="Check apartment readiness"
+export default async ({ steps }) => {
+  const reservation = steps['Look up reservation'] ?? {};
+  const ready = reservation.apartmentReady === true;
+  return { ready, eta: ready ? 'now' : (reservation.readyAt ?? null) };
+};
+```
+
+Code runs in a fresh isolate with 128 MB of memory, no network and no imports. The only way out is `weir.fetch(connectionId, { method, path, query, headers, body })`, which calls one of the step's connections. `console` output becomes the step's logs. Weir does not retry compile errors, invalid results or code that throws the same way every time.
+
+### Agent step
+
+Settings: the agent, an instruction (up to 4,000 characters) and the allowed decisions (1 to 20, such as `approve_free` or `escalate`). A definition can also add extra output fields as a JSON Schema (`outputSchema`); the inspector has no field for it.
+
+- The agent must answer with one decision, a reason and optional text. An answer that does not fit counts as a failed attempt and is retried.
+- When the step asks for wording, the agent is told to state only facts from its knowledge, records, the event and earlier step results, and to leave out times, amounts or promises that are not there.
+- The output is `{ decision, reason, text, ...extra fields }`. To branch on it, add a condition that reads `decision`.
+- The agent list offers only agents with a model. A [decision agent](/docs/agents#jev-and-flows) cannot decide a step; to ask Jev, use a [Jev decision](#jev-decision) step.
+- The step records the agent version it ran with, which the agent's **Activity** tab shows.
+
+See [Agents](/docs/agents#agent-steps-in-flows).
+
+### Knowledge lookup
+
+Settings: the knowledge sources (up to 20), a query template and how many chunks to return (1 to 20, default 3). The output is `{ chunks: [...] }`, with each chunk's title, text, source and score. See [Knowledge sources](/docs/knowledge-sources).
+
+### Jev decision
+
+The Jev decision step is in the **AI** group of the palette. It asks [Jev](/docs/agents#jev-decision-agents), TypeSafe's decision model, one or more questions about some data. It uses your organisation's TypeSafe key and Jev model (see [Set up Jev](/docs/agents#set-up-jev)). Its settings are:
+
+- **Data for Jev** (`state`): a template for what Jev decides on. The default is `{{ event.data }}`, the trigger's data. A template that is one placeholder, such as `{{ steps["Find booking"] }}`, sends the value as JSON; anything else is sent as text. The filled-in data can be up to 200,000 characters.
+- **Questions** (1 to 10): each has a snake_case name, a type and optional instructions. The type is **Yes or no**, **One of a list** (up to 20 options) or **Score** (2 to 10 levels, lowest first). Instructions are a template that can read the run like any other.
+- **Route on** (`router`, optional): one question to branch on.
+  - A yes or no question gives the outputs `yes` and `no`. The run leaves by `yes` when the probability of yes is at least **Yes needs at least (%)** (50% unless you change it).
+  - A one of a list question gives one output per option, named `choice:<option>`, plus `other`. Weir uses `other` when Jev's choice has no connection.
+  - A score cannot route. Add a [Condition](#condition) after the step instead.
+  - Without a router, the step has one output, `out`.
+
+The output is `{ answers, model }`. Each answer is `steps["Step name"].answers.<name>`, with `type`, `confidence` and the value: `noul` (the probability of yes, 0 to 1), `choice` (the option name) or `score` (the level, counting from 1). `model` is the Jev version that answered.
+
+The step only reads, so test runs ask Jev too. More behaviour:
+
+- It passes the side-effect key as `Idempotency-Key`.
+- When Jev is limiting requests or is unavailable, Weir retries the attempt with backoff, waiting at least as long as Jev's `Retry-After` asks. A refused key, or a request Jev rejects, fails the step without a retry.
+- Jev's tokens and cost count in the run's tokens and in your organisation's usage.
+- A flow with a Jev decision step cannot be published until Jev is set up with an API key: "Jev is not set up with an API key. Add one in Settings > Model providers."
+- Logs never contain the data, the instructions or the answers.
+
+### Condition
+
+Settings: the earlier step to read, a field of its output, an operator and the value or values. The operators are `eq` (equals), `neq` (does not equal) and `in` (is one of). Strings compare as they are. Numbers and booleans compare by their JSON text, such as `true` or `3`. If the step it reads is on another branch and did not run, the value is `null`, so `neq` is true.
+
+### Delay
+
+Settings: a duration, in one of these forms:
+
+- An ISO 8601 duration: `PT15M`, `P3D`, `P1DT2H`.
+- A shorthand: `30s`, `15m`, `4h`, `3d`.
+- A target date, such as `until {{ event.data.arrival }} - 3d`.
+
+A delay can be up to 365 days. A target in the past continues at once, with a warning.
+
+### Await event
+
+Settings: the event to wait for, what to match on (`correlationId`, or a data path such as `data.reservationId`) and a timeout. See [Waiting: approvals, events and delays](#waiting-approvals-events-and-delays).
+
+### Human approval
+
+Settings:
+
+- The title shown in the inbox (a template, up to 200 characters).
+- Optional details for the approver (a template), such as the booking facts and the agent's note.
+- The role that must decide: `approver`, `admin` or `owner`.
+- An SLA.
+- Up to 10 fields the approver can change before approving. Each is text, long text or a number, prefilled from a template.
+
+Later steps read the decision as `decision`, `decidedBy`, `decidedAt` and `comment`. They read the decided field values as `steps["<step name>"].values.<field>`, and `steps["<step name>"].edited` lists the fields the approver changed. See [Fields the approver can change](/docs/approvals#fields-the-approver-can-change).
+
+For example, a refund flow can work like this:
+
+1. Read-only MCP steps look up the booking and what was paid.
+2. An agent step recommends an amount and drafts the guest's email.
+3. An approver checks both.
+4. A message step sends `{{ steps["Approve the refund"].values.guestEmail }}` in the guest's conversation.
+5. An emit step sends finance an event with the approved amount.
+
+### Emit event
+
+Settings: the event name, the data to send (one template per key) and an optional topic.
+
+- Only the keys you map are sent. If you map nothing, the event's data is `{}`. This keeps personal data from spreading to other flows without anyone seeing it.
+- An emit step cannot emit its own flow's trigger event.
+- The output includes the new event's ID and the runs it started.
+
+If the gateway blocks the emitted event, the step fails. Weir retries it only when the Rate limit or Budget check blocked it, because those clear with time.
+
+### MCP tool
+
+The palette has one entry per enabled tool of a connected MCP server, and one per [HubSpot CRM action](/docs/hubspot#crm-actions) that is turned on. Each tool input gets an argument field. The step calls the tool through its connector contract and passes the side-effect key in the request.
+
+- Weir retries a failure that may have reached the server only when the tool is read-only or idempotent. HubSpot CRM actions count as idempotent, because each create first looks for the record it already made.
+- The tool's [policies](/docs/mcp-server#tool-policies) apply to the step. Arguments an admin locked have no field: the inspector lists them as **Locked**, and every call uses the admin's value.
+- The step's output is the result after the redaction rules for everyone.
+- A read-only tool with caching on can be answered from the cache without calling the server. The step's log says so.
+- When the tool's call limit is spent, the step fails with "Call limit reached for" and the contract's name, and Weir retries it with backoff.
+
+### Run flow
+
+Settings:
+
+- **Flow to run** (`flowId`).
+- **Inputs** (`input`): one per input field of that flow.
+- **Then** (`mode`): **Wait for it to finish** (`wait`, the default) or **Start it and carry on** (`detach`).
+- **If it fails** (`onFailure`): **Fail this step** (`fail`, the default) or **Carry on and report it** (`continue`).
+
+A step that waits outputs `{ runId, status, output, error }`, where `output` is the output of the called run's last completed step. A step that carries on outputs `{ runId, status: "started" }`. See [Calling other flows](#calling-other-flows).
+
+### For each
+
+Settings:
+
+- **List** (`items`).
+- **Flow to run** and its **Inputs**, which can read `{{ item }}`.
+- **Runs at once** (`concurrency`): 1 to 20, default 5.
+- **Most items** (`maxItems`): 1 to 100, default 100.
+- **If an item fails** (`onItemFailure`): **Fail this step** (`fail`, the default) or **Carry on and report it** (`continue`).
+
+The output is `{ items: [{ index, runId, status, output, error }], total, completed, failed }`, in list order. See [Running a flow for each item](#running-a-flow-for-each-item).
+
+### Hand off
+
+Settings: a reason (a template, required, up to 500 characters), an optional summary (a template, up to 2,000 characters) and the points to use.
+
+The step hands the conversation of the run's trigger event to your team, using the workspace's hand-off settings:
+
+- The bell always rings. The points narrow the workspace's HubSpot and Teams points for this step. Both are ticked by default, which means every point the workspace uses.
+- Agents stop replying to the conversation until someone gives it back on the **Hand-offs** page.
+- Weir sends the guest the fixed line "I've passed this conversation to a member of our team. They'll reply here as soon as they can."
+
+A run that did not start from a guest message has no conversation. The step then hands off the run itself, and people close the hand-off rather than give it back. If the conversation is already with your team, the step records the open hand-off instead of raising another.
+
+The output is `{ reason, summary, conversationId, points, handoffId }`, with `already: true` when the conversation was already handed off. The run carries on by `out`.
+
+- A step with no reason cannot be published: "Write why the team should take over."
+- A reason that is empty once the values are filled in fails the step without a retry: "The reason is empty after filling in the values."
+- A step raises at most one hand-off, even when an attempt is repeated after an interruption.
+- Logs never contain the reason or the summary.
+
+See [Hand-offs](/docs/hand-offs).
+
+## Branching and connections
+
+Connections run from an output port to the next step. Most steps have one output, `out`. Conditions have `true` and `false`, and approvals have `approved` and `rejected`. These rules apply:
+
+- Each output port has at most one connection. Several steps can lead into the same step.
+- A flow cannot loop back to an earlier step: "This flow loops back to an earlier step. Remove that connection to publish." To repeat work, use step retries, use a For each step to run another flow once per item, or emit an event that starts another flow. The hop limit keeps that bounded.
+- A run ends when it leaves a step by a port that has nothing connected.
+- An approval must have an `approved` connection. A rejection with no `rejected` connection ends the run as `rejected`.
+
+## Runs and their states
+
+A run is pinned to the flow version it started on and keeps a snapshot of that definition. Publishing a new version never changes runs already in flight.
+
+| Status | Meaning |
+|---|---|
+| `queued` | Created, waiting for a slot under the flow's concurrency limit. Queued runs start in the order they were created. |
+| `running` | Running steps, or sleeping in a delay. |
+| `waiting` | Paused at an approval or an await event step, or at a Run flow or For each step that waits for the runs it started. A waiting run holds no compute. |
+| `completed` | Reached the end. |
+| `failed` | A step failed after its retries, the run timed out, or a guardrail stopped it. |
+| `rejected` | An approval was rejected and the flow has no `rejected` branch. |
+| `cancelled` | A person cancelled it, or the run that started it and waited for it ended. |
+
+Steps are `running`, `retrying`, `waiting`, `completed`, `failed` or `skipped`.
+
+### Durability
+
+Weir saves (checkpoints) every step result before it schedules the next step. If a worker crashes or the engine is redeployed mid-run, the run resumes from its last checkpoint, and completed steps do not run again. A step interrupted while it was running is tried again with the same attempt number, and so the same side-effect key. A connector that honours the key does the work once.
+
+## Retries, timeouts and idempotency
+
+These rules limit how long runs take, how many run at once, and how often work repeats.
+
+### Step retries
+
+Weir retries a failed step up to its retry count: the flow's setting, unless the step sets its own. The backoff is exponential from 1 second (1, 2, 4, 8 seconds and so on, at most 5 minutes), with ±20% jitter. While it waits, the step shows `retrying`. Some failures are not worth retrying, such as a 404 from an HTTP endpoint or a compile error in code. Those fail at once.
+
+### Run timeout
+
+The run fails with "Run timed out after" the timeout once its wall time passes the flow's run timeout. Delays, approvals and waits all count, so set the timeout to cover them.
+
+### Concurrency
+
+Runs beyond the flow's concurrency limit stay `queued` and start in order as others finish.
+
+### Run token budget
+
+Before each agent step, Weir checks the run's token use against the workspace's **Token budget per run** guardrail (60,000 by default). At or above it, the step and the run fail without calling the model.
+
+### Flow idempotency key
+
+The flow's idempotency key is a template that Weir evaluates when it creates the run, for example `{{ event.data.reservationId }}:{{ event.data.requestedTime }}`. No new run starts if a run of the same flow with the same key meets both conditions:
+
+- It was created within the workspace's idempotency window.
+- It has not failed or been cancelled.
+
+This catches the same business request arriving as two different events. An empty key, or a key with a missing value, turns the check off.
+
+### Side-effect keys
+
+Every step that changes something outside Weir (record, HTTP, message, emit, code with connections and MCP tool) passes the key `runId:nodeId:attempt` to the system it calls. A crash between doing the work and saving the checkpoint cannot apply the effect twice, as long as the system honours the key. Run flow and For each steps key each call the same way, so they never start the same run twice.
+
+## Waiting: approvals, events and delays
+
+A run can pause in four ways. None of them holds a worker while it waits, and the run timeout applies to all four.
+
+| Pause | Run status | Continues when |
+|---|---|---|
+| Human approval | `waiting` | Someone decides. |
+| Await event | `waiting` | A matching event arrives, or the timeout passes. |
+| Delay | `running` | The wake time comes. |
+| Other flows | `waiting` | The runs it started have finished. |
+
+### Approval waits
+
+An approval appears in the inbox for members whose role can decide it. When someone decides, the run continues at once by the `approved` or `rejected` port. If the SLA passes, the approval is marked **Past SLA** and Owners and Admins are notified. Nothing is decided automatically. See [Approvals](/docs/approvals).
+
+### Event waits
+
+The run waits until an accepted event with the awaited name matches in one of these ways:
+
+- `correlationId`: an event in the same correlation. This is the usual case when the reply is part of the same chain.
+- A data path such as `data.reservationId`: an event whose data has the same value at that path as the run's trigger event, in any correlation.
+
+An event that arrived after the run started, but before the step began waiting, still counts. The step's output is `{ eventId, event, correlationId, receivedAt, data }`, so a later step can read `{{ steps["Await dispatch confirmation"].data.eta }}`.
+
+If the timeout passes first, the step fails with "Timed out waiting for" the event, and the run fails. There is no timeout branch, so set the timeout to the longest wait you can accept.
+
+### Delays
+
+The run stays `running` and sleeps until its wake time, then continues.
+
+### Waits for other flows
+
+A Run flow step that waits, and every For each step, puts the run in `waiting` until the runs it started have finished. See [Calling other flows](#calling-other-flows).
+
+## Calling other flows
+
+A flow can start another flow as one of its steps, so you build a process you need in several places once. A **Run flow** step starts one run of another flow. A **For each** step starts one run per item of a list. The run that calls is the **parent**, and the runs it starts are its **child runs**.
+
+### Make a flow callable
+
+A step can run a flow whose trigger is **Called by a flow** or a contract. Flows started by an event, a webhook or a schedule cannot be called, so the step does not offer them.
+
+To create a callable flow, do one of the following:
+
+- In the **New flow** dialog, under **What starts it?**, select **Another flow**.
+- On an existing flow's trigger, under **Starts when**, select **Another flow runs it**.
+
+Only Run flow and For each steps start such a flow. An event that happens to share its name starts nothing. It has two settings:
+
+- **Call event name**: the name its call events carry in the event stream. It defaults to `flow.` and the flow's name, such as `flow.unit_check`.
+- **Inputs**: the fields a calling step passes, built like [contract fields](/docs/contracts#fields-and-the-json-schema). Each has a type and is required or optional. The called flow reads them as `event.data`, for example `{{ event.data.unitId }}`, and the value picker offers them under **Trigger**. With no fields, a call passes nothing.
+
+A flow with a contract trigger takes its contract's fields as inputs. A call to it is checked against the contract like any other contract call.
+
+### What a call does
+
+When a Run flow or For each step runs, it publishes a call event through the gateway as its flow, just as an emit step does. The event passes the [gateway checks](/docs/events#the-gateway-checks) and is stored and written to the ledger. It then starts exactly one thing: a run of the called flow's published version, linked to the parent. No other flow starts, no agent takes a turn and no waiting run resumes.
+
+The child run shares the parent's correlation ID, and its trigger event is one hop deeper than the parent's, so the whole chain shows in one causation trace. It is queued like any other run of its flow, under that flow's concurrency limit. A call does not check the called flow's trigger filter.
+
+The step fails, without a retry, when the call cannot start because:
+
+- The flow no longer exists, is not published, is paused or cannot be called.
+- The flow is already running higher up the same chain of calls.
+- The call would be deeper than **Max hops per chain** on the **Guardrails** page (8 by default), whether loop detection is on or not.
+- The inputs do not fit the flow's input fields. The message names the field, never the value.
+
+The error says why, for example "Gateway refused the call to Unit check: Unit check is paused." If a gateway check blocks the call event, the step fails with "Gateway blocked the call to Unit check: …". Weir retries it only when the Rate limit or Budget check blocked it.
+
+Inputs are templates, one per input field of the called flow. When an input's path is not found, Weir leaves the input out and logs a warning, so the called flow reports a missing required input by name. Each call carries the derived key `drv:call:<runId>:<nodeId>:<attempt>`, with `:<item>` added for For each. A step interrupted by a crash and run again finds the run it already started instead of starting another.
+
+### Waiting for a called flow
+
+With **Then** set to **Wait for it to finish** (the default), the parent goes to `waiting` and holds no compute until the child ends. The step then completes with `{ runId, status, output, error }`, where `output` is the output of the child's last completed step.
+
+If the child fails, is cancelled or is rejected, **If it fails** decides what happens:
+
+- **Fail this step** (the default) fails the step at once, without retries, with the child's error, such as "Unit check failed: …".
+- **Carry on and report it** completes the step with the child's status and error in its output, for a condition to read.
+
+With **Start it and carry on** (`detach`), the step completes as soon as the child has started, with `{ runId, status: "started" }`. The child runs on its own and does not wake the parent.
+
+The wait counts towards the parent's run timeout. When the parent ends for any reason, such as a timeout or a person cancelling it, Weir cancels the child runs it is still waiting for, with their own children, approvals and waits. A cancel by a person or an API key is recorded on each child as theirs. Otherwise the child shows "Cancelled: the run that started it ended." Children started with **Start it and carry on** keep running.
+
+### Running a flow for each item
+
+A For each step's **List** is one placeholder that reads a list from the trigger or an earlier step, such as `{{ steps["Find units"].units }}`. In the value picker, only lists fit it. To go through a fixed list, return it from a code step first.
+
+Its inputs can read **Each item** in the value picker: `{{ item }}` is the whole item (useful for a list of IDs), and `{{ item.unitId }}` reads a field of it. Only a For each step's inputs can read `item`.
+
+The step's settings work as follows:
+
+- **Runs at once** (1 to 20, default 5): child runs start in list order as earlier ones finish.
+- **Most items** (1 to 100, default 100): a longer list fails the step before any run starts, for example "The list has 140 items; this step runs at most 100."
+- An empty list completes the step at once with zero counts.
+- **If an item fails**: **Fail this step** (the default) starts no more items, lets the running ones finish, then fails with a message such as "2 of 12 items failed. Item 3: …". **Carry on and report it** runs every item and completes with each item's status.
+
+If the call for one item is refused, the step fails at once and names the item, for example "Item 4: Gateway refused the call to Unit check: …".
+
+The output lists one result per item, in list order, with counts:
+
+```json title="For each output"
+{
+  "items": [
+    { "index": 0, "runId": "run_01kbr4c7d8e9f0g1h2j3k4m5n6", "status": "completed", "output": { "ok": true }, "error": null },
+    { "index": 1, "runId": "run_01kbr4c7d8e9f0g1h2j3k4m5n7", "status": "failed", "output": null, "error": "Await visit: Timed out waiting for contractor.visit.confirmed" }
+  ],
+  "total": 2,
+  "completed": 1,
+  "failed": 1
+}
+```
+
+### Loops between flows
+
+A flow cannot run itself. Validation refuses it with "A flow cannot run itself. Choose another flow." Weir checks longer chains when the call is made: it refuses a flow that is already running higher up the same chain, and a call deeper than the workspace's hop limit. Flows that call each other always stop.
+
+### Retry, replay and test runs
+
+Parent and child runs behave as follows:
+
+- **Retry from failed step** on the parent gives the step a new attempt. A child that completed is kept and its output reused; a Run flow step logs "Unit check already completed before this retry; kept its result". A child still running is waited for. A child that failed, was cancelled or was rejected is started again.
+- **Replay** of the parent is a new run that starts new child runs. Replay of a child is a standalone run of the child flow, not linked to any parent.
+- You can retry a failed child run directly. A parent that still waits for it sees the new outcome.
+- A **Test run** starts its children as test runs of the called flows' published versions, so their steps behave as they do in any test run.
+
+### Parent and child runs on the run page
+
+The run page links parents and children:
+
+- A child run's header says **Started by**, with a link to the parent run, the step, the item number for For each, and "did not wait" when the parent carried on without it.
+- A parent run has a **Child runs** card that lists every run it started, oldest first. Each row shows the status, flow, run ID, step, item and attempt, the error, and the **Not waited for** or **Test run** badges where they apply.
+- While a step waits, the run shows the alert "Waiting for other flows" with how many runs are still going.
+
+The HTTP API's run detail does not include parent and child links yet. Use the run page in the console.
+
+## Run actions
+
+The run page shows the status and version, the duration, steps, tokens and cost, and a step timeline. For each step it shows the input, output and logs, and the agent's reasoning for agent steps. It also shows the causation trace and the run's ledger entries, all live.
+
+On a run's page, Owners, Admins and Builders can do the following:
+
+- **Cancel run** stops the run at its current step. Completed steps are not rolled back, any pending approval is withdrawn, and the runs it started and is waiting for are cancelled too.
+- **Retry from failed step** runs only the failed step again and continues. Completed steps are reused (marked memoised).
+- **Replay on v3** (the button names the latest version) starts a new run on the latest published version from the same trigger event, after a confirmation. Its side effects happen again.
+
+You can also retry and cancel runs through the API. [Retry a run](/api-reference#retry-run) and [Cancel a run](/api-reference#cancel-run) need an API key with `runs:write`. [List runs](/api-reference#list-runs) and [Get a run](/api-reference#get-run) need `runs:read`.
+
+## Validation
+
+The builder validates the draft as you edit, and Weir validates it again when you publish. Errors block publishing; warnings do not. The following table lists what each level catches:
+
+| Errors | Warnings |
+|---|---|
+| Not exactly one trigger, or the trigger is not connected | A step no run can reach |
+| A loop back to an earlier step | A condition branch with nothing connected |
+| An agent step with no agent, a deleted agent, a decision agent, or an agent whose provider is not connected | An agent that is paused |
+| A Jev decision step while Jev is not set up with an API key, with no data or questions, with a router that is a score or not one of its questions, or with a connection from an output it does not have | |
+| A condition that reads a step that does not run before it, or that has no value | A knowledge step with no sources |
+| An approval with no `approved` connection | Two steps with the same name |
+| An emit with an invalid name, or that emits the flow's own trigger | An emit with no data to a contract that has required fields |
+| An HTTP step whose URL is not https | A deprecated trigger contract |
+| A contract trigger at or above the approval tier, with a side effect reachable before an approval | No active webhook sends the webhook trigger's event |
+| A Run flow or For each step with no flow, or whose flow is gone, cannot be called, is not published or is this flow | A Run flow or For each step whose flow is paused |
+| A Run flow or For each step with a required input left empty, or an input the flow does not take | |
+| A For each step whose list is empty or is not a single placeholder | |
+| An email, SMS or WhatsApp step that no active HubSpot connection can send; whose chosen connection or account is gone, paused or lacks the channel; or with an attachment link that is not https | A WhatsApp step, which HubSpot's API does not send today |
+
+### The approval rule
+
+The approval rule protects risky contracts. The workspace's approval tier is the **Flows need human approval for** setting on the **Guardrails** page (high risk by default). If the trigger contract's risk is at or above it, these steps must come after an approval step wherever a run can reach them:
+
+- Record, HTTP, message, emit and MCP tool steps.
+- Run flow and For each steps, because the flow they start may act.
+- Code steps that have connections.
+
+An MCP tool step that only reads (the tool says it is read-only and does not require approval) can come before the approval, so lookups can inform the approver. The error names the step, for example "guest.refund.request is high risk: add an approval before Issue refund."
+
+## Versions and publishing
+
+Edits go into a draft that is saved on the server. Click **Save draft**, or press Ctrl+S (⌘+S on a Mac). If someone else saved the same draft in the meantime, the builder asks you to reload rather than overwrite their work.
+
+**Publish** validates the draft, shows what changed since the live version and takes an optional change note. Each publish does the following:
+
+- Creates an immutable, numbered version.
+- Writes `flow.published` to the ledger.
+- Makes the new version the one new runs use.
+
+Publishing a draft identical to the live version is refused with "Nothing to publish".
+
+To roll back, open **Version history**, click **Restore to draft** on an earlier version, and publish it again. **Discard unpublished changes** returns the draft to the live version. **Pause flow** stops new runs while runs in flight carry on, and **Resume flow** starts them again. Deleting a flow needs its name typed to confirm; its runs and ledger entries are kept. See [Versions and rollbacks](/docs/versions-and-rollbacks).
+
+Owners, Admins and Builders can edit and publish flows. Everyone in the workspace can read them.
+
+## Testing a flow
+
+**Test run** runs the current saved draft with a payload you supply, without publishing it. A test run behaves as follows:
+
+- The trigger event goes through the gateway as you, marked `test`. If a check blocks it, the dialog shows the checks and nothing runs.
+- The run is labelled **Test**, with "Draft (rev n)" in place of a version. It does not count towards the concurrency limit.
+- **Emit steps are not sent.** They record what they would have published.
+- **Hand off steps hand nothing off.** Their output is marked `dryRun: true`. A failed test run is never handed off either.
+- **Record, HTTP and web chat message steps run for real**, and so do agent steps, which cost tokens. Point a test at safe data.
+- **Message steps that go through HubSpot** (replies, email, SMS and WhatsApp) are recorded but never sent.
+- **MCP tool steps call read-only tools only.** Other tools, including HubSpot CRM actions, are recorded as a dry run and not called.
+- **Run flow and For each steps start test runs** of the published versions of the flows they call, and those runs follow the same rules.
+- Approvals raised by a test run appear in the inbox with a **Test** badge and can be decided as usual. Test runs and their approvals raise no notifications.
+
+Run a test after each meaningful change, then publish. How to start a test run is in [Test runs](/docs/canvas-editor#test-runs).
+
+## Flows in code
+
+The **Code** view shows any flow as TypeScript written with `@weirlabs/sdk`, and the SDK's `flow()` function builds the same definition from code. Run flow and For each steps are `step.runFlow()` and `step.forEach()`, and a **Called by a flow** trigger is `called()`.
+
+You can also keep flows in a repository and put them into the workspace from code. The SDK's `flows.push()` saves a flow as the draft of the flow with the same ID or name, or creates it, and publishes it with a change note when you ask. It needs an API key with the `flows:read` and `flows:write` scopes, and `flows:publish` to publish. Publishing from code follows the same validation as the canvas, and the audit trail records the API key as the actor.
+
+Pushing replaces the whole draft, so edit each flow either in code or on the canvas. Hand off and Jev steps and loops can't be written in code. See [Flows in code](/docs/typescript-sdk#flows-in-code).
+
+## What's next
+
+<Cards>
+<Card href="/guides/build-a-flow-on-the-canvas" title="Build a flow on the canvas" icon="branch">Build your first flow, from trigger to publish.</Card>
+<Card href="/docs/canvas-editor" title="Canvas editor" icon="branch">Add steps, connect ports and use the inspector.</Card>
+<Card href="/docs/approvals" title="Approvals" icon="check">Put a person in the loop before anything risky happens.</Card>
+<Card href="/docs/monitoring" title="Monitoring" icon="search">Follow runs, failures and retries as they happen.</Card>
+<Card href="/api-reference#list-runs" title="Runs API" icon="terminal">List, read, retry and cancel runs.</Card>
+</Cards>

@@ -1,0 +1,37 @@
+import { flow, webhook } from "@weirlabs/sdk";
+
+// New booking welcome · v1
+// When the PMS creates a booking, enrich it and ask Guest Experience to send a welcome three days before arrival.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "New booking welcome",
+  trigger: webhook("pms.booking.created"),
+  retries: 3,
+  timeout: "527040m",
+  concurrency: 50,
+  idempotencyKey: (event) => event.data.reservationId,
+}, ({ event, step }) => {
+  const enrichBooking = step.run("Enrich booking", {
+    id: "n2",
+    source: `export default async ({ event }) => {
+  const booking = event.data;
+  const firstName = String(booking.guestName ?? "").trim().split(/\\s+/)[0] ?? "";
+  return { firstName, nights: booking.nights ?? null, arrival: booking.arrival ?? null };
+};
+`,
+  });
+  step.sleep("Wait until 3 days before arrival", `until ${enrichBooking.arrival} - P3D`, { id: "n3" });
+  step.emit("Ask Guest Experience to welcome", {
+    id: "n4",
+    event: "guest.reply.requested",
+    topic: "welcome",
+    data: {
+      arrival: enrichBooking.arrival,
+      conversationId: event.data.conversationId,
+      firstName: enrichBooking.firstName,
+      guestName: event.data.guestName,
+      reservationId: event.data.reservationId,
+      unit: event.data.unit,
+    },
+  });
+});

@@ -1,0 +1,81 @@
+Weir Community Licence, version 1.0
+
+Copyright (c) 2026 Morgan West
+
+This licence covers everything in this repository except where a file or folder carries its own
+licence (packages/sdk and packages/cli are under the MIT licence) and except third-party
+components, which stay under their own licences.
+
+This is a source-available licence. It is not an open source licence.
+
+1. Words used here
+
+"Licensor", "we" and "us" mean the copyright holder named above. "Software" means the material this
+licence covers, and any part or changed version of it. "You" means the person or organisation using
+the Software, together with every company you control, that controls you, or that is under the same
+control as you. "Brand" means the names "Weir" and "Weir Labs", the Weir logo and symbol, and any
+confusingly similar name or mark.
+
+2. What you may do
+
+Subject to the limits in section 3, we grant you a worldwide, royalty-free, non-exclusive,
+non-transferable, non-sublicensable licence to:
+
+(a) install, run and change the Software for your own internal business purposes, or for personal or
+    non-commercial purposes, including where your own customers, guests or suppliers receive messages
+    from, or take part in, processes you run with it;
+(b) read, copy and study the Software; and
+(c) give copies of the Software, changed or not, to others free of charge for non-commercial
+    purposes, if you meet section 4.
+
+You may pay someone, and may charge someone, to install, configure, change, support or give training
+on a copy of the Software that the customer runs for its own purposes on servers under the
+customer's control. Such a service provider may use the Software as far as it needs to for that work.
+
+3. What you may not do without a separate written licence from us
+
+(a) Sell, rent, lease or sublicense the Software, or charge for a copy of it or for access to it.
+(b) Provide the Software to third parties as a hosted or managed service, or run it on behalf of a
+    customer on servers you control.
+(c) Include the Software, or a substantial part of it, in a product or service you offer to others
+    for a fee or other commercial advantage.
+(d) Remove, hide, replace or change the Brand, or any licence, copyright, attribution or other notice,
+    in the Software, including in its user interface, its emails and its documentation. Showing your
+    own organisation's name where the Software provides for it is allowed.
+(e) Present the Software, or a version of it, under another name or as your own product.
+
+4. Giving copies to others
+
+Anyone who gets a copy from you must also get this licence. If you changed the Software, say so
+clearly and state that your version does not come from us.
+
+5. Brand
+
+This licence gives you no right to use the Brand except to keep it in place as section 3 requires and
+to refer truthfully to the Software. See TRADEMARK.md.
+
+6. Patents
+
+We grant you a licence under the patent claims we can license, to the extent the Software as we
+provide it would infringe them and only for uses this licence allows. If you or your company claims in
+writing that the Software infringes a patent, that patent licence ends at once for you.
+
+7. Ending
+
+If you break this licence, your rights end. If you put the breach right within 30 days of our telling
+you about it, and it is the first time, your rights are restored from that point. Sections 5, 8 and 9
+continue after your rights end.
+
+8. No warranty, limited liability
+
+To the extent the law allows, the Software is provided "as is", without any warranty or condition, and
+we are not liable to you for any loss arising from this licence or from the Software, on any legal
+basis. Nothing in this licence limits liability that cannot be limited by law.
+
+9. General
+
+We reserve every right not granted here. If a term cannot be enforced, the rest still applies. We may
+publish new versions of this licence; a copy you already have stays under the version it came with. The
+law of England and Wales governs this licence and its courts have exclusive jurisdiction.
+
+For hosting, resale, white label or any other use not allowed here, ask us for a commercial licence.

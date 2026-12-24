@@ -1,0 +1,193 @@
+export const meta = {
+  description: 'Start flows from Aircall calls: missed calls, ended calls, voicemails, tags and new contacts. Let agents and flows add notes, tag calls, keep contacts up to date and show insight cards.',
+  updated: '2026-12-13',
+};
+
+This page explains how to connect an Aircall company to Weir. It is for Owners and Admins who set up the connection, and for builders who write flows that start from calls.
+
+An **Aircall connection** does two things:
+
+- **Triggers.** When a call is missed, a call ends, a caller leaves a voicemail, someone tags a call or a contact is created in Aircall, Weir raises an event in the workspace. Flows that start from that event run.
+- **Actions.** When you turn them on, agents and flows can add a note to a call, tag a call, create or update a contact, and show an insight card to the agent on a live call.
+
+Weir never sends texts through Aircall and never deletes anything in Aircall.
+
+## How it works
+
+You connect with an Aircall **API key**: an API ID and an API token. Weir checks the key with Aircall, then creates its own webhook in your Aircall company. Aircall calls that webhook when something happens, and Weir turns each call into a Weir event.
+
+Each connection has its own webhook address, and the webhook has a token that only Aircall and Weir know. Weir refuses any call that does not carry the right token.
+
+A connection belongs to the workspace it was added in. Its events go to that workspace only.
+
+## Before you begin
+
+- You need the **Owner** or **Admin** role in Weir to manage integrations.
+- You need to be an **Admin** in Aircall to create an API key.
+- Weir must have a public `https://` address for its webhooks. Weir's hosted service has one. If you run Weir yourself, see [If you run Weir yourself](#if-you-run-weir-yourself).
+
+## Connect Aircall
+
+You manage Aircall connections in **Settings > Integrations**, on the **Aircall** card.
+
+<Steps>
+<Step title="Create an API key in Aircall">
+
+1. In the Aircall dashboard, open **Integrations & API**.
+2. Open **API keys** and click **Generate an API key**.
+3. Copy the **API ID** and the **API token**. Aircall shows the token once.
+
+</Step>
+<Step title="Connect in Weir">
+
+1. On the **Aircall** card, click **Connect Aircall**.
+2. Enter a **Name**: how the connection appears in Weir, for example "Reservations line". Use 3 to 100 characters.
+3. Enter the **API ID** and the **API token**. Weir encrypts the token when you save it and never shows it again.
+4. Under **Webhook**, choose **Weir creates it**, or **I'll add it in Aircall** to set up the webhook yourself. See [Set up the webhook yourself](#set-up-the-webhook-yourself).
+5. Under **Events that start flows**, select the events this connection raises. All of them are selected by default. See [Events](#events).
+6. Click **Connect**.
+
+Weir checks the key with Aircall, reads your company's name, and creates its webhook if you chose **Weir creates it**. The connection shows **Active** and "No events yet" until the first call arrives.
+
+If Aircall refuses the key, Weir says "Aircall refused the API ID and token. Check them in Aircall and try again."
+
+</Step>
+</Steps>
+
+<Callout title="Every number in the company" tone="info">
+A webhook made with an API key hears every Aircall number in the company. To run a flow for one line only, add a condition on `event.data.call.line.name` or `event.data.call.line.digits`.
+</Callout>
+
+## Set up the webhook yourself
+
+In Aircall, the API key and the webhook are set up separately. Instead of letting Weir create the webhook with your key, you can add it in Aircall yourself.
+
+Each connection has a **Webhook** panel. It says whether Weir created the webhook, you added it, or there is none yet, and shows the address to send events to (**Send events to**), with **Copy**.
+
+1. In the connection's **Webhook** panel, click **Add it myself instead** (shown straight away if you chose **I'll add it in Aircall** when connecting).
+2. In Aircall, open **Integrations & API**, find **Webhook** and click **Install** (or **Add a new webhook**).
+3. Give it a name, paste the address as the URL, and tick the events Weir lists: `call.ended`, `call.voicemail_left`, `call.tagged` and `contact.created`.
+4. Save it, then copy the **token** Aircall shows for the webhook.
+5. Back in Weir, paste it into **Webhook token** and click **Save**.
+
+Weir checks the token on every call. Until you save one, no events arrive. To go back, click **Let Weir create it**. Saving a token while Weir's webhook exists deletes Weir's webhook, so no call arrives twice. Replacing the API key keeps a webhook you added.
+
+## Events
+
+The following table lists the events a connection can raise. Each event's data is under `event.data`.
+
+| Event | When | Data |
+|---|---|---|
+| `aircall.call.missed` | An inbound call ends without being answered | `call` |
+| `aircall.call.ended` | Any other call ends: answered inbound calls and outbound calls | `call` |
+| `aircall.voicemail.left` | A caller leaves a voicemail | `call` |
+| `aircall.call.tagged` | Someone tags a call | `call` |
+| `aircall.contact.created` | A contact is created in Aircall | `contact` |
+
+Aircall sends a call's end about 30 seconds after the call hangs up, once it has the call's details. A call that ends raises either `aircall.call.missed` or `aircall.call.ended`, never both. A call is missed when it was inbound, nobody answered it and Aircall gives a reason, such as `no_available_agent` or `out_of_opening_hours`.
+
+### Call data
+
+| Field | What it holds |
+|---|---|
+| `callId` | The call's ID in Aircall. Actions take this ID. |
+| `direction` | `inbound` or `outbound` |
+| `status` | Aircall's status for the call, such as `done` |
+| `missedReason` | Why a missed call was missed, or `null` |
+| `startedAt`, `answeredAt`, `endedAt` | Times in ISO 8601, UTC, or `null` |
+| `durationSeconds` | How long the call lasted |
+| `externalNumber` | The other party's number, in international format, or `anonymous` |
+| `line` | The Aircall number the call went through: `id`, `name` and `digits` |
+| `agent` | The Aircall user who took or made the call: `id` and `name` |
+| `contact` | The Aircall contact matched to the caller, if any (see contact data) |
+| `tags` | The call's tags: `id` and `name` |
+| `hasVoicemail`, `hasRecording` | Whether Aircall has a voicemail or a recording for the call |
+
+Event data never includes voicemail or recording links, or agents' email addresses. Open the call in Aircall to listen to it.
+
+### Contact data
+
+| Field | What it holds |
+|---|---|
+| `contactId` | The contact's ID in Aircall |
+| `firstName`, `lastName`, `company` | The contact's names and company, or `null` |
+| `phoneNumbers`, `emails` | Up to 10 of each |
+
+### Duplicate calls from Aircall
+
+Aircall may send the same call more than once. Weir publishes each thing that happens to a call once: a second delivery of the same missed call, voicemail or tag is recorded as a duplicate and starts no flow.
+
+## Actions
+
+**Actions** are things agents and flows may do in Aircall. Each connection lists them, and they are all off until an Owner or Admin turns them on.
+
+| Action | Contract | What it does | Fields | Risk |
+|---|---|---|---|---|
+| Add a note to a call | `aircall.comment_call` | Adds a note to the call, visible to your team in Aircall | `call` (required), `note` (required) | Low |
+| Tag a call | `aircall.tag_call` | Adds a tag to the call. The tag must already exist in Aircall. | `call` (required), `tag` (required): a tag's ID or name | Low |
+| Create or update a contact | `aircall.upsert_contact` | Finds the contact with the phone number and updates it, or creates one | `phone` (required), `firstName`, `lastName`, `company`, `email`, `information` | Medium |
+| Show an insight card | `aircall.insight_card` | Shows a card to the agent on a call that is still going on | `call` (required), `title` (required), `lines`, `link` | Low |
+
+### Turn on an action
+
+1. On the connection's row, find **Actions**.
+2. Turn on the action's switch.
+3. Optionally, choose its **Risk tier**, or turn on **Require approval**.
+
+Turning an action on creates its connector contract, named after the connection's prefix. The prefix is `aircall` for the first connection whose actions you use, then `aircall_2` and so on, unique in the workspace.
+
+- To let an agent use the action, grant the contract on the agent's **Access and knowledge** tab, like any contract.
+- To use it in a flow, add it from the palette as an **MCP tool** step.
+
+Turning an action off deprecates its contract, and turning it on again reactivates the same one.
+
+### Risk and approval
+
+An agent's call waits for a person when the action requires approval, or when its tier is at or above the workspace's approval tier (high by default). See [Approvals](/docs/approvals).
+
+### Retries and duplicates
+
+Aircall doesn't let Weir mark a request so that Aircall ignores a repeat. When a step is retried, Weir looks in Aircall before it writes:
+
+- **Add a note to a call.** Weir ends each note with a short reference, such as "Weir ref 3f9a0c12d4e5b6a7", made from the run and the step. A retry that finds the reference on the call adds nothing. Aircall keeps at most five notes on a call; a sixth fails with "Aircall keeps at most five notes per call, and this call has five."
+- **Tag a call.** Weir skips a call that already has the tag, and otherwise keeps the call's other tags.
+- **Create or update a contact.** Weir searches by phone number first. Two runs for the same new number at the same moment can still create two contacts.
+- **Show an insight card.** Weir can't tell whether a card was shown, so a call whose answer was lost isn't retried. Aircall shows cards only while a call is going on.
+
+Test runs never call Aircall: the step returns a dry run.
+
+## Change, pause and remove a connection
+
+Each connection's row has these buttons:
+
+- **Edit** changes the name and the events. To use a new API key, turn on **Replace API key** and enter the new API ID and token. If Weir created the webhook, it then creates a new one and deletes the old one; a webhook you added stays.
+- The **Webhook** panel shows the address and lets you choose **Let Weir create it** (or **Let Weir create it again**, for example after Aircall turned it off) or **Add it myself instead**. See [Set up the webhook yourself](#set-up-the-webhook-yourself).
+- **Pause** stops raising events. Aircall keeps calling Weir, and Weir drops those calls until you click **Resume**. Calls made while paused never start flows.
+- **Remove** deletes the connection, its encrypted key and Weir's webhook in Aircall, and deprecates the contracts of its actions. A webhook you added stays in Aircall: delete it there.
+
+Connecting, changing and removing a connection are recorded on the [audit trail](/docs/audit-trail) as `integration.connected`, `integration.updated` and `integration.disconnected`.
+
+## Errors
+
+- **Aircall turned the webhook off.** Aircall turns off a webhook that fails 50 times in a row. Click **Let Weir create it again** in the webhook panel, or turn your own webhook back on in Aircall.
+- **"Weir could not create its webhook in Aircall."** Aircall allows at most 100 webhooks per company. Delete unused webhooks in Aircall, then click **Let Weir create it**, or add the webhook yourself.
+- **"Aircall asked Weir to slow down."** Aircall allows 120 API requests a minute per company, shared by every app that uses it. Actions that hit the limit are retried.
+
+## Data and privacy
+
+Weir stores the API ID and token, and the webhook's token, encrypted by the vault. Neither is shown again, logged or returned by the API. Events carry the caller's number, the matched contact's names and the agent's name, like any channel event, and are kept and redacted by the workspace's retention settings. See [Data and privacy](/docs/data-and-privacy).
+
+## If you run Weir yourself
+
+Aircall can only call a public `https://` address. Weir builds its webhook address from `WEIR_DOMAIN` (the `hooks.` host) or the public API address; set `WEIR_DOMAIN` for the console as well as the API. When neither is public, Weir saves the connection without a webhook and says "Aircall can only call a public https address, so events are not received on this Weir.", and the webhook panel warns that the address is not public https. Actions still work.
+
+Aircall has no fixed IP addresses, so you can't limit the hooks host to Aircall's addresses. The webhook token is what keeps other callers out.
+
+## What's next
+
+<Cards>
+<Card href="/docs/flows" title="Flows" icon="book">Start a flow from an Aircall event.</Card>
+<Card href="/docs/contracts" title="Contracts" icon="book">How agents act through granted contracts.</Card>
+<Card href="/docs/hubspot" title="HubSpot" icon="plug">Answer guests in your HubSpot help desk.</Card>
+<Card href="/docs/microsoft-teams" title="Microsoft Teams" icon="bell">Post notices to a Teams channel.</Card>
+</Cards>

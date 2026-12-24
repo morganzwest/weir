@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Runs page, Conduit now and Weir rebrand</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;family=Bricolage+Grotesque:opsz,wght@12..96,500..800&amp;family=Hanken+Grotesk:wght@400..700&amp;family=Space+Mono:wght@400;700&amp;display=swap">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit;text-decoration:none}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;flex-direction:column;background:#0b0c0e;font-family:system-ui,sans-serif">
+  <div style="display:flex;align-items:center;gap:12px;padding:10px 16px;background:#0b0c0e;color:#e8eaed;font-size:13px">
+    <span style="font-weight:600">Compare</span>
+    <div role="group" aria-label="Version" style="display:flex;gap:4px;background:#1c1f25;border-radius:999px;padding:3px">
+      <sc-for list="{{modes}}" as="m" hint-placeholder-count="3">
+        <button type="button" aria-pressed="{{m.on}}" onClick="{{m.pick}}" style="border:0;border-radius:999px;padding:6px 14px;background:{{m.bg}};color:{{m.fg}};font-weight:600">{{m.label}}</button>
+      </sc-for>
+    </div>
+    <span style="color:#9aa1ae">{{caption}}</span>
+  </div>
+  <div style="flex:1;display:flex;flex-direction:column;min-height:0;margin:0 16px 16px;border-radius:10px;overflow:hidden;border:1px solid #2c3038">
+    <div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:#e8eaed;color:#3f3f46;font-size:12px;border-bottom:1px solid #cdd1d8">
+      <span style="width:10px;height:10px;border-radius:50%;background:#cdd1d8"></span><span style="width:10px;height:10px;border-radius:50%;background:#cdd1d8"></span><span style="width:10px;height:10px;border-radius:50%;background:#cdd1d8"></span>
+      <span style="margin-left:12px;background:#fff;border-radius:6px;padding:4px 12px;font-family:ui-monospace,monospace;flex:1;max-width:520px">{{t.url}}</span>
+      <span style="flex:1"></span><span>Tab title: {{t.tab}}</span>
+    </div>
+    <div style="flex:1;display:flex;min-height:0;background:{{t.bg}};color:{{t.text}};font-family:{{t.body}};font-size:14px">
+      <aside style="width:232px;flex:none;background:{{t.side}};border-right:1px solid {{t.border}};display:flex;flex-direction:column;padding:14px 10px;gap:2px">
+        <div style="display:flex;align-items:center;gap:9px;padding:4px 8px 14px">
+          <sc-if value="{{weir}}" hint-placeholder-val="{{ true }}">
+            <span style="display:inline-flex;align-items:baseline;gap:7px"><svg width="26" height="16" viewBox="3.5 13.5 39.5 24.5" fill="none" aria-hidden="true" style="display:block;flex:none"><circle cx="8" cy="29" r="4.5" fill="{{t.logoInk}}"></circle><rect x="17" y="16" width="7.5" height="22" rx="3.75" fill="{{t.logoInk}}"></rect><circle cx="35.5" cy="21" r="7.5" fill="{{t.logoDot}}"></circle></svg><span style="font-family:'Bricolage Grotesque',system-ui,sans-serif;font-weight:800;font-size:22px;letter-spacing:-0.03em;line-height:1;color:{{t.logoInk}}">weir</span></span>
+          </sc-if>
+          <sc-if value="{{conduit}}" hint-placeholder-val="{{ false }}">
+            <span style="width:24px;height:24px;border-radius:6px;background:#18181b;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:600;font-size:13px">C</span><span style="font-weight:600;font-size:15px">Conduit</span>
+          </sc-if>
+        </div>
+        <div style="margin:0 6px 10px;padding:8px 10px;border:1px solid {{t.border}};border-radius:{{t.radius}};font-size:13px;display:flex;justify-content:space-between"><span>NQG · Operations</span><span style="color:{{t.muted}}">⌄</span></div>
+        <sc-for list="{{nav}}" as="n" hint-placeholder-count="12">
+          <sc-if value="{{n.head}}" hint-placeholder-val="{{ false }}"><div style="padding:12px 10px 4px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:{{t.muted}};font-family:{{t.mono}}">{{n.label}}</div></sc-if>
+          <sc-if value="{{n.item}}" hint-placeholder-val="{{ true }}"><a href="#" aria-current="{{n.cur}}" style="display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:{{t.radius}};background:{{n.bg}};color:{{n.fg}};font-weight:{{n.weight}}"><span style="width:6px;height:6px;border-radius:50%;background:{{n.dot}}"></span>{{n.label}}<span style="flex:1"></span><span style="font-size:11px;color:{{n.badgeFg}};background:{{n.badgeBg}};border-radius:999px;padding:0 7px">{{n.badge}}</span></a></sc-if>
+        </sc-for>
+      </aside>
+      <main style="flex:1;min-width:0;display:flex;flex-direction:column;padding:24px 32px;gap:18px">
+        <div style="display:flex;align-items:flex-end;gap:12px">
+          <div style="flex:1">
+            <div style="font-size:12px;color:{{t.muted}}">Operations / Runs</div>
+            <h1 style="margin:4px 0 0;font-family:{{t.display}};font-weight:{{t.h1w}};font-size:28px;letter-spacing:{{t.h1ls}}">Runs</h1>
+          </div>
+          <button type="button" style="border:1px solid {{t.border}};background:{{t.card}};border-radius:{{t.radius}};padding:8px 14px">Export</button>
+          <button type="button" style="border:0;background:{{t.primary}};color:{{t.primaryFg}};border-radius:{{t.radius}};padding:9px 16px;font-weight:600">Start test run</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+          <sc-for list="{{stats}}" as="s" hint-placeholder-count="4">
+            <div style="background:{{t.card}};border:1px solid {{t.border}};border-radius:{{t.cardRadius}};padding:14px 16px">
+              <div style="font-size:12px;color:{{t.muted}}">{{s.label}}</div>
+              <div style="font-family:{{t.display}};font-size:26px;font-weight:{{t.h1w}};margin-top:4px">{{s.value}}</div>
+              <div style="font-size:12px;color:{{s.c}};margin-top:2px">{{s.note}}</div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span style="flex:1;max-width:340px;border:1px solid {{t.border}};background:{{t.card}};border-radius:{{t.radius}};padding:8px 12px;color:{{t.muted}}">Search runs, flows or IDs</span>
+          <span style="border:1px solid {{t.border}};border-radius:999px;padding:5px 12px;font-size:13px;background:{{t.card}}">Status: any</span>
+          <span style="border:1px solid {{t.border}};border-radius:999px;padding:5px 12px;font-size:13px;background:{{t.card}}">Flow: any</span>
+          <span style="flex:1"></span>
+          <span style="font-size:12px;color:{{t.muted}};display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:{{t.live}}"></span>Live</span>
+        </div>
+        <div style="background:{{t.card}};border:1px solid {{t.border}};border-radius:{{t.cardRadius}};overflow:hidden">
+          <div style="display:grid;grid-template-columns:1.1fr 1.6fr 1.3fr 1fr .7fr .8fr;padding:10px 16px;font-size:12px;color:{{t.muted}};border-bottom:1px solid {{t.border}};background:{{t.head}}"><span>Run</span><span>Flow</span><span>Status</span><span>Started by</span><span>Steps</span><span>Started</span></div>
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+            <div style="display:grid;grid-template-columns:1.1fr 1.6fr 1.3fr 1fr .7fr .8fr;padding:11px 16px;align-items:center;border-bottom:1px solid {{t.border}};background:{{r.rowBg}}">
+              <span style="font-family:{{t.mono}};font-size:12.5px;color:{{t.muted}}">{{r.id}}</span>
+              <span style="font-weight:500">{{r.flow}}</span>
+              <span><span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:{{r.fg}};background:{{r.bg}};border-radius:999px;padding:3px 10px"><span aria-hidden="true">{{r.icon}}</span>{{r.status}}</span></span>
+              <span style="display:inline-flex;align-items:center;gap:6px;color:{{r.actorFg}};font-size:13px"><span style="width:18px;height:18px;border-radius:5px;background:{{r.actorBg}};display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700">{{r.actorIcon}}</span>{{r.actor}}</span>
+              <span style="font-family:{{t.mono}};font-size:12.5px">{{r.steps}}</span>
+              <span style="color:{{t.muted}};font-size:13px">{{r.when}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { mode: 'weirDark' }; }
+  renderVals() {
+    const mode = this.state.mode;
+    const T = {
+      now: { url: 'app.conduit.example/nqg/operations/runs', tab: 'Runs · Conduit', bg: '#ffffff', side: '#fafafa', card: '#ffffff', head: '#fafafa', border: '#e4e4e7', text: '#09090b', muted: '#71717a',
+        body: "Geist, system-ui, sans-serif", display: "Geist, system-ui, sans-serif", mono: "'Geist Mono', ui-monospace, monospace", h1w: 600, h1ls: '-0.01em', radius: '8px', cardRadius: '10px',
+        primary: '#18181b', primaryFg: '#fafafa', navBg: '#f4f4f5', navFg: '#09090b', live: '#16a34a', agentFg: '#1d4ed8', agentBg: '#dbeafe', approvalFg: '#92400e', approvalBg: '#fef3c7',
+        ok: ['#166534', '#dcfce7'], run: ['#1e40af', '#dbeafe'], fail: ['#991b1b', '#fee2e2'], rowAlt: '#ffffff', badgeBg: '#18181b', badgeFg: '#fff', logoInk: '#09090b', logoDot: '#09090b' },
+      weirLight: { url: 'app.weir.morganwest.me/nqg/operations/runs', tab: 'Runs · Weir', bg: '#F1F2F4', side: '#E8EAED', card: '#FFFFFF', head: '#F1F2F4', border: '#CDD1D8', text: '#16181D', muted: '#545A68',
+        body: "'Hanken Grotesk', system-ui, sans-serif", display: "'Bricolage Grotesque', system-ui, sans-serif", mono: "'Space Mono', ui-monospace, monospace", h1w: 700, h1ls: '-0.03em', radius: '10px', cardRadius: '14px',
+        primary: '#16181D', primaryFg: '#C6F432', navBg: '#16181D', navFg: '#E8EAED', live: '#5C7A00', agentFg: '#2A4BD7', agentBg: '#E3E8FB', approvalFg: '#A8381C', approvalBg: '#FFE6DE',
+        ok: ['#3F5500', '#E9F5C4'], run: ['#2A4BD7', '#E3E8FB'], fail: ['#A3123F', '#FBE1EC'], rowAlt: '#FFFFFF', badgeBg: '#FF7A59', badgeFg: '#16181D', logoInk: '#16181D', logoDot: '#5C7A00' },
+      weirDark: { url: 'app.weir.morganwest.me/nqg/operations/runs', tab: 'Runs · Weir', bg: '#16181D', side: '#1C1F25', card: '#1E2127', head: '#22252C', border: '#2C3038', text: '#E8EAED', muted: '#9AA1AE',
+        body: "'Hanken Grotesk', system-ui, sans-serif", display: "'Bricolage Grotesque', system-ui, sans-serif", mono: "'Space Mono', ui-monospace, monospace", h1w: 700, h1ls: '-0.03em', radius: '10px', cardRadius: '14px',
+        primary: '#C6F432', primaryFg: '#16181D', navBg: '#2A2E35', navFg: '#E8EAED', live: '#C6F432', agentFg: '#9DB1FF', agentBg: '#232B4D', approvalFg: '#FF9C82', approvalBg: '#3A231D',
+        ok: ['#D4FA5A', '#2A3313'], run: ['#9DB1FF', '#232B4D'], fail: ['#FF8FBF', '#3A1B2A'], rowAlt: '#1E2127', badgeBg: '#FF7A59', badgeFg: '#16181D', logoInk: '#E8EAED', logoDot: '#C6F432' },
+    };
+    const t = T[mode];
+    const modes = [['now', 'Now: Conduit'], ['weirLight', 'Weir light'], ['weirDark', 'Weir dark']].map(([k, label]) => ({ label, on: mode === k ? 'true' : 'false', bg: mode === k ? '#C6F432' : 'transparent', fg: mode === k ? '#16181D' : '#E8EAED', pick: () => this.setState({ mode: k }) }));
+    const caption = mode === 'now' ? 'Today: zinc, Geist, black primary, conduit.example' : mode === 'weirLight' ? 'Weir light: Fog ground, Olive accent, Carbon primary with Lime text' : 'Weir dark (default, dark first): Carbon ground, Lime accent';
+    const N = [['h', 'Operate'], ['i', 'Overview'], ['i', 'Events'], ['i', 'Runs', true], ['i', 'Approvals', false, '3'], ['h', 'Build'], ['i', 'Flows'], ['i', 'Agents'], ['i', 'Contracts'], ['i', 'Knowledge'], ['h', 'Govern'], ['i', 'Ledger'], ['i', 'Guardrails'], ['i', 'Settings']];
+    const nav = N.map(([k, label, cur, badge]) => ({ head: k === 'h', item: k === 'i', label, cur: cur ? 'page' : 'false', bg: cur ? t.navBg : 'transparent', fg: cur ? t.navFg : t.text, weight: cur ? 600 : 400,
+      dot: cur ? (mode === 'now' ? t.navFg : t.primary === '#16181D' ? '#C6F432' : t.primary) : 'transparent', badge: badge || '', badgeBg: badge ? t.badgeBg : 'transparent', badgeFg: t.badgeFg }));
+    const stats = [['Runs today', '1,284', '+8% vs yesterday', t.muted], ['Running now', '17', 'Live', t.muted], ['Waiting for approval', '3', 'Oldest 12 min', t.approvalFg], ['Failed today', '4', '0.3% of runs', t.muted]].map(([label, value, note, c]) => ({ label, value, note, c }));
+    const S = { ok: ['✓', 'Completed', t.ok], run: ['●', 'Running', t.run], wait: ['◷', 'Waiting for approval', [t.approvalFg, t.approvalBg]], fail: ['✕', 'Failed', t.fail] };
+    const R = [['run_01m9q4', 'Early check-in', 'run', 'Guest Experience', 'agent', '4 / 6', '12 s ago'], ['run_01m9q3', 'Refund request', 'wait', 'Refund agent', 'agent', '3 / 5', '2 min ago'],
+      ['run_01m9q2', 'Maintenance triage', 'ok', 'Webhook', 'system', '5 / 5', '6 min ago'], ['run_01m9q1', 'Early check-in', 'ok', 'Guest Experience', 'agent', '6 / 6', '9 min ago'],
+      ['run_01m9pz', 'Late checkout', 'fail', 'API key ops-bot', 'system', '2 / 4', '14 min ago'], ['run_01m9py', 'Refund request', 'ok', 'Morgan West', 'person', '5 / 5', '21 min ago'], ['run_01m9px', 'Maintenance triage', 'ok', 'Webhook', 'system', '5 / 5', '33 min ago']];
+    const rows = R.map(([id, flow, st, actor, kind, steps, when]) => { const s = S[st]; return { id, flow, steps, when, actor, icon: s[0], status: s[1], fg: s[2][0], bg: s[2][1], rowBg: t.rowAlt,
+      actorFg: kind === 'agent' ? t.agentFg : t.text, actorBg: kind === 'agent' ? t.agentBg : t.head, actorIcon: kind === 'agent' ? '✦' : kind === 'person' ? 'MW' : '⇢' }; });
+    return { t, modes, caption, nav, stats, rows, weir: mode !== 'now', conduit: mode === 'now' };
+  }
+}
+</script>
+</body>
+</html>

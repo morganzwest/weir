@@ -1,0 +1,219 @@
+export const meta = {
+  description: 'How Weir versions flows, contracts and agents, what happens to runs in flight when you publish, how to compare versions, and how to roll each one back.',
+  updated: '2026-12-13',
+};
+
+This page explains how Weir versions flows, contracts and agents, and how to roll each of them back. It is for builders who publish changes and for anyone who investigates what ran and when.
+
+Anything an agent or a system can trigger in Weir is versioned: flows (the workflow definitions) and contracts (the typed processes that agents and clients call). Agents are versioned too: Weir keeps every saved change to an agent or a Jev.
+
+## How versioning works
+
+Three rules hold everywhere:
+
+1. **Versions are immutable.** Nobody, including Weir's own application, can edit a published flow or contract version, or a saved agent version. A change is always a new version.
+2. **Work pins its version.** A run keeps the flow version it started on until it finishes, whatever you publish meanwhile. Agents are the exception: a turn or an agent step uses the agent's live configuration and records which version that was.
+3. **History is append only.** Rolling back does not delete or rewrite anything. It publishes or restores the earlier definition as a new version, with its own entry on the ledger.
+
+Publishing a flow or contract version, saving or publishing an agent, and restoring an agent version need the Owner, Admin or Builder role. See [Members and roles](/docs/members-and-roles).
+
+## Drafts and published versions
+
+Flows, contracts and agents handle unpublished changes differently.
+
+### Flows
+
+A flow has one server-side **draft** and any number of published versions (v1, v2 and so on). You edit the draft on the canvas, or from code with an API key that has the `flows:write` scope. Nothing you change affects live traffic until you publish. To save and publish flows from a repository, see [Flows in code](/docs/typescript-sdk#flows-in-code).
+
+- To save the draft, click **Save draft**. **Publish** and **Test run** also save it first. When the draft differs from the live version, the builder shows an **Unpublished changes** badge.
+- Drafts are protected against two people overwriting each other. If someone saved a newer draft since you loaded yours, your save is refused with "Someone saved a newer version of this draft. Reload to see it." The same applies to saves from code: the API answers `409` when the draft changed since the code read it.
+- A flow's status is **Draft** until its first publish, then **Active**, or **Paused** if you pause it.
+- A version contains the trigger, the flow settings (retries, timeout, concurrency, idempotency key and hand off on failure), every step and every connection. The flow's name and description are not versioned, so renaming a flow does not need a publish.
+
+You can test the draft at any time with **Test run**. Test runs use the unpublished draft, are labelled "test" everywhere, and show **Draft (rev n)** instead of a version number. What a test run sends for real is in [Testing a flow](/docs/flows#testing-a-flow).
+
+### Contracts
+
+Contracts have no draft. On a contract's page, **New version** opens the editor starting from the live version. You change the title, description or fields, add a change note, and publish. The contract's name never changes, because it is the event name and the tool name that callers use.
+
+The risk tier and approval policy belong to the contract, not to a version, but you can change them in the same dialog. Lowering a high-risk contract's tier needs an explicit confirmation. Weir refuses a publish in these cases:
+
+- Someone published while you were editing: "Someone published v`{n}` of this contract. Reload to see it."
+- The new version is identical to the live one: "Nothing to publish: this is the same as v`{n}`."
+
+### Agents
+
+Saving a change on an agent's page applies it from the next turn or step and records a new version. The **Configuration** and **Access and knowledge** tabs, and a Jev's **Rules** tab, take an optional change note. These changes also record a version:
+
+- Granting or revoking the agent on a contract's **Access** tab.
+- Changing its budget on the **Guardrails** page.
+- Removing a knowledge source it reads.
+
+An agent with a model can also keep one **draft** of its **Configuration** tab, so you can try a change before guests get it:
+
+- **Save as draft** keeps your edits as the draft. The agent shows **Draft, not live**, and live turns and flow steps keep using the published configuration.
+- You can try the draft in the Playground or in Shadow mode.
+- **Publish draft** makes the draft the agent's next version, with a change note. It warns you when another version went live after the draft was started.
+- **Discard draft** deletes the draft's changes. The live configuration stays as it is.
+
+Jevs have no draft. See [Versions, compare and restore](/docs/agents#versions-compare-and-restore).
+
+## Publish a flow version
+
+To publish a flow's draft as a new version:
+
+1. Check the draft for problems. Click **Validate**, or watch the issues badge: the builder checks the draft continuously while you edit. Errors block publishing, for example an approval step with no `approved` branch, or a high-risk contract trigger with no approval before a side effect. Warnings, such as an unreachable step, do not.
+2. Click **Publish**. The dialog, titled **Publish v`{n}`**, compares your draft with the live version. It lists the steps added, removed or changed, the connections changed, how many steps moved on the canvas, and whether the name, description, trigger or settings changed. It also says how many runs are in flight, and that they stay on the current version.
+3. Optional: in **Change note (optional)**, enter what changed and why (up to 500 characters). The note appears in version history and on the ledger. It is the first thing someone reads when they investigate a run months later, so add one for anything that changes behaviour. A version published without a note shows **No change note** in version history.
+4. Click **Publish** to confirm.
+
+Weir saves the draft if needed, validates it again on the server, and stores it as an immutable version with a SHA-256 hash of its definition. The builder shows "v`{n}` is live".
+
+- The first publish makes the flow active, so matching events start runs from that moment.
+- Publishing a paused flow keeps it paused.
+- If the draft is identical to the live version, Weir refuses the publish with "Nothing to publish: the draft is the same as v`{n}`."
+
+## What happens to runs in flight
+
+Every run records the flow version it belongs to, and keeps a snapshot of that version's definition from when it was created. When you publish:
+
+- **New runs** use the new version from the moment the publish commits.
+- **Runs already queued, running or waiting** (for an approval, a delay or another event) carry on with the version they started on. That includes the version's retries, timeout and concurrency settings. A run that waits four hours for a duty manager's approval resumes on the same steps it was built with.
+- **Retry from failed step** keeps the run on its original version. It runs only the failed step again and reuses completed steps.
+- **Replay** moves an old run onto new logic. On a finished run, **Replay on v`{n}`** starts a new run with the same trigger payload, pinned to the current published version. Its confirmation warns that side effects such as messages and refunds will happen again.
+
+The run page header and the **Runs** list show each run's version, so you can always see which logic a run followed.
+
+## Contract versions and callers
+
+A new contract version changes what Weir accepts from the moment it is published. It is designed not to break work that is already under way:
+
+- **Calls through the HTTP API and MCP** are checked against the live version. The gateway's schema check records which version it used ("Valid against `{name}` v`{n}`"), and the stored event keeps the contract version.
+- **Agents** build their tools from the live version at the start of each turn. A call the agent makes in that turn is checked against that same version, even if someone publishes in between.
+- **Flows triggered by a contract** keep matching across versions, because the trigger refers to the contract, not to one version of it.
+
+Contracts reject fields they do not define, so plan changes as you would for any public API:
+
+- Adding an optional field is safe for existing callers.
+- Removing a field, renaming one or making it required refuses callers that still send the old shape, for example "`guestName` is not a field of this contract" or "`unit` is required". Update the callers first, or publish in two steps.
+
+To stop a contract being called at all, click **Deprecate**. The gateway refuses new calls, agents are told the tool is gone, and existing runs finish. **Reactivate** lets granted agents call it again.
+
+## Compare versions
+
+Weir gives you several ways to see what changed between versions:
+
+| Where | What it shows |
+|---|---|
+| The flow publish dialog | The difference between the live version and your draft, before every publish. |
+| **Version history**, in the flow builder's **More flow actions** menu | Every flow version, newest first, with its change note, who published it ("Former member" if they have since left), when, and how many runs used it. |
+| The flow's **Definition** view | The draft as the exact JSON object Weir versions, with **Copy**, so you can compare it with your own tools. |
+| The contract's **Versions** tab | Every contract version, with its note, publisher and time. It marks the current one. |
+| The agent's **History** tab | Every version of an agent or Jev, with what made it, its note, who made it and when. It compares any two versions setting by setting, with the prompt as a text diff. |
+| The ledger | A fingerprint of every published version (see [How versions show in the audit trail](#how-versions-show-in-the-audit-trail)). Two flow versions with the same `definitionHash` are identical. |
+
+To inspect an older flow version on the canvas:
+
+1. In the **More flow actions** menu, click **Version history**.
+2. On the version you want, click **Restore to draft**. This only loads the definition into the editor, as a single step you can undo. Nothing is saved or published until you save.
+3. Click **Publish** to see how it differs from the live version, then close the dialog without publishing.
+4. Undo, or click **Discard unpublished changes**, to go back.
+
+## Roll back a flow
+
+To roll back a flow, you publish an earlier definition again. The bad version stays in history, so the audit trail shows exactly what ran and when.
+
+1. Optional: if the live version is doing damage, such as sending wrong messages, stop new runs first. In the **More flow actions** menu, click **Pause flow**. While a flow is paused, matching events do not start runs of it. Pausing does not affect runs already in flight.
+2. In the **More flow actions** menu, click **Version history**.
+3. On the version you want, click **Restore to draft**. The builder confirms "v`{n}` restored as a draft".
+4. Click **Publish** and review the changes.
+5. In **Change note**, enter why you rolled back, such as "Roll back to v6: the readiness check rejected every early check-in".
+6. Click **Publish**. Weir creates a new version with the earlier definition: v8 with v6's definition, if v7 was live.
+7. Deal with runs still on the bad version. Runs in flight on v7 continue on v7. On the **Runs** page, filter to the flow and decide for each run: let it finish, click **Cancel run**, or, once it has finished, click **Replay on v8**.
+8. If you paused the flow, click **Resume flow**.
+
+To throw away draft edits that were never published, click **Discard unpublished changes** instead. The canvas goes back to the live version. You cannot undo this.
+
+## Roll back a contract
+
+Contracts have no restore button. To roll back a contract:
+
+1. Optional: if callers must stop at once, click **Deprecate** first.
+2. Find the earlier version's fields. The **Versions** tab shows the change notes, and the `contract.published` ledger entry of each version holds its full field list.
+3. Click **New version**.
+4. Set the fields back to the earlier version's.
+5. Enter a change note and publish.
+6. If you deprecated the contract, click **Reactivate**.
+
+## Roll back an agent
+
+Agents have a restore button. Restoring saves an earlier configuration as a new version, and the bad version stays in the history. To roll back an agent or a Jev:
+
+1. Optional: if the agent is giving wrong answers or calling the wrong contract, click **Pause** on its page first. A paused agent ignores new events. Flow steps that use it fail and retry until you activate it again.
+2. Open the **History** tab.
+3. Find the good version. To see how a version differs from the current one, click **Compare** on it. To compare any two versions, use **Compare versions**.
+4. On the good version, click **Restore**. The dialog shows what will change and lists anything that cannot be restored, such as a contract deprecated since or a knowledge source that was removed. If the agent gets a high-risk contract back, confirm it again.
+5. Enter a change note, such as "Back to v4: the new prompt promised late check-outs we cannot give".
+6. Click **Restore version**. If v5 is current, the restore becomes v6, with v4's configuration.
+7. If you paused the agent, click **Activate**.
+
+Turns and agent steps from now on record the new version, so the **Activity** tab shows which turns ran before and after the restore. See [Restore a version](/docs/agents#restore-a-version) for what a restore checks.
+
+## How versions show in the audit trail
+
+Every flow publish, contract publish, agent restore and agent duplicate writes an entry to the workspace's hash-chained [audit ledger](/docs/audit-trail), with the person who did it as the actor. The following table lists the entries:
+
+| Entry type | Summary | Payload |
+|---|---|---|
+| `flow.published` | "`{flow}` v`{n}` published" | `version`, `nodes`, `definitionHash`, `note` |
+| `flow.paused`, `flow.resumed` | "`{flow}` paused", "`{flow}` resumed" | `version` |
+| `flow.deleted` | "`{flow}` deleted" | `version` |
+| `contract.published` | "`{name}` v1 created" or "`{name}` v`{n}` published" | `version`, `title`, `schemaHash`, `fields`, `risk`, `approvalPolicy`, `note`, and `before` when the risk or approval policy changed |
+| `contract.deprecated`, `contract.reactivated` | "`{name}` deprecated", "`{name}` reactivated" | `version` |
+| `run.replayed` | "`{flow}` replayed on v`{n}`" | `flowId`, `version`, `replayOf`, `originalVersion`, `eventId` |
+| `agent.updated` (restore) | "`{name}` restored to the configuration of version `{n}`" | `before`, `after`, `restoredFrom`, `version` (the new one), and `skipped` when a contract or knowledge source could not be restored |
+| `agent.created` (duplicate) | "`{name}` created as a copy of `{source}`" | The copy's configuration, `contracts`, `knowledge`, `subscribes`, `status` (paused) and `duplicatedFrom` |
+| `agent.draft_saved`, `agent.draft_published`, `agent.draft_discarded` | For example "`{name}` draft published as version `{n}`" | The version the draft started from, the published version and the names of the changed settings, never prompt or style text |
+
+Some actions write nothing, because nothing live changed: restoring a flow version into the draft, and discarding draft changes. The publish that follows is what gets recorded.
+
+The change note is kept in the payload rather than the summary. If a note ever mentions a person, a privacy redaction can remove it without breaking the chain.
+
+Agent saves write `agent.updated` and `agent.permissions` with the values before and after. A restore that changes the agent's access writes `agent.permissions` too. Publishing an agent draft writes `agent.updated` as well as `agent.draft_published`. An agent version's change note is not written to the ledger at all; it shows only on the agent's **History** tab.
+
+To read these entries, filter the console's **Audit ledger** by entry type, or use the API. This request lists flow publishes:
+
+```bash
+curl "https://api.weir.morganwest.me/v1/ledger?type=flow.published" \
+  -H "Authorization: Bearer $WEIR_API_KEY"
+```
+
+Replace `WEIR_API_KEY` with an API key that has the `ledger:read` scope. Each item in the response looks like this:
+
+```json title="One item from the response"
+{
+  "seq": 4182,
+  "ts": "2026-12-04T09:12:44.310Z",
+  "type": "flow.published",
+  "actor": { "kind": "user", "id": "usr_01jf8q2k9t…", "label": "Operations lead" },
+  "subject": { "kind": "flow", "id": "flw_01jf3m7d2a…" },
+  "summary": "Early check-in v8 published",
+  "payload": {
+    "version": 8,
+    "nodes": 9,
+    "definitionHash": "5f2c9e…",
+    "note": "Roll back to v6: the readiness check rejected every early check-in"
+  }
+}
+```
+
+The response also carries each entry's hashes and the next page cursor. See [List ledger entries](/api-reference#list-ledger).
+
+## What's next
+
+<Cards>
+<Card href="/docs/flows" title="Flows" icon="branch">Triggers, steps and settings.</Card>
+<Card href="/docs/contracts" title="Contracts" icon="code">Fields, risk tiers and access.</Card>
+<Card href="/docs/monitoring" title="Monitoring" icon="search">Find and act on runs.</Card>
+<Card href="/docs/audit-trail" title="Audit trail" icon="book">Verify the hash chain.</Card>
+</Cards>

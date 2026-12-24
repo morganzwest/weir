@@ -1,0 +1,44 @@
+{
+  "uid": "weir_app",
+  "type": "app",
+  "config": {
+    "name": "Weir",
+    "description": "Weir answers guest conversations with AI agents and runs auditable workflows. Connect a HubSpot account to answer chats, emails and messages, update the CRM, and raise Weir events from HubSpot workflows.",
+    "distribution": "marketplace",
+    "isUserLevel": false,
+    "auth": {
+      "type": "oauth",
+      "redirectUrls": [
+        "https://app.weir.morganwest.me/api/integrations/hubspot/callback",
+        "http://localhost:3000/api/integrations/hubspot/callback"
+      ],
+      "requiredScopes": [
+        "oauth",
+        "conversations.read",
+        "conversations.write",
+        "crm.objects.tickets.read",
+        "crm.objects.contacts.read",
+        "crm.objects.owners.read"
+      ],
+      "optionalScopes": [
+        "crm.objects.contacts.write",
+        "crm.objects.companies.write",
+        "crm.objects.deals.write",
+        "crm.objects.tickets.write",
+        "crm.schemas.tickets.read",
+        "crm.schemas.tickets.write"
+      ],
+      "conditionallyRequiredScopes": []
+    },
+    "permittedUrls": {
+      "fetch": [],
+      "iframe": [],
+      "img": []
+    },
+    "support": {
+      "supportEmail": "support@weirlabs.ai",
+      "documentationUrl": "https://weir.morganwest.me/docs/hubspot",
+      "supportUrl": "https://weir.morganwest.me/docs/hubspot"
+    }
+  }
+}

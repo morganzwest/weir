@@ -1,0 +1,32 @@
+{
+  "name": "@weir/config",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared TypeScript, Biome and Vitest configuration, plus tests for repo-wide tooling rules",
+  "type": "module",
+  "exports": {
+    "./biome": "./biome/base.json",
+    "./tsconfig/*": "./tsconfig/*",
+    "./vitest/unit": {
+      "types": "./vitest/unit.d.mts",
+      "default": "./vitest/unit.mjs"
+    },
+    "./esbuild/node-app": {
+      "types": "./esbuild/node-app.d.mts",
+      "default": "./esbuild/node-app.mjs"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "dependency-cruiser": "^18.9.0",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

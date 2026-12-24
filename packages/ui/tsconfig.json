@@ -1,0 +1,9 @@
+{
+  "extends": "@weir/config/tsconfig/react.json",
+  "compilerOptions": {
+    "paths": {
+      "@weir/ui/*": ["./src/*"]
+    }
+  },
+  "include": ["src", "vitest.config.ts"]
+}

@@ -1,0 +1,23 @@
+# Test-only SAML identity provider (T7.3, ADR 0003, D-158): Keycloak standing in for Microsoft
+# Entra ID, for trying SSO by hand against a local console. Never part of production. The
+# integration test (packages/core/src/sso/sso.int.test.ts) starts the same image itself.
+#
+#   docker compose -f infra/compose/docker-compose.sso-test.yml up -d
+#   node infra/compose/sso-test/add-sp.mjs <orgId> [consoleUrl]   # realm "acme", users below
+#
+# Then in Settings > General > Single sign-on choose "Metadata URL" and enter
+# http://localhost:8089/realms/acme/protocol/saml/descriptor, add and verify the domain
+# acme.test (set WEIR_ALLOW_FAKE_DNS=true and
+# WEIR_SSO_TEST_DNS={"acme.test":["weir-verification=<token>"]} for the web app), enable,
+# and sign in as ada@acme.test / Idp-password-1.
+name: weir-sso-test
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--http-port=8089"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports:
+      - "127.0.0.1:8089:8089"

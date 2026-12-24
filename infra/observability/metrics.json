@@ -1,0 +1,307 @@
+{
+  "$comment": "Metric catalogue (T8.1, D-176): every series the dashboards and alert rules read, by its name in a Prometheus-compatible backend (Grafana Cloud Mimir, Prometheus, the LGTM test image) after the collector clears units. source: app = sent by web, api or engine over OTLP (the smoke emitter in smoke/emit.mjs sends the same shape); collector = produced by the collector itself (postgresql and hostmetrics receivers, spanmetrics connector); backup = pushed by infra/compose/walg/backup.sh. tests/observability.test.mjs checks dashboards and rules against this list and the list against the code.",
+  "metrics": [
+    {
+      "name": "weir_events_total",
+      "otel": "weir_events_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-api",
+      "labels": { "status": ["accepted", "blocked"] },
+      "code": "packages/gateway/src/publish.ts"
+    },
+    {
+      "name": "weir_gateway_duration_ms",
+      "otel": "weir_gateway_duration_ms",
+      "kind": "histogram",
+      "source": "app",
+      "service": "weir-api",
+      "labels": {},
+      "code": "packages/gateway/src/publish.ts"
+    },
+    {
+      "name": "weir_route_skipped_total",
+      "otel": "weir_route_skipped_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-api",
+      "labels": { "reason": ["paused", "concurrency"] },
+      "code": "packages/gateway/src/routing/router.ts"
+    },
+    {
+      "name": "weir_runs_queued_total",
+      "otel": "weir_runs_queued_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-api",
+      "labels": {},
+      "code": "packages/gateway/src/routing/router.ts"
+    },
+    {
+      "name": "weir_agent_turns_queued_total",
+      "otel": "weir_agent_turns_queued_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-api",
+      "labels": {},
+      "code": "packages/gateway/src/routing/router.ts"
+    },
+    {
+      "name": "weir_waits_resumed_total",
+      "otel": "weir_waits_resumed_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-api",
+      "labels": {},
+      "code": "packages/gateway/src/routing/router.ts"
+    },
+    {
+      "name": "weir_hook_rejected_total",
+      "otel": "weir_hook_rejected_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-api",
+      "labels": { "reason": ["not_found", "bad_signature"] },
+      "code": "apps/api/src/routes/hooks.ts"
+    },
+    {
+      "name": "weir_runs_started_total",
+      "otel": "weir_runs_started_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": {},
+      "code": "packages/engine/src/admission.ts"
+    },
+    {
+      "name": "weir_runs_finished_total",
+      "otel": "weir_runs_finished_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": { "status": ["completed", "failed", "rejected", "cancelled"] },
+      "code": "packages/engine/src/lifecycle.ts"
+    },
+    {
+      "name": "weir_step_duration_ms",
+      "otel": "weir_step_duration_ms",
+      "kind": "histogram",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": { "type": ["http", "message", "agent"] },
+      "code": "packages/engine/src/advance.ts"
+    },
+    {
+      "name": "weir_step_retries_total",
+      "otel": "weir_step_retries_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": { "type": ["http"] },
+      "code": "packages/engine/src/advance.ts"
+    },
+    {
+      "name": "weir_retention_rows_total",
+      "otel": "weir_retention_rows_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": { "kind": ["payload"], "table": ["events"] },
+      "code": "packages/core/src/privacy/retention.ts"
+    },
+    {
+      "name": "weir_retention_workspaces_skipped_total",
+      "otel": "weir_retention_workspaces_skipped_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": { "reason": ["legal_hold"] },
+      "code": "packages/core/src/privacy/retention.ts"
+    },
+    {
+      "name": "weir_provider_duration_ms",
+      "otel": "weir_provider_duration_ms",
+      "kind": "histogram",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": {
+        "provider": ["anthropic", "openai"],
+        "model": ["claude-sonnet-5-5"],
+        "operation": ["complete"],
+        "outcome": ["ok", "rate_limit"]
+      },
+      "code": "packages/providers/src/base.ts"
+    },
+    {
+      "name": "weir_agent_tokens_total",
+      "otel": "weir_agent_tokens_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": {
+        "provider": ["anthropic"],
+        "model": ["claude-sonnet-5-5"],
+        "direction": ["in", "out"]
+      },
+      "code": "packages/providers/src/base.ts"
+    },
+    {
+      "name": "weir_agent_cost_pence_total",
+      "otel": "weir_agent_cost_pence_total",
+      "kind": "counter",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": { "provider": ["anthropic"], "model": ["claude-sonnet-5-5"] },
+      "code": "packages/providers/src/base.ts"
+    },
+    {
+      "name": "pgboss_queue_jobs",
+      "otel": "pgboss.queue.jobs",
+      "kind": "gauge",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": {
+        "messaging_destination_name": ["run.advance", "agent.turn"],
+        "pgboss_job_state": ["ready", "deferred", "blocked", "active", "failed"]
+      },
+      "code": "pg-boss (built-in OpenTelemetry)"
+    },
+    {
+      "name": "messaging_process_duration",
+      "otel": "messaging.process.duration",
+      "kind": "histogram",
+      "source": "app",
+      "service": "weir-engine",
+      "labels": { "messaging_destination_name": ["run.advance", "agent.turn"] },
+      "code": "pg-boss (built-in OpenTelemetry), seconds"
+    },
+    {
+      "name": "weir_span_calls_total",
+      "otel": "weir.span.calls",
+      "kind": "counter",
+      "source": "collector",
+      "labels": {},
+      "code": "spanmetrics connector"
+    },
+    {
+      "name": "weir_span_duration",
+      "otel": "weir.span.duration",
+      "kind": "histogram",
+      "source": "collector",
+      "labels": {},
+      "code": "spanmetrics connector, milliseconds"
+    },
+    {
+      "name": "postgresql_backends",
+      "otel": "postgresql.backends",
+      "kind": "gauge",
+      "source": "collector",
+      "labels": {},
+      "code": "postgresql receiver"
+    },
+    {
+      "name": "postgresql_connection_max",
+      "otel": "postgresql.connection.max",
+      "kind": "gauge",
+      "source": "collector",
+      "labels": {},
+      "code": "postgresql receiver"
+    },
+    {
+      "name": "postgresql_db_size",
+      "otel": "postgresql.db_size",
+      "kind": "gauge",
+      "source": "collector",
+      "labels": {},
+      "code": "postgresql receiver, bytes"
+    },
+    {
+      "name": "postgresql_commits_total",
+      "otel": "postgresql.commits",
+      "kind": "counter",
+      "source": "collector",
+      "labels": {},
+      "code": "postgresql receiver"
+    },
+    {
+      "name": "postgresql_rollbacks_total",
+      "otel": "postgresql.rollbacks",
+      "kind": "counter",
+      "source": "collector",
+      "labels": {},
+      "code": "postgresql receiver"
+    },
+    {
+      "name": "postgresql_deadlocks_total",
+      "otel": "postgresql.deadlocks",
+      "kind": "counter",
+      "source": "collector",
+      "labels": {},
+      "code": "postgresql receiver"
+    },
+    {
+      "name": "postgresql_temp_files_total",
+      "otel": "postgresql.temp_files",
+      "kind": "counter",
+      "source": "collector",
+      "labels": {},
+      "code": "postgresql receiver"
+    },
+    {
+      "name": "postgresql_table_size",
+      "otel": "postgresql.table.size",
+      "kind": "gauge",
+      "source": "collector",
+      "labels": {},
+      "code": "postgresql receiver, bytes"
+    },
+    {
+      "name": "postgresql_rows",
+      "otel": "postgresql.rows",
+      "kind": "gauge",
+      "source": "collector",
+      "labels": {},
+      "code": "postgresql receiver"
+    },
+    {
+      "name": "system_filesystem_utilization",
+      "otel": "system.filesystem.utilization",
+      "kind": "gauge",
+      "source": "collector",
+      "labels": {},
+      "code": "hostmetrics receiver, ratio 0..1"
+    },
+    {
+      "name": "system_cpu_utilization",
+      "otel": "system.cpu.utilization",
+      "kind": "gauge",
+      "source": "collector",
+      "labels": {},
+      "code": "hostmetrics receiver, ratio 0..1"
+    },
+    {
+      "name": "system_memory_utilization",
+      "otel": "system.memory.utilization",
+      "kind": "gauge",
+      "source": "collector",
+      "labels": {},
+      "code": "hostmetrics receiver, ratio 0..1"
+    },
+    {
+      "name": "system_cpu_load_average_5m",
+      "otel": "system.cpu.load_average.5m",
+      "kind": "gauge",
+      "source": "collector",
+      "labels": {},
+      "code": "hostmetrics receiver"
+    },
+    {
+      "name": "weir_backup_last_success_timestamp_seconds",
+      "otel": "weir_backup_last_success_timestamp_seconds",
+      "kind": "gauge",
+      "source": "backup",
+      "labels": {},
+      "code": "infra/compose/walg/backup.sh"
+    }
+  ]
+}

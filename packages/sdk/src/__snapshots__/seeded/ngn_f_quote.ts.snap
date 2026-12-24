@@ -1,0 +1,52 @@
+import { flow, contract } from "@weirlabs/sdk";
+
+// Supplier quote · v1
+// Shortlist suppliers for a relocation brief, account manager approves, quote is published to the client portal.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Supplier quote",
+  trigger: contract("ngn.quote.request", { contractId: "ctr_01kbqz3t5ee8j9w0r5w1y2z305" }),
+  retries: 3,
+  timeout: "240m",
+  concurrency: 10,
+  idempotencyKey: (event) => `${event.data.clientId}:${event.data.moveIn}`,
+}, ({ event, step }) => {
+  step.retrieve("Search supplier directory", {
+    id: "n2",
+    sourceIds: ["ks_01kbqz3t5ee8j9w0r5w1y2z304"],
+    query: `${event.data.city} ${event.data.budget}`,
+    topK: 8,
+  });
+  const shortlistThreeSuppliers = step.agent("Shortlist three suppliers", {
+    id: "n3",
+    agentId: "ag_01kbqz3t5ee8j9w0r5w1y2z307",
+    instruction: "Shortlist three with trade-offs.",
+    decisions: ["shortlisted"],
+    outputSchema: {
+      type: "object",
+      properties: {
+        shortlist: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3 },
+      },
+      required: ["shortlist"],
+    },
+  });
+  step.approval("Account manager approval", {
+    id: "n4",
+    title: "Quote ready for review",
+    role: "approver",
+    sla: "PT2H",
+  }, {
+    approved: () => {
+      step.emit("Publish quote to client portal", {
+        id: "n5",
+        event: "ngn.quote.ready",
+        data: {
+          city: event.data.city,
+          clientId: event.data.clientId,
+          options: shortlistThreeSuppliers.shortlist,
+        },
+      });
+    },
+    // No rejected branch: a rejection ends the run as rejected.
+  });
+});

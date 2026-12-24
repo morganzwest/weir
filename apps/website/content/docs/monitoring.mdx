@@ -1,0 +1,424 @@
+export const meta = {
+  description: 'Watch events and runs as they happen, understand run states, recover failed and stuck runs, follow live updates, and track notifications, usage, model spend and spend alerts.',
+  updated: '2026-12-14',
+};
+
+This page explains how to watch what your workspace is doing and how to act when something goes wrong, in the console or through the API. It is for operations leads, Builders and Admins who keep flows and agents running, and for developers who connect monitoring tools.
+
+Weir stores every event, run, step and approval, and writes every state change to the [audit trail](/docs/audit-trail). The console updates live, within a couple of seconds of anything happening.
+
+## Where to look
+
+The **Operate** section of the console holds the five pages you use day to day. Choose **Operate** in the rail to see them in the side panel. The rail's Operate icon shows how many approvals and hand-offs are waiting, even when the panel is hidden, and **Runs** shows how many runs failed in the last 24 hours.
+
+| Page | Use it to |
+|---|---|
+| **Overview** | See the health of the workspace at a glance: problems first, then runs, flows, agents and spend, traffic, integrations, and what needs a person. |
+| **Events** | Follow every event that reached the gateway, accepted or blocked, and why. |
+| **Runs** | Find runs by state, flow or content, and open one to see each step. |
+| **Approvals** | Decide what is waiting for a person. See [Approvals](/docs/approvals). |
+| **Hand-offs** | See the conversations handed to your team, and give them back to the agent. See [Hand-offs](/docs/hand-offs). |
+
+The **Audit ledger** page, under **Govern**, is the permanent record behind all of them. The bell at the foot of the rail collects the [notifications](#notifications) that need your attention.
+
+### Reading times
+
+Lists that say when something last happened use a short relative form: `just now`, `40s ago`, `12m ago`, `2h ago`, `3d ago`. These lists include flows, API keys, webhooks, members, knowledge sources, guardrail changes, the Overview and the bell. To see the full date and time in your organisation's time zone, hover over the time.
+
+The **Events** table shows the clock time for today, `Yesterday, HH:mm` for yesterday, and the date and time before that. Hover over it for the full timestamp.
+
+## The Overview
+
+The **Overview** is the first page of every workspace. Every figure comes from your workspace's own data. Until your organisation finishes setting up, a **Finish setting up Weir** card at the top shows the setup guide's progress and next step. See [The setup guide](/docs#the-setup-guide).
+
+### Views and time range
+
+At the top of the page, select a saved view and a time range. Both are part of the page address, for example `?view=finance&range=7d`, so you can bookmark or share them.
+
+| View | Shows |
+|---|---|
+| **Operations** (default) | Every widget: runs, flows, agents, money, traffic, integrations, knowledge, the ledger and live activity. |
+| **Finance** | Agents with spend against budget, budget used, events by source, the event funnel, runs per hour, guardrails and the ledger. |
+| **Agents** | Runs and **Needs a person**, agents, budget used, Jev decisions, guardrails, knowledge sync, live activity and recent runs. |
+
+The time ranges are **Today** and **Last 24 hours** (in hours) and **Last 7 days** (in days), in your organisation's time zone. The **Live** indicator shows whether the page is receiving updates.
+
+### Problem strips
+
+When something needs attention, strips at the top of the page say what is wrong and link to the fix:
+
+- A failing flow: at least one run failed in the last hour, and fewer than 80% of the flow's runs that finished in that hour succeeded. The strip names the step and the error.
+- A connection or knowledge source in error.
+- Approvals and hand-offs waiting, with the oldest wait.
+
+Widgets with a problem move ahead of the others.
+
+### Key figures
+
+Six tiles show the workspace's key figures. Each tile has a small trend line over the range and opens the matching page.
+
+| Tile | Shows |
+|---|---|
+| **Events per minute** | Events over the last 15 minutes, compared with the 15 minutes before. |
+| **Active runs** | Runs that are running or waiting, with how many are waiting. |
+| **Success, this hour** | Runs that ended in the last hour, compared with the whole range. Turns red below the 95% target. |
+| **p95 duration** | The 95th percentile duration of finished runs in the range, with the median. Turns amber when the latest period is half as slow again. |
+| **Needs a person** | Approvals pending and hand-offs open, with the oldest wait. |
+| **Agent spend** | Spend today against the sum of your model agents' daily budgets. Turns amber at 80% and red at 100%. |
+
+A run counts as a success when it completed, or when an approver rejected it (a correct outcome). Failures count against the rate. Cancelled runs and test runs are left out. "Today" starts at midnight in your organisation's time zone.
+
+### Widgets
+
+The Overview can show these widgets, depending on the view:
+
+- **Runs and success rate**: runs per hour (or day) stacked by outcome, with the success rate per period against the 95% target. Also shows the busiest period, retried steps, cancelled runs and the share started by agents.
+- **Needs a person**: the four oldest approvals with **Approve** and **Reject**, and the open hand-offs. Rejecting asks for a reason, as on the **Approvals** page.
+- **Flow health**: each published flow's runs, success rate, p95 duration and the step that failed most, failing flows first.
+- **Recent runs**: the latest runs, with who or what started them.
+- **Agents**: each agent's replies, contract calls and hand-off rate today, with spend against its daily budget.
+- **Budget used**: spend this month against your workspace's monthly spend alert, or spend today against the daily budgets when there's no monthly alert.
+- **Guardrails**: interventions in the range (runs held for a person, personal data masked before a model saw it, and events blocked), compared with the period before.
+- **Ledger integrity**: entries in the range, the result of the last integrity check, and the chain's head. To run a check, use the **Audit ledger** page.
+- **Events by source**, **Gateway blocks by reason** (the check that refused each blocked event), and the **Event funnel** from events received to runs that succeeded.
+- **Integrations health**: model providers, MCP connections, HubSpot and Teams, problems first.
+- **Live activity**: the latest ledger entries as they're recorded.
+- **Runs per hour**: the last 7 days, as a heat strip.
+- **Jev decisions**: once you have decision agents or Jev decision steps, how many decisions Jev made, its average confidence, a confidence histogram, and the rule that decided most turns.
+- **Knowledge sync**: each source's state, with sync problems first.
+
+Lists hold still while your pointer is over them, and new rows flash once. Figures refresh live as traffic arrives, and at least once a minute on a quiet workspace so that the time windows keep moving.
+
+## Follow events
+
+The **Events** page lists every event the gateway received, newest first. Each event has one of two outcomes:
+
+- **Accepted**: the event went on to start runs or agent turns, or to resume waiting runs.
+- **Blocked**: a gateway check refused the event, and nothing ran.
+
+To narrow the list, search across the event name, ID, correlation ID and payload, or filter by source (agents, flows, inbound, schedules or people), event name and status. While the stream is busy, click **Pause stream** to freeze the list so you can read it. A banner counts what arrived since. To catch up, click **Resume stream**.
+
+To see an event's details, select it. The event's sheet has these sections:
+
+- **Overview**: the source, correlation and causation, the idempotency key, the contract and version it was checked against, and every gateway check marked **Passed**, **Failed** or **Skipped**.
+- **Payload**: the event data.
+- **Causation trace**: the chain of events, agent turns and runs this event belongs to.
+- **What it triggered**: the runs and agent turns it started, including duplicates the router skipped.
+
+A blocked event's failed check says exactly why it was blocked, for example a schema error, a missing grant, the rate limit or the hop limit. For each check, see [Events](/docs/events).
+
+## Find and inspect runs
+
+The **Runs** page has a tab for each group of states, each with a count:
+
+| Tab | Shows runs that are |
+|---|---|
+| **All** | In any state |
+| **Running** | Queued or running |
+| **Waiting** | Paused for an approval, an event or their child runs |
+| **Completed** | Completed |
+| **Failed** | Failed, rejected or cancelled |
+
+To narrow the list, filter by flow, or search for a run ID, a correlation ID, or anything in the trigger event's payload, such as a reservation reference like `HH-24811`. Test runs are hidden unless you turn on **Include test runs**.
+
+Each row shows the flow, its version and trigger event, when the run started, how long it has taken (ticking for active runs) and its agent cost. New runs appear at the top and flash once. Rows never move while your pointer or keyboard focus is in the table. On a narrow screen, such as a phone, the list shows only the flow and the status; open a run for the rest.
+
+### Run states
+
+A run is always in one of these states:
+
+| State | Meaning |
+|---|---|
+| `queued` | Created and waiting to start, usually because the flow is at its concurrency limit. Queued runs start in arrival order. |
+| `running` | A step is executing, retrying or sleeping in a delay. |
+| `waiting` | Paused at an approval step or a wait step, or at a **Run flow** or **For each** step until the runs it started finish. A waiting run uses no compute. |
+| `completed` | Reached the end of the flow. |
+| `failed` | A step failed after its last retry, or the run hit its timeout or a guardrail such as the run token budget. |
+| `rejected` | An approver rejected it, and the approval step had no `rejected` branch. |
+| `cancelled` | A person or an API key cancelled it, or the run that started it ended while waiting for it. |
+
+Each step has its own state: `running`, `retrying` (waiting for its next attempt), `waiting`, `completed`, `failed` or `skipped`. When a manual retry reuses a completed step, the step is marked as memoised: it wasn't executed again.
+
+### The run page
+
+When you open a run, the page shows the following:
+
+- **The header**: the status, the flow, and the version the run is pinned to, with **Open flow**. A run started by a **Run flow** or **For each** step also shows **Started by**, with a link to the run that started it.
+- **Alerts** when the run needs something: "Waiting for a person" with the approval's title and SLA, "Awaiting" an event with its time-out, "Waiting for other flows" with how many of the runs it started are still going, or the error of a failed run.
+- **Key figures**: duration, steps, model tokens and cost.
+- **The step timeline**, with a small Gantt bar for each step and the number of attempts when a step was retried.
+- **Step detail**: the step's **Input**, **Output** and **Logs**. For agent steps, **Agent reasoning** shows the decision, the reason and the knowledge it used.
+- **Child runs**: the runs that this run's **Run flow** and **For each** steps started, each with its status, a link, the step, the item and the attempt. See [Calling other flows](/docs/flows#calling-other-flows).
+- **The causation trace** and the **ledger entries** for the run, its steps and its approvals.
+
+Everything on the page is live, so you can watch a run move step by step.
+
+### When a model provider fails
+
+When an agent step or an agent turn fails because of the model provider, the error names the provider, the reason, and what to do next. The same messages appear in a run's step detail, in a failed Playground turn, and in the **Test retrieval** card on the **Knowledge** page. Test retrieval names the embedding provider and says "embedding request" where an agent says "model request".
+
+| Reason | Message (for example, with Anthropic) |
+|---|---|
+| The key was refused | Anthropic refused the API key. Check it in Settings, Providers. |
+| The account is over its quota | Anthropic says the account is over its limit. Try again later or raise the limit with Anthropic. |
+| Rate limited | Anthropic is limiting requests right now. Try again in a moment. |
+| The provider is down or overloaded | Anthropic is unavailable right now. Try again in a moment. |
+| No answer in time | Anthropic did not answer in time. Try again in a moment. |
+| The request was refused | Anthropic rejected the model request (HTTP 400). |
+| An answer Weir couldn't read | Anthropic sent an answer Weir could not read. Try again in a moment. |
+
+Wherever the console shows these messages, **Settings, Providers** links to **Settings > Model providers**, so an Owner or Admin can fix a refused key in one click. A key that Weir can no longer decrypt shows "The Anthropic key can't be opened. Ask an admin to enter it again in Settings, Providers." The messages never include the provider's own error text, which can echo your prompt.
+
+Rate limits, outages, time-outs and unreadable answers are temporary, so Weir retries the step under its retry settings before the run fails. Weir doesn't retry a refused key, an exhausted quota or a refused request. Fix the cause, then click **Retry from failed step**.
+
+For knowledge, a document whose embedding failed because the key was refused or the account is over its limit says so on the **Knowledge** page. A banner names the provider until you fix the key and re-index the sources that failed. See [Knowledge sources](/docs/knowledge-sources#troubleshooting).
+
+## Retries, time-outs and concurrency
+
+Weir retries a failed step automatically before it fails the run. A step gets the number of retries set on the step, or else the flow's **Retries** setting (0 to 10).
+
+Attempts back off exponentially from 1 second (1, 2, 4, 8 seconds and so on, up to 5 minutes), with a random jitter of plus or minus 20%. The jitter means that a recovering service isn't hit by every run at once. While it waits, the step shows `retrying`, and each retry is written to the ledger as `step.retry`.
+
+Steps with side effects pass an idempotency key to the systems they call. The key is made of the run, the step and the attempt. If a crash interrupts a step and Weir executes it again, a connector that honours the key doesn't charge or message twice.
+
+Two flow settings limit a run as a whole:
+
+- **Timeout** (1 to 527,040 minutes): the run fails with "Run timed out after `{n}` min" when it has been going for longer than this. Time spent waiting for approvals, events, delays and the runs it started counts.
+- **Concurrency** (1 to 1,000): how many runs of the flow may be running or waiting at once. Extra runs stay `queued` and start in order as others finish.
+
+## Retry, cancel or replay a run
+
+On a run's page, members with the Owner, Admin or Builder role see the actions that fit the run's state:
+
+| Action | Available when | What it does |
+|---|---|---|
+| **Retry from failed step** | The run failed. | Re-runs only the failed step, with a fresh set of retries. Completed steps are reused, not repeated. The run goes back to `queued`, then continues on its original version. |
+| **Cancel run** | The run is queued, running or waiting. | Stops the run at its current step. Completed steps aren't rolled back, any pending approval is withdrawn, and runs it started and is waiting for are cancelled too. Asks for confirmation. |
+| **Replay on v`{n}`** | The run has finished. | Starts a new run with the same trigger payload, pinned to the current published version. Side effects such as messages and refunds happen again, so it asks for confirmation. |
+
+### Retry or cancel through the API
+
+You can also retry and cancel runs through the API, with a key that has the `runs:write` scope. Replay is available in the console only.
+
+The following examples find failed runs of one flow, retry them, and cancel a run. Replace `WEIR_API_KEY` with your API key, and the flow and run IDs with your own.
+
+<CodeTabs label="Client">
+
+```bash tab=curl
+# Find failed runs of one flow
+curl "https://api.weir.morganwest.me/v1/runs?status=failed&flowId=flw_01jf3m7d2a…" \
+  -H "Authorization: Bearer $WEIR_API_KEY"
+
+# Retry one from its failed step
+curl -X POST "https://api.weir.morganwest.me/v1/runs/run_01jf9c4w8e…/retry" \
+  -H "Authorization: Bearer $WEIR_API_KEY"
+# {"runId":"run_01jf9c4w8e…","status":"queued"}
+
+# Cancel a run that is stuck waiting
+curl -X POST "https://api.weir.morganwest.me/v1/runs/run_01jf9d1x3b…/cancel" \
+  -H "Authorization: Bearer $WEIR_API_KEY"
+# {"runId":"run_01jf9d1x3b…","status":"cancelled"}
+```
+
+```ts tab=TypeScript title="retry-failed.ts"
+import { WeirClient } from '@weirlabs/sdk';
+
+const weir = new WeirClient({
+  apiKey: process.env.WEIR_API_KEY!,
+  baseUrl: 'https://api.weir.morganwest.me',
+});
+
+// Every failed live run of one flow, page by page
+for await (const run of weir.runs.all({ status: 'failed', flowId: 'flw_01jf3m7d2a…' })) {
+  console.log(run.id, run.error);
+  const result = await weir.runs.retry(run.id);
+  console.log(result.status); // 'queued'
+}
+```
+
+</CodeTabs>
+
+Retrying a run that hasn't failed, or cancelling a run that has already finished, returns `409`. See [Retry a run](/api-reference#retry-run) and [Cancel a run](/api-reference#cancel-run).
+
+## Follow live updates
+
+The console's live indicator, at the foot of the side panel, shows **Live** with a green dot while updates are flowing. Otherwise it shows **Connecting** or **Reconnecting** with a grey dot. It reconnects on its own and catches up on anything it missed, so you never need to refresh a page to see new activity.
+
+Your own systems can follow the same feed. `GET /v1/stream` is a Server-Sent Events stream of the workspace's ledger, sent as IDs. When you receive a message, fetch the details you need through the normal endpoints.
+
+The following command follows run and approval updates:
+
+```bash
+curl -N "https://api.weir.morganwest.me/v1/stream?topics=runs,approvals" \
+  -H "Authorization: Bearer $WEIR_API_KEY"
+```
+
+The stream starts with a `ready` message, then sends one message for each new entry:
+
+```text title="What arrives"
+retry: 3000
+
+id: 4182
+event: ready
+data: {"workspaceId":"ws_01jf2a…","topics":["runs","approvals"],"head":4182,"resumed":false}
+
+id: 4185
+event: runs
+data: {"seq":4185,"type":"run.failed","subject":{"kind":"run","id":"run_01jf9c4w8e…"},"correlationId":"cor_01jf9c4v…","ts":"2026-12-08T10:41:07.214Z"}
+
+: keep-alive
+```
+
+API keys can follow these topics:
+
+| Topic | Carries | Key scope |
+|---|---|---|
+| `events` | Event entries | `runs:read` |
+| `runs` | Run and step entries | `runs:read` |
+| `approvals` | Approval entries | `runs:read` or `approvals:write` |
+| `ledger` | Every entry | `ledger:read` |
+
+If you leave out `topics`, you get every topic your key may read. The console also follows `knowledge` (knowledge sources), `notifications` (your bell) and `replies` ([replies written live](/docs/agents#replies-written-live), by turn ID). API keys can't follow these three.
+
+The stream also works like this:
+
+- **Resume.** Send the last `id` you processed as the `Last-Event-ID` header, or as the `lastEventId` query parameter. If you're no more than 1,000 entries behind, Weir replays what you missed. Otherwise it sends `reset` and continues from the latest entry, and you should fetch again whatever you show.
+- **Heartbeats.** A comment arrives every 15 seconds. A connection that stays silent much longer than that is dead, so reconnect.
+- **Access checks.** Weir checks access again about once a minute while the stream is open. Revoking the key or removing its scope ends the stream.
+- **Limits.** Each key may hold 25 open streams at once. More return `429`.
+
+For the full reference, see [Follow live updates](/api-reference#stream-live-updates).
+
+## Notifications
+
+The bell at the foot of the rail (at the top on a phone) collects seven kinds of notification. Weir sends each one only to the members who need it:
+
+| Notification | When | Who gets it |
+|---|---|---|
+| Approval needed | A run reaches an approval step. | Members whose role may decide that approval. |
+| Run failed | A live run ends `failed`, for any reason. | Owners, Admins and Builders. |
+| Guardrail blocked an event | The gateway blocks an event. | Owners and Admins. |
+| Approval past SLA | An approval is still pending after its SLA. | Owners and Admins. |
+| Approval delegated to you | Someone delegates a pending approval to you. | The member it was delegated to. |
+| Spend alert | A [spend alert](#spend-alerts) reaches its amount or its share of a daily budget. | Owners and Admins. |
+| Hand-off needed | An agent or flow hands a conversation to your team. | The role chosen in the workspace's hand-off settings and the roles above it (Approvers, Admins and Owners by default). See [Hand-offs](/docs/hand-offs#the-bell). |
+
+To open what a notification is about, select it. This marks it read and opens the approval, hand-off, run, event or spend alert. To mark all your notifications in the current workspace as read, click **Mark all read**.
+
+Repeats are grouped: a burst of events blocked by the same check is one unread item, not hundreds. Test runs and test events never notify. Notifications are deleted after 90 days.
+
+The three approval notifications also reach the colleague covering for a member who is away. Each member can choose to get them by email or as browser alerts on their computer or phone, in **Notifications** in the account menu. See [Email and browser alerts](/docs/approvals#email-and-browser-alerts) and [Out-of-office cover](/docs/approvals#out-of-office-cover). Hand-offs, failed runs, blocked events and spend alerts aren't sent by email or browser alert.
+
+Owners and Admins can also post notices to a Microsoft Teams channel: approvals needed, decided or past their SLA, hand-offs, failed runs, blocked events and spend alerts. Each arrives as a card with an **Open in Weir** button. See [Microsoft Teams](/docs/microsoft-teams).
+
+## Usage and cost
+
+Weir shows what your automation consumes at three levels: per run, per agent and per organisation.
+
+**Per run.** The **Runs** list and each run page show the run's model tokens and agent cost. Costs are calculated from each provider's list price for the model, in pounds sterling.
+
+**Per agent.** An agent's **Activity** tab lists its turns and flow steps with their cost. Under each turn's message, it lists the tools the turn called, in order. A turn's cost includes every model call it made between tool calls. The agent's **Tests** tab shows the cost of each test run (see [Agent tests](/docs/agents#agent-tests)). Samples written with [How this sounds](/docs/agents#how-this-sounds) aren't listed there, but their cost counts towards the agent's spend today.
+
+Each agent has a daily budget, and test runs count towards it. When an agent's spend for the day reaches its budget, the gateway refuses its further contract calls until midnight in your organisation's time zone. Owners, Admins and Builders can change budgets on the **Guardrails** page.
+
+**Per organisation.** **Settings > Billing and usage** shows **Usage this month**: events received, runs, step executions, model tokens (including How this sounds samples) and ledger storage. Usage is counted nightly, so the figures can be up to a day old. It resets on the 1st of the month in your organisation's time zone. Test traffic isn't counted. Your providers bill model tokens on your own keys; Weir shows the count so that you can reconcile.
+
+### Model spend
+
+**Model spend**, a tab of **Settings > Billing and usage**, shows what agent conversations and flow agent steps cost on your providers' keys, by day in your organisation's time zone. Every member can see it.
+
+Model spend counts what daily budgets count: agent turns and flow agent steps (including test runs and the Playground), [How this sounds](/docs/agents#how-this-sounds) samples, and [agent tests](/docs/agents#agent-tests). **Usage this month** leaves test traffic out, so the two figures can differ.
+
+To change what the section shows, select **30 days** or **90 days**, and **All workspaces** or one workspace. Archived workspaces are marked "(archived)". The page's address keeps your choice, for example `?range=90&workspace=ws_01jf2a…`, so you can bookmark or share a view.
+
+| Part | Shows |
+|---|---|
+| Totals | Total spend, including samples and agent tests; the spend and number of agent turns; the spend and number of flow agent steps; and tokens in and out. |
+| Spend by day | Daily spend stacked by workspace, or by agent when you select one workspace. The four largest are named, and the rest are added up in grey as "Other workspaces" or "Other agents". |
+| Agent turns and flow agent steps | Two lines, day by day: what conversation turns cost against what agent steps in flows cost. |
+| Top agents | The 10 agents that spent the most, with their turns, steps, tokens in and out, and spend. A deleted agent is marked **Deleted**. |
+| By provider and model | Calls, tokens in and out, and spend for each model. |
+| By workspace | Calls, tokens in and out, and spend for each workspace. Shown with **All workspaces** when more than one workspace has spend. |
+
+Each chart has a legend. To see a chart's figures for every day with spend, newest first, click **Show as a table**. With no spend in the period, the section says "No model spend in this period".
+
+Today and the two days before are read live from agent turns and runs, so today's figures are current. Older days come from the nightly usage count, which keeps a daily total for each workspace, agent and model. These totals remain after retention clears old run payloads. Each nightly count also recounts the last seven days, so a late model call or a missed night is corrected the next night. Days are filed in your organisation's time zone when they're counted, so changing the time zone later doesn't move older days.
+
+### Spend alerts
+
+A spend alert tells Owners and Admins when spend runs high, before a daily budget stops an agent or a provider's bill surprises you. Alerts are on the **Spend alerts** tab of **Settings > Billing and usage**. Owners and Admins add, edit, pause and delete them. Every member can see them and where they stand.
+
+To add a spend alert:
+
+1. In **Settings > Billing and usage**, open the **Spend alerts** tab and click **Add spend alert**.
+2. In **Workspace**, select the workspace.
+3. In **Agent**, select **All agents in the workspace** or one agent.
+4. Select when to tell, from the options in the following table.
+5. Enter the **Amount in pounds**, or the **Share of the daily budget (%)**.
+6. Click **Add alert**.
+
+| Option | Tells when | Limit |
+|---|---|---|
+| **Daily spend reaches an amount** | Spend today reaches the amount. | £0.01 to £1,000,000 |
+| **Monthly spend reaches an amount** | Spend this month reaches the amount. | £0.01 to £1,000,000 |
+| **Spend today reaches a share of the daily budget** | One agent's spend today reaches that share of its daily budget. Needs an agent. | 1% to 100%; starts at 80% |
+
+"Today" and "this month" are the calendar day and month in your organisation's time zone. Spend is counted as in [Model spend](#model-spend). A workspace can have up to 50 alerts.
+
+Weir checks active alerts every five minutes, so a notification can arrive up to five minutes after spend reaches the limit. Each alert tells at most once a day, or once a month for a monthly amount. When an alert is reached:
+
+- Every active Owner and Admin gets a **Spend alert** notification in the bell. It's titled with the agent or workspace, such as "Spend alert: Concierge", and says, for example, "Spend today reached £52.10. The alert is set at £50.00 a day." A budget share says, for example, "Spend today reached £8.15, 81% of the £10.00 daily budget. The alert is set at 80%."
+- Teams channels in the alert's workspace that hear **Spend alert reached** get a card with the same text. See [Microsoft Teams](/docs/microsoft-teams).
+
+Selecting the notification opens **Settings > Billing and usage** with the alert highlighted.
+
+Each alert in the list shows what it watches, the spend so far today or this month (or against the agent's daily budget), when it was last reached, and a status: **Active**, **Reached**, **Paused** or **Agent deleted**. To manage an alert, use these actions:
+
+- **Edit** changes the amount, the share or when it tells. What an alert watches is fixed: to watch another workspace or agent, add another alert. An edited alert can tell again in the same day or month.
+- **Pause** stops an alert from telling until you click **Resume**.
+- **Delete** asks for confirmation. Notifications the alert already sent stay in the bell.
+
+Paused alerts, alerts on archived workspaces, and alerts whose agent was deleted never tell. Adding, changing, pausing, resuming and deleting an alert are recorded on the [audit trail](/docs/audit-trail) as `spend_alert.created`, `spend_alert.updated` and `spend_alert.deleted`. The entries name the agent or workspace, never a person.
+
+### Invoices
+
+Owners and Admins see **Invoices** on **Settings > Billing and usage**. Each invoice shows its number, issue date, amount and status: **Issued**, **Paid** or **Void**. Finance emails each invoice to the Owners.
+
+To save a PDF copy of an invoice, click the download button on its row. The file is named `weir-invoice-{number}.pdf`. Weir makes it when you ask, from the invoice record. It holds your organisation's name, the invoice number, issue date and status, one line for the Weir subscription and its period, the total, and the amount due (nothing when the invoice is paid or void). Amounts are in pounds sterling. The emailed invoice remains the document of record.
+
+## API limits for monitoring tools
+
+If you poll the API from a dashboard or a script, stay within these limits:
+
+| Request | Limit |
+|---|---|
+| Reads, run actions and approval decisions | 300 requests a minute per API key |
+| Ledger verification (`POST /v1/ledger/verify`, which recomputes the whole chain) | 6 an hour per workspace |
+
+Every limited response carries `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`. Over the limit, you get `429` with `Retry-After`. The TypeScript SDK waits and retries for you. For anything near real time, follow the [live stream](#follow-live-updates) instead of polling.
+
+## How Weir watches the platform
+
+Behind your workspace, Weir's services are traced end to end with OpenTelemetry. This covers the API, the engine, the code sandbox and every model provider call. Logs and traces are correlated by trace ID and correlation ID. Personal data and secrets are removed from logs and span attributes before they leave the process.
+
+Platform metrics are named `weir_*`. They carry no tenant IDs. Examples include:
+
+- `weir_events_total` (accepted and blocked)
+- `weir_gateway_duration_ms`
+- `weir_runs_finished_total`, by status
+- `weir_step_duration_ms`
+- `weir_provider_duration_ms`, by provider, model and outcome
+- `weir_agent_tokens_total`
+
+A streamed model call counts in the same metrics. Its trace span also records how long the first text took to arrive (a number, never the text). Alerts watch queue backlogs, the API error rate, model provider error rates, spikes in failed runs, disk usage, database connections, and the age of the last backup.
+
+Weir deploys continuously. Each change to the main branch is built, its container images are scanned for vulnerabilities, and it's deployed and smoke-tested. A failed deploy rolls back to the last healthy release.
+
+## What's next
+
+<Cards>
+<Card href="/docs/audit-trail" title="Audit trail" icon="book">Read and verify the permanent record behind every page.</Card>
+<Card href="/docs/versions-and-rollbacks" title="Versions and rollbacks" icon="branch">Learn which version a run follows.</Card>
+<Card href="/api-reference#list-runs" title="List runs" icon="terminal">Filter runs from your own tools.</Card>
+<Card href="/docs/approvals" title="Approvals" icon="bell">Set SLAs and work the approvals inbox.</Card>
+</Cards>

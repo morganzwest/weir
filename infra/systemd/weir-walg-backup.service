@@ -1,0 +1,19 @@
+# Nightly WAL-G base backup and 35-day retention (NFR-05, T0.6).
+# Installed root-owned to /etc/systemd/system by host-bootstrap (bootstrap.sh), never by a release
+# (ADR 0002 section 6); triggered by weir-walg-backup.timer, which weir-deploy enables.
+# Run by hand: systemctl start weir-walg-backup.service; logs: journalctl -u weir-walg-backup
+[Unit]
+Description=Weir nightly Postgres base backup (WAL-G to S3-compatible storage)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weir
+# --no-deps: never start or recreate postgres from a backup job.
+ExecStart=/usr/bin/docker compose --profile backup run --rm --no-deps walg
+TimeoutStartSec=6h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

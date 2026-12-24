@@ -1,0 +1,54 @@
+import { flow, event } from "@weirlabs/sdk";
+
+// Contractor dispatch · v1
+// Listens for dispatch requests, picks the approved contractor and slot that meets the SLA, books them and confirms back.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Contractor dispatch",
+  trigger: event("maintenance.dispatch.requested"),
+  retries: 4,
+  timeout: "30m",
+  concurrency: 10,
+  idempotencyKey: (event) => event.id,
+}, ({ event, step }) => {
+  step.retrieve("Look up SLA and contractors", {
+    id: "n2",
+    sourceIds: ["ks_01kbqz3t5ee8j9w0r5w1y2z301"],
+    query: `${event.data.category} ${event.data.severity}`,
+    topK: 3,
+  });
+  const chooseContractorAndSlot = step.agent("Choose contractor and slot", {
+    id: "n3",
+    agentId: "ag_01kbqz3t5ee8j9w0r5w1y2z302",
+    instruction: "Pick the approved contractor and the earliest slot inside the SLA.",
+    decisions: ["booked"],
+    outputSchema: {
+      type: "object",
+      properties: { contractor: { type: "string" }, eta: { type: "string" } },
+      required: ["contractor", "eta"],
+    },
+  });
+  step.http("Book contractor by SMS", {
+    id: "n4",
+    method: "POST",
+    url: "https://api.sms-gateway.example/v1/messages",
+    connectionId: "conn_sms_gateway",
+    headers: { "Content-Type": "application/json" },
+    body: `{
+  "contractor": "${chooseContractorAndSlot.contractor}",
+  "slot": "${chooseContractorAndSlot.eta}",
+  "workOrderId": "${event.data.workOrderId}",
+  "unit": "${event.data.unit}"
+}`,
+  });
+  step.emit("Confirm dispatch", {
+    id: "n5",
+    event: "maintenance.dispatch.confirmed",
+    data: {
+      contractor: chooseContractorAndSlot.contractor,
+      conversationId: event.data.conversationId,
+      eta: chooseContractorAndSlot.eta,
+      workOrderId: event.data.workOrderId,
+    },
+  });
+});

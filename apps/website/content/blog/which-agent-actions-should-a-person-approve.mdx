@@ -1,0 +1,131 @@
+export const meta = {
+  title: 'Which agent actions should a person approve?',
+  description: 'Approve an AI agent\'s action when it is hard to undo, costs more than you would write off, or commits you to someone outside. A practical way to draw the line.',
+  summary: 'Approving everything trains people to click approve without reading. Four questions sort any action into "act alone" or "ask first", with worked examples, thresholds and how to keep approvals quick to decide.',
+  category: 'Operations',
+  date: '2026-12-13',
+  updated: '2026-12-13',
+  author: 'Morgan West',
+  faq: [
+    {
+      q: 'What does human in the loop mean for AI agents?',
+      a: 'It means the agent prepares an action but a person decides whether it goes ahead. The run pauses, the person sees the request, the facts and the agent\'s recommendation, and approves or rejects it. The agent cannot skip the step.',
+    },
+    {
+      q: 'Should every action an AI agent takes need approval at first?',
+      a: 'No. Approving everything produces a long queue of routine requests, and people start approving without reading. Start by approving actions that are hard to undo, expensive or visible outside the company, and let the agent act alone on cheap, reversible ones.',
+    },
+    {
+      q: 'What should happen when nobody approves in time?',
+      a: 'Escalate, but do not approve automatically: an approval that is granted when nobody looks protects nothing. Flag it as late, tell a manager, let someone delegate it, and design what the guest or customer hears if the request ends without a decision.',
+    },
+    {
+      q: 'Can a rule or another system approve routine requests?',
+      a: 'Yes, if the rule is one you would sign off on, such as approving refunds under £10 for confirmed bookings. Keep that rule in code you can review, record which rule approved each request, and keep higher-risk approvals for people.',
+    },
+  ],
+};
+
+Ask a person to approve an agent's action when it is hard to undo, costs more than you would happily write off, or commits you to something a guest, tenant or supplier will hold you to. Let the agent act alone when a mistake is cheap, easy to spot and easy to reverse.
+
+That sounds obvious, but most teams start somewhere else: they approve everything, because it feels safe. This post explains why that backfires, and gives a way to sort actions that you can apply to your own list in an afternoon.
+
+## Approving everything isn't the safe option
+
+When every action needs a yes, the queue fills with requests that are almost always fine: answer a question about parking, log a dripping tap, confirm a late arrival. People learn that the answer is always yes, and they start approving without reading. Security teams know this as alert fatigue. It is the same thing with a different button.
+
+Then the request that matters arrives, a full refund or a cancelled booking, and it gets the same two-second glance as the others. An approval that is always granted tells you nothing. It just adds a delay and a name to the record.
+
+The goal is fewer approvals that each get read properly.
+
+## Four questions that sort any action
+
+For each action your agent can take, answer these:
+
+1. **Can it be undone, and by whom?** A draft can be deleted. A ticket can be closed. A message to a guest can't be unsent, and money that has left the account is hard to get back.
+2. **What does the worst plausible mistake cost?** Not the average case: the realistic bad one. Compare it with the amount you would write off without a meeting.
+3. **Does it leave the building?** An internal note affects your team. A confirmation email, a supplier booking or a change to a guest's stay is a promise to someone outside, and they will hold you to it.
+4. **Can the agent check the facts it depends on?** "The booking exists and is paid" is checkable. "This guest deserves a goodwill gesture" is judgement.
+
+If an action is reversible, cheap, internal and fact-based, let the agent do it. If it fails two or more of the questions, ask a person. Anything in between is where thresholds help.
+
+## Worked examples
+
+The thresholds here are examples, not recommendations. Set your own from what a mistake would cost you.
+
+| Action | Undo? | Worst case | Leaves the building? | Verdict |
+|---|---|---|---|---|
+| Answer a question from the house rules | No, but low stakes | A wrong answer, corrected in the next message | Yes | Act alone, and review a sample each week |
+| Log a maintenance fault | Yes, close the ticket | A wasted visit | No | Act alone |
+| Ask the guest for a photo of the fault | No, but harmless | A mildly annoyed guest | Yes | Act alone |
+| Confirm an early check-in with no fee | Hard, once the guest has planned around it | Guest arrives to an unready apartment | Yes | Approve, unless housekeeping has already marked it ready |
+| Refund up to £10 on a confirmed booking | Hard | £10 | Yes | Act alone, within a daily cap |
+| Refund over £10, or any refund on a disputed stay | Hard | The full amount, plus precedent | Yes | Approve |
+| Book a contractor call-out | Partly, often with a fee | The call-out charge | Yes | Approve |
+| Cancel or shorten a booking | Rarely | Lost revenue and a complaint | Yes | Approve, by a senior role |
+
+Look at where the line falls. Most of what an agent does in a day sits in the top half, and it never waits for anyone. The approvals that remain are the ones where a person's judgement changes the outcome.
+
+## Use risk tiers, not one-off decisions
+
+Deciding action by action doesn't scale, and it drifts. Give every action a risk level once (low, medium or high) and set one rule for the whole team: anything at or above a chosen level waits for a person.
+
+That has two benefits. Moving the line becomes one setting instead of an edit to every workflow. And the rule can be enforced: a workflow that would let a high-risk action through without an approval step simply shouldn't be publishable.
+
+## Make each approval quick to decide
+
+An approver should be able to decide most requests in under a minute. That only happens if the request arrives with everything they need:
+
+- **The request in plain words.** "Early check-in at 12:30 for reservation HH-24811", not a JSON blob.
+- **The facts already checked.** Look up the booking, the payment and the room status before asking, so the approver isn't opening three other systems.
+- **The agent's recommendation and its reason.** "Recommend approve: apartment marked clean at 11:40."
+- **What each answer does.** "If approved: confirm to guest and tell housekeeping. If rejected: offer luggage storage."
+- **Values they can change.** If the agent proposes a £40 refund, let the approver change it to £25 and approve in one step, instead of rejecting and starting again.
+
+Require a reason for every rejection. It becomes the explanation the guest receives, and later it is the evidence of why the decision was made.
+
+## Decide who, and how fast
+
+Each approval needs two more settings.
+
+**Who can decide.** Pick the lowest role that should own the decision. A duty manager can approve an early check-in; cancelling a corporate booking may need a manager above them. The person who built the workflow shouldn't automatically be the person who approves its output.
+
+**How long it can wait.** Set the deadline from the real-world clock. An early check-in request needs an answer in 15 minutes, because the guest is on a train. A supplier quote can wait four hours.
+
+Then decide what happens when the deadline passes. Our view is firm: **never approve automatically on timeout**. If silence counts as yes, the control only works when someone is watching, which is exactly when you need it least. Instead:
+
+- mark the request as late and tell a manager
+- let anyone who can decide hand it to a named colleague
+- set cover for people on holiday, so requests don't sit with someone who is away
+- decide what the guest hears if the request expires, and write that message yourself
+
+## Review the line every month
+
+Your first line will be wrong in places. The decisions themselves tell you where.
+
+- **An action approved almost every time, with no edits.** The approval is probably adding delay and no judgement. Consider a threshold, such as approving automatically under a set amount, or lowering its risk level.
+- **An action where approvers often edit the values.** The approval is doing its job, but the agent's proposal is weak. Fix the instructions or the data the agent sees; don't remove the approval.
+- **An action that is often rejected.** The agent is triggering it in the wrong situations. Tighten the action's description so the model knows when not to call it.
+
+This review only works if every decision is recorded with who made it, how long it took and which values changed. That record matters for audit too. See [Your application logs won't satisfy an auditor](/blog/your-application-logs-wont-satisfy-an-auditor).
+
+## A starting point
+
+<Checklist items={[
+  'Every action the agent can take has a risk level',
+  'One rule decides which levels need a person',
+  'Each approval shows the request, checked facts and the agent\'s recommendation',
+  'Approvers can adjust amounts and messages before approving',
+  'Rejections need a reason, which feeds the reply',
+  'Each approval has a role and a deadline that fits the real world',
+  'Nothing is approved automatically when the deadline passes',
+  'You review approval and edit rates once a month',
+]} />
+
+## How Weir handles this
+
+In Weir, every [contract](/docs/contracts) has a low, medium or high risk tier, and the **Guardrails** page sets which tiers need a person. A flow triggered by a contract at or above that tier must put a **Human approval** step before any step that acts outside Weir, or it can't be published. A read-only lookup may run first, so the approver sees real booking data.
+
+[Approvals](/docs/approvals) carry the context, the agent's recommendation, what happens on each answer, and up to 10 values the approver can change. Each has a role and an SLA. When the SLA passes, Weir marks the approval as past SLA and notifies Owners and Admins, but never decides it automatically. Approvers can delegate, and set out-of-office cover. Every request, decision and delegation is on the audit trail, including which fields were edited.
+
+To build one, follow [Your first approval flow](/guides/your-first-approval-flow).

@@ -1,0 +1,33 @@
+{
+  "name": "@weir/app-sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Code step executor (no DB, no internet)",
+  "type": "module",
+  "scripts": {
+    "dev": "node --no-node-snapshot --watch --env-file-if-exists=../../.env --import tsx src/main.ts",
+    "build": "node build.mjs",
+    "start": "node --no-node-snapshot --enable-source-maps dist/main.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "devDependencies": {
+    "@weir/config": "workspace:*",
+    "@types/node": "catalog:",
+    "tsx": "^4.23.15",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@weir/schemas": "workspace:*",
+    "@weir/telemetry": "workspace:*",
+    "@opentelemetry/api": "catalog:",
+    "esbuild": "^0.28.2",
+    "isolated-vm": "6.2.0",
+    "zod": "catalog:"
+  }
+}

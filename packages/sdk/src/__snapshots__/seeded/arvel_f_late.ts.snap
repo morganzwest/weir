@@ -1,0 +1,21 @@
+import { flow, event } from "@weirlabs/sdk";
+
+// Late check-out request · v1
+// Draft: mirror of early check-in for departures. Not published yet.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Late check-out request",
+  trigger: event("guest.checkout.late_request"),
+  retries: 3,
+  timeout: "30m",
+  concurrency: 20,
+  idempotencyKey: (event) => event.data.reservationId,
+}, ({ event, step }) => {
+  step.record("Look up next arrival", {
+    id: "n2",
+    connector: "pms",
+    op: "get",
+    object: "reservation",
+    key: event.data.unit,
+  });
+});

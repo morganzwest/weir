@@ -1,0 +1,20 @@
+#cloud-config
+# Weir restore drill instance (T8.5, D-174), rendered by infra/terraform/modules/restore-drill.
+# Log: /var/log/weir/restore-drill.log and the instance console. Result: /var/lib/weir/restore-drill/
+# File contents are JSON strings (valid YAML).
+bootcmd:
+  # Hard stop: whatever happens, the instance powers off (and, on AWS, terminates) after this long.
+  - [sh, -c, "shutdown -P +${max_runtime_minutes} 'restore drill time limit' || true"]
+write_files:
+  - path: /etc/weir/restore-drill.env
+    owner: root:root
+    permissions: "0600"
+    content: ${jsonencode(drill_env)}
+%{ for f in files ~}
+  - path: ${f.path}
+    owner: root:root
+    permissions: "0755"
+    content: ${jsonencode(f.content)}
+%{ endfor ~}
+runcmd:
+  - [bash, /usr/local/lib/weir/run-restore-drill.sh]

@@ -1,0 +1,74 @@
+import { flow, event } from "@weirlabs/sdk";
+
+// Demo: booking sync · v1
+// Phase 2 demo: looks up the reservation, prices the stay in code through a connection, books it with the channel manager over HTTPS, raises a work order, confirms on the guest's conversation and tells the follow-up flow.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Demo: booking sync",
+  trigger: event("demo.booking.received"),
+  retries: 3,
+  timeout: "30m",
+  concurrency: 5,
+  idempotencyKey: (event) => event.id,
+}, ({ event, step }) => {
+  step.record("Look up reservation", {
+    id: "n2",
+    connector: "pms",
+    op: "get",
+    object: "reservation",
+    key: event.data.reservationId,
+  });
+  const priceTheStay = step.run("Price the stay", {
+    id: "n3",
+    source: `export default async ({ steps }) => {
+  const reservation = steps["Look up reservation"];
+  const res = await weir.fetch("conn_demo_stub", { method: "GET", path: "/v1/rates", query: { unit: reservation.unit } });
+  if (res.status !== 200) throw new Error("Rates answered " + res.status);
+  const nightlyRate = res.body.nightlyRate;
+  console.log("Priced " + reservation.nights + " nights");
+  return { unit: reservation.unit, nights: reservation.nights, nightlyRate, total: nightlyRate * reservation.nights };
+};
+`,
+    timeoutMs: 5000,
+    connectionIds: ["conn_demo_stub"],
+  });
+  const bookWithChannelManager = step.http("Book with channel manager", {
+    id: "n4",
+    method: "POST",
+    url: `https://demo-stub.example/v1/bookings?fail=${event.data.failFirst}&delayMs=${event.data.delayMs}`,
+    connectionId: "conn_demo_stub",
+    headers: { "Content-Type": "application/json" },
+    body: `{
+  "reservationId": "${event.data.reservationId}",
+  "unit": "${priceTheStay.unit}",
+  "total": ${priceTheStay.total}
+}`,
+  });
+  const raiseTurnoverWorkOrder = step.record("Raise turnover work order", {
+    id: "n5",
+    connector: "work_orders",
+    op: "create",
+    object: "work_order",
+    fields: {
+      bookingRef: bookWithChannelManager.body.bookingRef,
+      category: "turnover",
+      reservationId: event.data.reservationId,
+      unit: priceTheStay.unit,
+    },
+  });
+  step.message("Confirm on the conversation", {
+    id: "n6",
+    channel: "conversation",
+    to: event.data.conversationId,
+    template: `Your stay in ${priceTheStay.unit} is booked. Reference ${bookWithChannelManager.body.bookingRef}.`,
+  });
+  step.emit("Tell the follow-up flow", {
+    id: "n7",
+    event: "demo.booking.synced",
+    data: {
+      bookingRef: bookWithChannelManager.body.bookingRef,
+      reservationId: event.data.reservationId,
+      workOrderId: raiseTurnoverWorkOrder.workOrderId,
+    },
+  });
+});

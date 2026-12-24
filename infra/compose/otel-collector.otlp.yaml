@@ -1,0 +1,151 @@
+# OpenTelemetry Collector config for the production stack (NFR-10, ADR 0002, T8.1, D-176): export
+# traces and metrics to any OTLP/HTTP backend. Selected with OTEL_COLLECTOR_CONFIG=otel-collector.otlp.yaml
+# in .env. Runbook: docs/runbooks/observability.md. Dashboards and alert rules: infra/observability/.
+#   OTEL_BACKEND_ENDPOINT        base URL; the exporter appends /v1/traces, /v1/metrics, /v1/logs
+#                                Grafana Cloud (default): https://otlp-gateway-prod-<region>.grafana.net/otlp
+#                                self-hosted Grafana LGTM / Alloy / any collector: http(s)://<host>:4318
+#   OTEL_BACKEND_AUTHORIZATION   Authorization header value, e.g. "Basic <base64 instance:token>"
+#                                (Grafana Cloud) or "Bearer <token>"; empty when not needed
+#   WEIR_ENVIRONMENT          deployment.environment label on every metric (default production)
+#   WEIR_MONITOR_PASSWORD     password of weir_monitor (pg_monitor only) for the Postgres receiver
+#   POSTGRES_DB                  database the Postgres receiver reads (default weir)
+#
+# Besides what the apps send, the collector itself adds:
+#   - postgresql: server statistics through weir_monitor (no table data, no query text);
+#   - hostmetrics: CPU, memory, load, and disk use of the root volume (seen through the container's
+#     overlay root) and of the Postgres data volume (PGDATA_HOST_PATH mounted read-only at
+#     /hostfs/pgdata, for statfs only; the collector's uid cannot read the files);
+#   - spanmetrics: request rate, errors and duration per service and span (weir_span_*).
+# Units are cleared on every metric so names are the same in Grafana Cloud (Mimir), Prometheus and
+# any backend that appends unit suffixes (D-176). Apps never put PII in span attributes or logs
+# (CLAUDE.md rule 8); nothing here adds any.
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  postgresql:
+    endpoint: postgres:5432
+    transport: tcp
+    username: weir_monitor
+    password: ${env:WEIR_MONITOR_PASSWORD}
+    databases: ["${env:POSTGRES_DB:-weir}"]
+    collection_interval: 60s
+    # Same Docker network, no TLS on the internal network (ADR 0001).
+    tls:
+      insecure: true
+    metrics:
+      # Per-index series are many and rarely read; table size and rows stay.
+      postgresql.index.scans:
+        enabled: false
+      postgresql.index.size:
+        enabled: false
+      postgresql.deadlocks:
+        enabled: true
+      postgresql.temp_files:
+        enabled: true
+      postgresql.wal.delay:
+        enabled: false
+
+  host_metrics:
+    collection_interval: 60s
+    scrapers:
+      cpu:
+        metrics:
+          system.cpu.utilization:
+            enabled: true
+      load: {}
+      memory:
+        metrics:
+          system.memory.utilization:
+            enabled: true
+      # Inside the container `/` is the overlay root (it reports the host's Docker root volume, which
+      # is what fills up) and /hostfs/pgdata the data volume. Both count as virtual to the scraper.
+      filesystem:
+        include_virtual_filesystems: true
+        include_mount_points:
+          mount_points: ["/", "/hostfs/pgdata"]
+          match_type: strict
+        metrics:
+          system.filesystem.utilization:
+            enabled: true
+
+connectors:
+  span_metrics:
+    namespace: weir.span
+    histogram:
+      unit: ms
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s, 30s, 60s]
+    # Bounded attributes only: route patterns (never raw URLs), status codes, provider, error kind.
+    dimensions:
+      - name: http.route
+      - name: http.response.status_code
+      - name: weir.provider
+      - name: error.type
+    metrics_flush_interval: 60s
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 100
+  batch: {}
+  resource/environment:
+    attributes:
+      - key: deployment.environment.name
+        value: ${env:WEIR_ENVIRONMENT:-production}
+        action: upsert
+  # Metric labels the dashboards filter on, and unit-free names (D-176).
+  transform/metrics:
+    error_mode: ignore
+    metric_statements:
+      - context: metric
+        statements:
+          - set(metric.unit, "")
+      - context: datapoint
+        statements:
+          - set(datapoint.attributes["deployment.environment"], resource.attributes["deployment.environment.name"])
+          - set(datapoint.attributes["service.name"], resource.attributes["service.name"]) where datapoint.attributes["service.name"] == nil
+          # The Postgres receiver names the database and table as resource attributes, which most
+          # backends keep out of series labels by default.
+          - set(datapoint.attributes["postgresql.database.name"], resource.attributes["postgresql.database.name"]) where resource.attributes["postgresql.database.name"] != nil
+          - set(datapoint.attributes["postgresql.table.name"], resource.attributes["postgresql.table.name"]) where resource.attributes["postgresql.table.name"] != nil
+
+exporters:
+  otlp_http/backend:
+    endpoint: ${env:OTEL_BACKEND_ENDPOINT}
+    headers:
+      authorization: ${env:OTEL_BACKEND_AUTHORIZATION}
+    compression: gzip
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 300s
+    # Buffers in memory while the backend is unreachable; bounded by memory_limiter above.
+    sending_queue:
+      enabled: true
+      queue_size: 2000
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/environment, batch]
+      exporters: [otlp_http/backend, span_metrics]
+    metrics:
+      receivers: [otlp, postgresql, host_metrics, span_metrics]
+      processors: [memory_limiter, resource/environment, transform/metrics, batch]
+      exporters: [otlp_http/backend]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/environment, batch]
+      exporters: [otlp_http/backend]

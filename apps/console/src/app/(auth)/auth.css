@@ -1,0 +1,217 @@
+/*
+ * Weir sign-in surfaces (.mockups/weir-brand/Sign-in.dc.html, D-AUTH). Scoped to `.weir-auth` so the
+ * console's own tokens are untouched: the shadcn variables are re-pointed at the Weir palette for
+ * the auth pages only, light on :root and Weir dark under .dark. Fonts come from the console's
+ * self-hosted families (no runtime Google calls); the names below are fallbacks.
+ */
+
+.weir-auth {
+  --wa-surface: #ffffff;
+  --wa-ink: #16181d;
+  --wa-muted: #545a68;
+  --wa-line: #cdd1d8;
+  --wa-subtle: #f1f2f4;
+  --wa-field: #ffffff;
+  --wa-accent: #5c7a00;
+  --wa-primary: #16181d;
+  --wa-primary-fg: #e8eaed;
+  --wa-focus: #5c7a00;
+  --wa-field-focus: rgba(92, 122, 0, 0.18);
+  --wa-icon-bg: #16181d;
+  --wa-icon-fg: #e8eaed;
+  --wa-icon-tint: #c6f432;
+  --wa-display: var(--font-heading, "Bricolage Grotesque", system-ui, sans-serif);
+  --wa-body: var(--font-sans, "Hanken Grotesk", system-ui, sans-serif);
+  --wa-mono: var(--font-mono, "Space Mono", ui-monospace, monospace);
+
+  /* shadcn variables the shared primitives read. */
+  --background: var(--wa-surface);
+  --foreground: var(--wa-ink);
+  --card: var(--wa-surface);
+  --card-foreground: var(--wa-ink);
+  --popover: var(--wa-surface);
+  --popover-foreground: var(--wa-ink);
+  --primary: var(--wa-primary);
+  --primary-foreground: var(--wa-primary-fg);
+  --muted: var(--wa-subtle);
+  --muted-foreground: var(--wa-muted);
+  --accent: var(--wa-subtle);
+  --accent-foreground: var(--wa-ink);
+  --border: var(--wa-line);
+  --input: var(--wa-line);
+  --ring: var(--wa-focus);
+
+  background: var(--wa-surface);
+  color: var(--wa-ink);
+  font-family: var(--wa-body);
+}
+
+.dark .weir-auth {
+  --wa-surface: #16181d;
+  --wa-ink: #e8eaed;
+  --wa-muted: #9aa1ae;
+  --wa-line: #3a3f48;
+  --wa-subtle: #22252c;
+  --wa-field: #1c1f25;
+  --wa-accent: #c6f432;
+  --wa-primary: #c6f432;
+  --wa-primary-fg: #16181d;
+  --wa-focus: #c6f432;
+  --wa-field-focus: rgba(198, 244, 50, 0.2);
+  --wa-icon-bg: #c6f432;
+  --wa-icon-fg: #16181d;
+  --wa-icon-tint: #16181d;
+}
+
+.weir-auth ::selection {
+  background: #c6f432;
+  color: #16181d;
+}
+
+.weir-auth h1 {
+  font-family: var(--wa-display);
+  font-weight: 800;
+  font-size: clamp(30px, 8vw, 36px);
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+}
+
+/* Fields: 48 px, 12 px radius, 16 px text; focus is an ink border plus a soft accent ring. */
+.weir-auth .wa-input {
+  height: 48px;
+  border-radius: 12px;
+  padding-inline: 14px;
+  font-size: 16px;
+  background: var(--wa-field);
+  border-color: var(--wa-line);
+  box-shadow: none;
+}
+.weir-auth .wa-input:focus-visible {
+  border-color: var(--wa-ink);
+  box-shadow: 0 0 0 3px var(--wa-field-focus);
+  --tw-ring-shadow: 0 0 #0000;
+}
+.weir-auth .wa-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* Buttons: 50 px pills. Keyboard focus is a 2 px accent outline 2 px out (the mockup's lime on dark). */
+.weir-auth .wa-btn {
+  height: 50px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  padding-inline: 22px;
+}
+.weir-auth .wa-btn-outline {
+  font-weight: 600;
+  background: var(--wa-surface);
+  border-color: var(--wa-line);
+}
+.weir-auth .wa-btn-outline:hover {
+  background: var(--wa-subtle);
+  border-color: var(--wa-muted);
+}
+.weir-auth .wa-btn-primary {
+  transition:
+    transform 0.15s,
+    box-shadow 0.2s,
+    opacity 0.15s;
+}
+.weir-auth .wa-btn-primary:hover:not(:disabled) {
+  background: var(--wa-primary);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px rgba(198, 244, 50, 0.28);
+}
+.weir-auth :is(a, button, [role="checkbox"]):focus-visible {
+  outline: 2px solid var(--wa-focus);
+  outline-offset: 2px;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-ring-offset-shadow: 0 0 #0000;
+}
+
+.weir-auth .wa-link {
+  font-weight: 700;
+  color: var(--wa-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.weir-auth .wa-quiet {
+  font-weight: 600;
+  color: var(--wa-muted);
+  transition: color 0.15s;
+}
+.weir-auth .wa-quiet:hover {
+  color: var(--wa-ink);
+}
+
+.weir-auth .wa-otp {
+  height: 58px;
+  width: 100%;
+  padding-inline: 0;
+  border-radius: 12px;
+  background: var(--wa-field);
+  font-family: var(--wa-mono);
+  font-size: 22px;
+}
+.weir-auth .wa-otp:not(:placeholder-shown),
+.weir-auth .wa-otp[data-filled="true"] {
+  border-color: var(--wa-ink);
+}
+
+.weir-auth .wa-mono {
+  font-family: var(--wa-mono);
+}
+
+/* Each step fades up as it arrives. */
+@keyframes wa-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes wa-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes wa-stack {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  8%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  96%,
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+.weir-auth .wa-step {
+  animation: wa-fade-up 0.35s ease-out;
+}
+.weir-auth .wa-pulse {
+  animation: wa-pulse 1.6s ease-in-out infinite;
+}
+.weir-auth .wa-stack {
+  animation: wa-stack 9s ease-in-out infinite both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .weir-auth *,
+  .weir-auth *::before,
+  .weir-auth *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat every animation. */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat every transition. */
+    transition: none !important;
+  }
+}

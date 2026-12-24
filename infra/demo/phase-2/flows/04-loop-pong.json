@@ -1,0 +1,34 @@
+{
+  "name": "Demo: loop pong",
+  "description": "Phase 2 demo: answers demo.loop.pong with demo.loop.ping. With its partner flow this is a loop that the gateway stops at the hop limit.",
+  "note": "Phase 2 demo flow",
+  "definition": {
+    "schemaVersion": 1,
+    "trigger": { "kind": "event", "name": "demo.loop.pong" },
+    "settings": {
+      "retries": 0,
+      "timeoutMinutes": 10,
+      "concurrency": 5,
+      "idempotency": "{{ event.id }}"
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "name": "Event: demo.loop.pong",
+        "x": 400,
+        "y": 40,
+        "cfg": { "kind": "event", "name": "demo.loop.pong" }
+      },
+      {
+        "id": "n2",
+        "type": "emit",
+        "name": "Answer with ping",
+        "x": 400,
+        "y": 180,
+        "cfg": { "event": "demo.loop.ping", "data": { "round": "{{ event.data.round }}" } }
+      }
+    ],
+    "edges": [{ "id": "n1-n2-out", "from": "n1", "to": "n2", "port": "out" }]
+  }
+}

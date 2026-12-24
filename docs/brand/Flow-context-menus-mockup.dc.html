@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flow builder context menus</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;cursor:pointer}
+.mono{font-family:'Geist Mono',ui-monospace,monospace}
+.mi:hover{background:#f4f4f5}
+.mi.danger:hover{background:#fef2f2}
+</style>
+</helmet>
+<div style="width:1280px;height:800px;box-sizing:border-box;display:flex;flex-direction:column;font-family:Geist,system-ui,sans-serif;font-size:13px;color:#09090b;background:#fafafa;position:relative">
+  <div style="display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid #e4e4e7;background:#fff">
+    <span style="font-weight:600;font-size:14px">Refund request</span>
+    <span style="background:#fef3c7;color:#92400e;border-radius:999px;padding:2px 8px;font-size:12px">Draft changes</span>
+    <span style="flex:1"></span>
+    <span style="color:#71717a;font-size:12px">Preview menu:</span>
+    <sc-for list="{{tabs}}" as="t" hint-placeholder-count="6">
+      <button onClick="{{t.pick}}" style="border:{{t.border}};background:{{t.bg}};color:{{t.fg}};border-radius:999px;padding:4px 10px;font-size:12px">{{t.label}}</button>
+    </sc-for>
+  </div>
+  <div onContextMenu="{{onCanvas}}" onClick="{{close}}" style="flex:1;position:relative;background-image:radial-gradient(#d4d4d8 1px,transparent 1px);background-size:16px 16px;overflow:hidden">
+    <div style="position:absolute;left:24px;bottom:20px;color:#71717a;font-size:12px">Right-click the canvas, a step, the trigger or a connection. Keyboard: Shift+F10 or the Menu key on the focused item.</div>
+    <button onContextMenu="{{onEdge}}" aria-label="Connection from Refund agent to Finance approval" style="position:absolute;left:399px;top:218px;width:6px;height:66px;border:0;padding:0;background:{{edgeColor}};border-radius:3px"></button>
+    <span style="position:absolute;left:413px;top:238px;font-size:11px;color:#71717a;background:#fafafa;padding:0 4px">approved</span>
+    <div style="position:absolute;left:399px;top:128px;width:6px;height:40px;background:#d4d4d8;border-radius:3px"></div>
+    <div style="position:absolute;left:399px;top:334px;width:6px;height:40px;background:#d4d4d8;border-radius:3px"></div>
+    <sc-for list="{{nodes}}" as="n" hint-placeholder-count="4">
+      <button onContextMenu="{{n.ctx}}" onClick="{{n.select}}" style="position:absolute;left:{{n.x}}px;top:{{n.y}}px;width:220px;text-align:left;background:#fff;border:{{n.border}};border-radius:10px;padding:0;box-shadow:{{n.shadow}}">
+        <span style="display:flex;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid #f4f4f5">
+          <span style="width:20px;height:20px;border-radius:5px;background:{{n.tile}};color:{{n.fg}};display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600">{{n.icon}}</span>
+          <span style="font-size:11px;color:{{n.fg}};font-weight:500">{{n.kind}}</span><span style="flex:1"></span><span class="mono" style="font-size:11px;color:#a1a1aa">{{n.id}}</span>
+        </span>
+        <span style="display:block;padding:8px 10px;font-weight:500">{{n.name}}</span>
+      </button>
+    </sc-for>
+    <sc-if value="{{multi}}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;left:280px;top:168px;width:250px;height:216px;border:1.5px dashed #2563eb;border-radius:12px;background:rgba(37,99,235,.04);pointer-events:none"></div>
+    </sc-if>
+
+    <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
+      <div role="menu" aria-label="{{menu.title}}" style="position:absolute;left:{{mx}}px;top:{{my}}px;width:268px;background:#fff;border:1px solid #e4e4e7;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:4px;z-index:20">
+        <div style="padding:6px 8px 4px;font-size:11px;color:#71717a;display:flex;gap:6px;align-items:center"><span style="font-weight:600;color:#3f3f46">{{menu.title}}</span><span>{{menu.sub}}</span></div>
+        <sc-for list="{{menu.items}}" as="i" hint-placeholder-count="8">
+          <sc-if value="{{i.sep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height:1px;background:#f4f4f5;margin:4px 0"></div></sc-if>
+          <sc-if value="{{i.isItem}}" hint-placeholder-val="{{ true }}">
+            <button role="menuitem" class="{{i.cls}}" disabled="{{i.disabled}}" title="{{i.why}}" onMouseEnter="{{i.hover}}" style="width:100%;border:0;background:{{i.bg}};border-radius:6px;padding:7px 8px;display:flex;align-items:center;gap:8px;text-align:left;color:{{i.color}};cursor:{{i.cursor}}">
+              <span style="width:16px;text-align:center;color:{{i.iconColor}}">{{i.icon}}</span>
+              <span style="flex:1">{{i.label}}</span>
+              <span class="mono" style="font-size:11px;color:#a1a1aa">{{i.kbd}}</span>
+              <span style="color:#a1a1aa">{{i.chev}}</span>
+            </button>
+          </sc-if>
+        </sc-for>
+      </div>
+      <sc-if value="{{subOpen}}" hint-placeholder-val="{{ false }}">
+        <div role="menu" aria-label="Step types" style="position:absolute;left:{{sx}}px;top:{{sy}}px;width:230px;background:#fff;border:1px solid #e4e4e7;border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:4px;z-index:21">
+          <div style="padding:4px 6px"><input aria-label="Search step types" placeholder="Search steps" style="width:100%;box-sizing:border-box;border:1px solid #e4e4e7;border-radius:6px;padding:5px 8px;font:inherit"></div>
+          <sc-for list="{{stepTypes}}" as="s" hint-placeholder-count="8">
+            <button role="menuitem" class="mi" style="width:100%;border:0;background:transparent;border-radius:6px;padding:6px 8px;display:flex;align-items:center;gap:8px;text-align:left">
+              <span style="width:20px;height:20px;border-radius:5px;background:{{s.tile}};color:{{s.fg}};display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600">{{s.icon}}</span>
+              <span style="flex:1">{{s.label}}</span>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { kind: 'canvas', x: 640, y: 120, sub: false }; }
+  renderVals() {
+    const st = this.state;
+    const show = (kind, x, y) => this.setState({ kind, x, y, sub: false });
+    const K = { Trigger: ['⚡', '#f4f4f5', '#3f3f46'], HTTP: ['↗', '#ecfeff', '#0e7490'], Agent: ['✦', '#eff6ff', '#1d4ed8'], Approval: ['✓', '#fffbeb', '#b45309'],
+      Condition: ['◇', '#f4f4f5', '#3f3f46'], Message: ['✉', '#f0fdf4', '#166534'], Wait: ['⏸', '#f5f3ff', '#6d28d9'], Delay: ['◷', '#f4f4f5', '#3f3f46'],
+      Code: ['</>', '#f4f4f5', '#3f3f46'], Knowledge: ['❏', '#eff6ff', '#1d4ed8'], Record: ['▤', '#ecfeff', '#0e7490'], Emit: ['⇢', '#f4f4f5', '#3f3f46'], MCP: ['⌁', '#fdf4ff', '#a21caf'] };
+    const multi = st.kind === 'multi';
+    const N = [['n1', 'Trigger', 'refund.requested', 292, 60, 'trigger'], ['n3', 'Agent', 'Refund agent', 292, 168, 'step'], ['n4', 'Approval', 'Finance approval', 292, 284, 'step'], ['n5', 'HTTP', 'Issue refund', 292, 374, 'step']];
+    const nodes = N.map(([id, kind, name, x, y, role]) => { const k = K[kind]; const sel = (st.kind === 'step' && id === 'n3') || (multi && (id === 'n3' || id === 'n4')) || (st.kind === 'trigger' && id === 'n1');
+      return { id, kind, name, x, y, icon: k[0], tile: k[1], fg: k[2], border: sel ? '2px solid #2563eb' : '1px solid #e4e4e7', shadow: sel ? '0 0 0 4px rgba(37,99,235,.12)' : '0 1px 2px rgba(0,0,0,.05)',
+        ctx: (e) => { e.preventDefault(); e.stopPropagation(); show(role === 'trigger' ? 'trigger' : 'step', x + 150, y + 30); }, select: (e) => e.stopPropagation() }; });
+    const I = (icon, label, kbd, o) => ({ icon, label, kbd: kbd || '', ...(o || {}) });
+    const sep = { sep: true };
+    const M = {
+      canvas: { title: 'Canvas', sub: '', items: [I('+', 'Add step here', '', { chev: '›', sub: true }), I('⎘', 'Paste', 'Ctrl V', { disabled: true, why: 'Nothing copied yet' }), I('▢', 'Select all', 'Ctrl A'), sep,
+        I('⊞', 'Auto-arrange steps', ''), I('⤢', 'Fit to screen', 'Shift 1'), I('1:1', 'Zoom to 100%', 'Shift 0'), sep,
+        I('☑', 'Validate flow', ''), I('▶', 'Test run…', ''), sep, I('↶', 'Undo add step', 'Ctrl Z'), I('↷', 'Redo', 'Ctrl Shift Z', { disabled: true, why: 'Nothing to redo' })] },
+      step: { title: 'Refund agent', sub: 'Agent · n3', items: [I('⚙', 'Open settings', 'Enter'), I('✎', 'Rename', 'F2'), I('⧉', 'Duplicate', 'Ctrl D'), I('⎘', 'Copy', 'Ctrl C'), I('✂', 'Cut', 'Ctrl X'), sep,
+        I('+', 'Insert step after', '', { chev: '›', sub: true }), I('+', 'Insert step before', '', { chev: '›' }), I('→', 'Connect to…', ''), sep,
+        I('◎', 'Values this step provides', ''), I('↗', 'Used by 2 later steps', ''), I('☰', 'Recent runs at this step', ''), sep,
+        I('🗑', 'Delete step', 'Del', { danger: true })] },
+      trigger: { title: 'refund.requested', sub: 'Trigger · n1', items: [I('⚙', 'Edit trigger', 'Enter'), I('⇄', 'Change trigger type', '', { chev: '›' }), I('{ }', 'View contract schema', ''), sep,
+        I('▶', 'Test run with sample…', ''), I('⎘', 'Copy sample payload', ''), sep, I('+', 'Insert step after', '', { chev: '›', sub: true }), sep,
+        I('🗑', 'Delete step', 'Del', { disabled: true, why: 'Every flow needs a trigger. Change its type instead.' })] },
+      edge: { title: 'Connection', sub: 'Refund agent → Finance approval', items: [I('+', 'Insert step here', '', { chev: '›', sub: true }), I('⇄', 'Change branch', '', { chev: '›', disabled: true, why: 'Only condition and approval branches can change' }), I('◎', 'Select both ends', ''), sep,
+        I('🗑', 'Delete connection', 'Del', { danger: true })] },
+      multi: { title: '2 steps selected', sub: 'Refund agent, Finance approval', items: [I('⧉', 'Duplicate', 'Ctrl D'), I('⎘', 'Copy', 'Ctrl C'), I('✂', 'Cut', 'Ctrl X'), sep,
+        I('⊟', 'Align', '', { chev: '›' }), I('⊞', 'Auto-arrange selection', ''), sep, I('🗑', 'Delete 2 steps', 'Del', { danger: true })] },
+      port: { title: 'approved port', sub: 'Finance approval', items: [I('+', 'Add step on this branch', '', { chev: '›', sub: true }), I('→', 'Connect to existing step…', ''), I('✕', 'Disconnect', '', { disabled: true, why: 'Nothing connected yet' })] },
+    };
+    const menu = M[st.kind] || M.canvas;
+    const items = menu.items.map((it, idx) => it.sep ? { sep: true, isItem: false } : {
+      ...it, sep: false, isItem: true, chev: it.chev || '', why: it.why || '', disabled: !!it.disabled,
+      cls: it.danger ? 'mi danger' : 'mi', color: it.disabled ? '#a1a1aa' : it.danger ? '#b91c1c' : '#09090b', iconColor: it.disabled ? '#d4d4d8' : it.danger ? '#b91c1c' : '#71717a',
+      cursor: it.disabled ? 'not-allowed' : 'pointer', bg: st.sub && it.sub ? '#f4f4f5' : 'transparent', hover: () => this.setState({ sub: !!it.sub && !it.disabled, subIdx: idx }) });
+    const mx = st.x, my = st.y;
+    const subIdx = st.subIdx || 0;
+    const stepTypes = ['Agent', 'HTTP', 'Message', 'Condition', 'Approval', 'Wait', 'Delay', 'Code', 'Knowledge', 'Record', 'Emit', 'MCP'].map((k) => ({ label: k === 'Wait' ? 'Wait for event' : k === 'HTTP' ? 'HTTP request' : k === 'MCP' ? 'PMS: get availability' : k, icon: K[k][0], tile: K[k][1], fg: K[k][2] }));
+    const TABS = [['canvas', 'Canvas', 640, 120], ['step', 'Step', 442, 198], ['trigger', 'Trigger', 442, 90], ['edge', 'Connection', 420, 230], ['multi', 'Selection', 540, 250], ['port', 'Port', 420, 330]];
+    const tabs = TABS.map(([k, label, x, y]) => ({ label, border: st.kind === k ? '1px solid #18181b' : '1px solid #e4e4e7', bg: st.kind === k ? '#18181b' : '#fff', fg: st.kind === k ? '#fff' : '#09090b', pick: () => show(k, x, y) }));
+    return { tabs, nodes, multi, open: !!st.kind, menu: { ...menu, items }, mx, my, subOpen: st.sub, sx: mx + 262, sy: my + 30 + subIdx * 0, stepTypes,
+      edgeColor: st.kind === 'edge' ? '#2563eb' : '#d4d4d8',
+      onCanvas: (e) => { e.preventDefault(); show('canvas', Math.min(e.nativeEvent.offsetX, 960), Math.min(e.nativeEvent.offsetY, 360)); },
+      onEdge: (e) => { e.preventDefault(); e.stopPropagation(); show('edge', 420, 230); },
+      close: () => this.setState({ kind: null, sub: false }) };
+  }
+}
+</script>
+</body>
+</html>

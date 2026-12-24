@@ -1,0 +1,44 @@
+# OpenTelemetry Collector config for the production stack (NFR-10, T0.6): local only.
+# Receives OTLP from web, api and engine on the `internal` network and only counts it in the
+# collector's own log (no payloads, so no PII). This is the default (OTEL_COLLECTOR_CONFIG unset).
+# To export to a backend, set OTEL_COLLECTOR_CONFIG=otel-collector.otlp.yaml and
+# OTEL_BACKEND_ENDPOINT in .env (ADR 0002).
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 400
+    spike_limit_mib: 100
+  batch: {}
+
+exporters:
+  debug:
+    verbosity: basic
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]

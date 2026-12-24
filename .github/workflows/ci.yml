@@ -1,0 +1,214 @@
+# CI (T0.6, CONVENTIONS §13-14): `pnpm check` (Biome, dependency-cruiser, knip, typecheck, unit and
+# Testcontainers integration tests) on Node 22 and 24, `pnpm audit`, then every image is built and
+# scanned with Trivy, failing on fixable critical vulnerabilities.
+# release.yml calls this workflow with push-images: true to publish the scanned images to the image
+# registry (ADR 0002): GHCR by default, any OCI registry through repository variables
+#   IMAGE_REGISTRY   registry host (default ghcr.io)
+#   IMAGE_NAMESPACE  path below the host (default: the repository, lower case)
+# and, for registries other than GHCR, secrets REGISTRY_USERNAME and REGISTRY_PASSWORD.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      push-images:
+        description: Push the scanned images to the image registry (release.yml only).
+        type: boolean
+        default: false
+    secrets:
+      REGISTRY_USERNAME:
+        description: Registry user when IMAGE_REGISTRY is not ghcr.io.
+        required: false
+      REGISTRY_PASSWORD:
+        description: Registry password or token when IMAGE_REGISTRY is not ghcr.io.
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Turborepo and Next.js telemetry off in CI.
+  TURBO_TELEMETRY_DISABLED: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  check:
+    name: check (node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # package.json engines: node >=22. Images run Node 22; local development uses 24.
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Version comes from package.json "packageManager".
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # Turbo task results from earlier runs (D-332): packages a push does not touch skip typecheck
+      # and unit tests. test:integration is never cached (turbo.json), so it always runs.
+      - name: Turbo cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-node${{ matrix.node }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-node${{ matrix.node }}-
+
+      - name: Audit dependencies (fail on critical)
+        if: matrix.node == 22
+        run: pnpm audit --audit-level critical
+
+      # Integration tests start Postgres with Testcontainers (Docker is preinstalled on the runner)
+      # from infra/postgres/Dockerfile.
+      - name: pnpm check
+        run: pnpm check
+
+  # After `check`, so nothing that failed it is ever built or published (D-357).
+  images:
+    name: image ${{ matrix.image }}
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: web
+            context: .
+            file: apps/console/Dockerfile
+          - image: api
+            context: .
+            file: apps/api/Dockerfile
+          - image: engine
+            context: .
+            file: apps/engine/Dockerfile
+          - image: sandbox
+            context: .
+            file: apps/sandbox/Dockerfile
+          - image: migrate
+            context: .
+            file: infra/migrate/Dockerfile
+          - image: postgres
+            context: infra/postgres
+            file: infra/postgres/Dockerfile
+          # D-318: the built-in embedding model (model baked in at a pinned revision).
+          - image: embeddings
+            context: infra/embeddings
+            file: infra/embeddings/Dockerfile
+          # D-328: the marketing website. "Sign in" points at the console URL in the repository
+          # variable WEBSITE_APP_URL (e.g. https://app.example.com), inlined at build time.
+          - image: website
+            context: .
+            file: apps/website/Dockerfile
+    env:
+      LOCAL_TAG: weir-${{ matrix.image }}:ci
+      IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || 'ghcr.io' }}
+      IMAGE_NAMESPACE: ${{ vars.IMAGE_NAMESPACE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # A pushed website image must link to the real console, not the local default (D-328).
+      - name: Check the website's console URL
+        if: matrix.image == 'website' && inputs.push-images
+        env:
+          WEBSITE_APP_URL: ${{ vars.WEBSITE_APP_URL }}
+        run: |
+          if [[ ! "$WEBSITE_APP_URL" =~ ^https://[^/]+$ ]]; then
+            echo "::error::Set the repository variable WEBSITE_APP_URL to the console's address, e.g. https://app.example.com (D-328)"
+            exit 1
+          fi
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.LOCAL_TAG }}
+          build-args: ${{ matrix.image == 'website' && vars.WEBSITE_APP_URL != '' && format('NEXT_PUBLIC_APP_URL={0}', vars.WEBSITE_APP_URL) || '' }}
+          cache-from: type=gha,scope=image-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=image-${{ matrix.image }}
+
+      - name: Image size
+        run: |
+          size=$(docker image inspect --format '{{.Size}}' "$LOCAL_TAG")
+          echo "$LOCAL_TAG: $((size / 1024 / 1024)) MiB" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Trivy scan (fail on critical)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.LOCAL_TAG }}
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          # Reviewed, expiring exceptions only (each entry says why it does not apply).
+          trivyignores: .github/.trivyignore.yaml
+
+      - name: Log in to GHCR
+        if: inputs.push-images && env.IMAGE_REGISTRY == 'ghcr.io'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to ${{ env.IMAGE_REGISTRY }}
+        if: inputs.push-images && env.IMAGE_REGISTRY != 'ghcr.io'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.IMAGE_REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      # Pushes the exact image that was scanned, tagged with the version: `v1.2.3` for the apps and
+      # `16-v1.2.3` for Postgres (hosts pin POSTGRES_TAG, so an app update never restarts it).
+      - name: Push to ${{ env.IMAGE_REGISTRY }}
+        if: inputs.push-images
+        env:
+          IMAGE: ${{ matrix.image }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Images are published from a version tag such as v1.2.3, not from $REF_NAME"
+            exit 1
+          fi
+          namespace="${IMAGE_NAMESPACE:-${GITHUB_REPOSITORY}}"
+          repo="${IMAGE_REGISTRY,,}/${namespace,,}/weir-${IMAGE}"
+          tag="$REF_NAME"
+          [[ "$IMAGE" == "postgres" ]] && tag="16-$REF_NAME"
+          docker tag "$LOCAL_TAG" "${repo}:${tag}"
+          docker push --quiet "${repo}:${tag}"
+          echo "pushed ${repo}:${tag}" | tee -a "$GITHUB_STEP_SUMMARY"

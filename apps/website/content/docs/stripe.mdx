@@ -1,0 +1,215 @@
+export const meta = {
+  description: 'Connect a Stripe account so payments, invoices, refunds and disputes start flows as Weir events, and let agents look up payments, create payment links and invoices, and issue refunds.',
+  updated: '2026-12-13',
+};
+
+This page explains how to connect a Stripe account to a Weir workspace. It is for Owners and Admins who set up the connection, and for builders who use Stripe events in flows or give agents Stripe actions.
+
+A **Stripe connection** does two things:
+
+- **Events.** Payments, invoices, refunds and disputes in your Stripe account become Weir events, such as `stripe.payment.failed`. Flows and agents that listen to them start, as for any other event.
+- **Actions.** Agents and flows can look up customers and payments, create payment links and invoices, and refund payments. Each action is a contract that you turn on, grant and approve like any other. They are all off until you turn them on.
+
+<Chain items={['guest pays in Stripe', 'stripe.checkout.completed', 'flow confirms the booking']} />
+
+## How it works
+
+You connect with a **restricted key**: a Stripe API key that can do only what you allow. When you save the connection, Weir checks the key and then creates its own webhook endpoint in your Stripe account for the events you choose. Stripe sends those events to Weir, and Weir checks Stripe's signature on each one before it publishes anything.
+
+You don't copy a webhook URL or a signing secret. Disconnecting deletes the endpoint again.
+
+A connection belongs to the workspace it was added in. A workspace can connect several Stripe accounts, but each account only once.
+
+## Before you begin
+
+- You need the **Owner** or **Admin** role in Weir to manage integrations.
+- You need permission to create restricted keys in the Stripe account.
+- Decide whether to start in test mode. A test key (`rk_test_`) connects your Stripe test data, and a live key (`rk_live_`) connects real payments. Each connection uses one mode.
+
+## Connect Stripe
+
+You connect Stripe in **Settings > Integrations**, on the **Stripe** card.
+
+<Steps>
+<Step title="Create a restricted key in Stripe">
+
+1. In Stripe, open **Developers > API keys** and click **Create restricted key**.
+2. If Weir is to create the webhook endpoint, give it **Webhook Endpoints: Write**. Weir needs this to create and remove its endpoint. If you'll add the endpoint yourself, leave it out.
+3. Add the permissions of each action you plan to turn on. See [Actions](#actions).
+4. Create the key and copy it. It starts with `rk_live_` or `rk_test_`.
+
+Weir refuses secret keys (`sk_live_` and `sk_test_`), which can do anything in your account, with "That is a secret key, which can do anything in your Stripe account. Create a restricted key with only the permissions Weir needs and paste that instead."
+
+</Step>
+<Step title="Connect the account in Weir">
+
+1. On the **Stripe** card, click **Connect Stripe**.
+2. Enter a **Name**: how the connection appears in Weir, for example "Stripe UK". Use 3 to 100 characters.
+3. Paste the **Restricted key**. Weir encrypts it when you save it and never shows it again. The card shows only its last four characters.
+4. Under **Webhook**, choose **Weir creates it**, or **I'll add it in Stripe** to set up the endpoint yourself. See [Set up the webhook yourself](#set-up-the-webhook-yourself).
+5. Under **Events**, select the events this connection publishes. All of them are selected at first. See [Events](#events).
+6. Click **Connect**.
+
+</Step>
+</Steps>
+
+Weir checks the key with Stripe before it saves anything. If Stripe refuses, the form says why:
+
+| Message | What to do |
+|---|---|
+| Stripe refused the key. Check it was copied in full, or create a new one. | Paste the whole key, or create another. |
+| The key cannot create webhook endpoints. In Stripe, give the restricted key Write access to Webhook Endpoints, then try again. | Edit the key's permissions in Stripe. |
+| Stripe would not send events to this Weir. Webhook URLs must be public and use https. | Your Weir isn't reachable from the internet. See [If you run Weir yourself](#if-you-run-weir-yourself). |
+| Stripe could not be reached. Try again in a minute. | Try again later. |
+
+Connecting an account that is already connected to the workspace is refused.
+
+## Set up the webhook yourself
+
+Your API key and the webhook that sends events to Weir are separate. Instead of letting Weir create the endpoint with your key, you can add it in Stripe yourself, for example when your key can't manage webhook endpoints or your team manages them.
+
+Each connection has a **Webhook** panel. It says whether Weir created the endpoint, you added it, or there is none yet, and shows the address to send events to (**Send events to**), with **Copy**.
+
+1. In the connection's **Webhook** panel, click **Add it myself instead** (shown straight away if you chose **I'll add it in Stripe** when connecting). Weir lists the Stripe events to tick, matching the connection's events.
+2. In Stripe, open **Developers > Webhooks** and click **Add destination** (or **Add endpoint**).
+3. Choose your account's events and tick the events Weir listed.
+4. Choose **Webhook endpoint**, paste the address as the endpoint URL and create the destination.
+5. Open it, reveal the **Signing secret**, which starts with `whsec_`, and copy it.
+6. Back in Weir, paste it into **Signing secret** and click **Save**.
+
+Weir checks every event against the signing secret. Until you save one, no events arrive. To go back, click **Let Weir create it**; Weir then creates its own endpoint, and you can delete yours in Stripe. Saving a signing secret while Weir's endpoint exists deletes Weir's endpoint, so no event arrives twice.
+
+An endpoint you added is yours: when you change the connection's events or pause it, change the endpoint in Stripe too. Weir drops events the connection no longer publishes, and every event while paused.
+
+## Events
+
+A connection publishes the events you select. Each event's source is `channel`, and its principal is the Stripe connection, verified by Stripe's signature.
+
+| Weir event | Stripe event | When |
+|---|---|---|
+| `stripe.checkout.completed` | `checkout.session.completed` | A customer finishes a Checkout page or payment link |
+| `stripe.payment.succeeded` | `payment_intent.succeeded` | A payment succeeds |
+| `stripe.payment.failed` | `payment_intent.payment_failed` | A payment attempt fails |
+| `stripe.invoice.paid` | `invoice.paid` | An invoice is paid |
+| `stripe.invoice.overdue` | `invoice.overdue` | An invoice passes its due date unpaid |
+| `stripe.refund.created` | `refund.created` | A refund is created, by Weir or anyone else |
+| `stripe.dispute.opened` | `charge.dispute.created` | A customer disputes a payment |
+
+### What an event carries
+
+Every event's data has a `stripe` object with Stripe's event ID, its type, whether it is live, and when Stripe created it. The rest depends on the event:
+
+- **IDs** of the objects involved, such as `paymentIntentId`, `invoiceId`, `customerId` or `disputeId`.
+- **Amounts** in the currency's smallest unit, as whole numbers. For example, `12500` is £125.00. `currency` is the three-letter code in lower case, such as `gbp`.
+- **Status and reason** fields, such as `paymentStatus`, `failureCode` (for example `card_declined`) and the dispute's `reason` and `evidenceDueBy`.
+- **Metadata** that you or Weir put on the Stripe object, such as `booking_reference`. Use it to find the booking in a flow.
+- **The customer's email address**, as `customerEmail`, on checkout and invoice events only. Invoice events also carry the `hostedInvoiceUrl`.
+
+Events never carry card details, the customer's name, billing addresses or Stripe's error messages.
+
+### Duplicates and delivery
+
+Stripe can send the same event more than once. Weir uses Stripe's event ID as the idempotency key, so each Stripe event becomes one Weir event however often it arrives.
+
+Weir answers Stripe straight away. When the workspace is over its [event rate limit](/docs/events#rate-limits), Weir asks Stripe to try again later, and Stripe retries with backoff for up to three days. An event that a guardrail blocks is not retried.
+
+## Actions
+
+**Actions** are things agents and flows may do in the Stripe account. Each connection lists them, and they are all off until an Owner or Admin turns them on. No action deletes anything in Stripe.
+
+| Action | Contract | Risk | What it does | Fields |
+|---|---|---|---|---|
+| Find a customer | `stripe.find_customer` | Low | Finds a customer by email address or Stripe ID (`cus_…`). Changes nothing. | `customer` (required) |
+| Look up a payment | `stripe.get_payment` | Low | Reads a payment intent (`pi_…`), checkout session (`cs_…`) or invoice (`in_…`): its status, amounts and metadata. Changes nothing. | `payment` (required) |
+| Create a payment link | `stripe.create_payment_link` | Low | Creates a payment link for one amount and returns its `url`. It sends nothing. | `amount` and `description` (required), `currency`, `bookingReference`, `metadata` |
+| Create and send an invoice | `stripe.create_invoice` | Medium | Creates an invoice for one amount for the customer with the email address (creating the customer if there is none), and has Stripe email it. | `customerEmail`, `amount` and `description` (required), `customerName`, `currency`, `daysUntilDue` (1 to 90, 7 when empty), `send` (true when empty), `bookingReference`, `metadata` |
+| Refund a payment | `stripe.refund_payment` | High | Refunds a payment intent (`pi_…`) or charge (`ch_…`), in full or in part. | `payment` (required), `amount` (the whole remaining amount when empty), `reason` (`duplicate`, `fraudulent` or `requested_by_customer`), `bookingReference` |
+
+Amounts are whole numbers in the currency's smallest unit, up to 99,999,999. The currency is GBP when empty. `bookingReference` is kept on the Stripe object as the metadata `booking_reference`, so later events carry it. `metadata` adds up to 50 other text pairs.
+
+A payment link only returns its URL. To send it to a guest, use a [HubSpot message step](/docs/hubspot#send-whatsapp-sms-and-email-from-flows) or let the agent include it in its reply.
+
+### Key permissions
+
+Each action shows the restricted key permissions it needs. Add them to the key in Stripe before you turn the action on:
+
+| Action | Permissions |
+|---|---|
+| Find a customer | Customers: Read |
+| Look up a payment | PaymentIntents: Read, Checkout Sessions: Read, Invoices: Read |
+| Create a payment link | Products: Write, Prices: Write, Payment Links: Write |
+| Create and send an invoice | Customers: Write, Invoices: Write |
+| Refund a payment | Refunds: Write |
+
+If the key is missing one, the call fails with "The Stripe key is missing a permission this action needs (…). Add it to the restricted key in Stripe and try again."
+
+### Turn on an action
+
+1. In **Settings > Integrations**, find the connection's **Actions**.
+2. Turn on the action's switch.
+3. Optional: in the risk tier list, select another tier. The default is **Suggested** with the action's own tier.
+4. Optional: turn on the approval switch, so it reads **Approval required**.
+
+Turning an action on creates its connector contract, named after the connection's prefix. The prefix is `stripe` for the first connection whose actions you use, then `stripe_2` and so on, unique in the workspace. Grant the contract to an agent on its **Access and knowledge** tab, or add it to a flow from the palette as an **MCP tool** step. Turning an action off deprecates its contract, and turning it on again reactivates the same one.
+
+### Risk and approval
+
+An agent's call waits for a person when the action requires approval, or when its tier is at or above the workspace's approval tier (high by default). **Refund a payment** is high risk, so by default every refund an agent asks for waits for approval. See [Approvals](/docs/approvals).
+
+### Duplicate protection
+
+Every action that creates something sends Stripe an idempotency key made from the run and the step, or the agent's call. A retried step or a repeated call gets the first result back from Stripe, so it never creates a second link or invoice, and never refunds twice.
+
+### Action errors
+
+Failures say what went wrong without quoting Stripe or any value:
+
+| Message | Why |
+|---|---|
+| Stripe refused the values. Check the fields and try again. | Stripe didn't accept a value. |
+| Stripe has nothing with that ID. | The customer, payment or invoice doesn't exist in this account or mode. |
+| Stripe says the payment is already refunded in full. | There is nothing left to refund. |
+| Stripe refused the connection's key. Replace it in Settings > Integrations. | The key was deleted or rolled in Stripe. |
+| Stripe asked Weir to slow down. Try again in a minute. | Stripe's rate limit. |
+| Stripe did not answer. Try again in a minute. | Stripe couldn't be reached. |
+
+**Test runs** never call an action that changes data. An agent's call is recorded on the ledger as `connector.called` on the Stripe connection, with the outcome and a hash of the result, never the field values.
+
+## Pause, edit and disconnect
+
+The connection's row shows its status, its mode (**Test mode** or **Live mode**), the last four characters of the key, the Stripe account ID when the key can read it, and when the last event arrived.
+
+- **Edit** changes the name and the events. Weir updates its own endpoint in Stripe to match; change an endpoint you added in Stripe yourself. **Replace key** takes a new key for the same account and mode, for example after you roll the key in Stripe.
+- **Pause** turns off Weir's endpoint in Stripe, so no events arrive until you click **Resume**. With an endpoint you added, Stripe keeps sending and Weir drops the events. Stripe doesn't send the events it skipped later. Actions keep working.
+- **Disconnect** deletes Weir's endpoint in Stripe and the stored key. Its action contracts are deprecated, so agents and flows that use them fail. Events already published, their runs and the audit trail stay. Payments, invoices and refunds in Stripe are not changed.
+
+An endpoint you added stays in Stripe when you disconnect: delete it under **Developers > Webhooks**. If Weir can't delete its own endpoint, for example because the key was already deleted, the connection is still removed and Weir tells you to delete it yourself in Stripe under **Developers > Webhooks**. Its description is "Weir ·" followed by the connection's name.
+
+Connecting, changing and disconnecting are recorded on the [audit trail](/docs/audit-trail) as `integration.connected`, `integration.updated` and `integration.disconnected`.
+
+## Data and privacy
+
+Event data is kept like any other event and is covered by the workspace's retention periods and subject requests. See [Data and privacy](/docs/data-and-privacy). The customer's email address appears only on checkout and invoice events, and never in logs, traces or the audit ledger.
+
+The restricted key and the webhook signing secret are encrypted with your organisation's key and never shown again. See [Secrets and encryption](/docs/security-and-sso#secrets-and-encryption). Weir calls only `api.stripe.com`.
+
+## If you run Weir yourself
+
+Stripe must reach your api over `https` on the hooks address, `hooks.<your domain>`. Weir's endpoint URL is `https://hooks.<your domain>/v1/hooks/stripe/<connection ID>`. There is nothing else to set up: no environment variables are needed.
+
+## Limits
+
+The Stripe connection doesn't support the following:
+
+- Connecting with Stripe Connect (OAuth). Use a restricted key.
+- Events other than the seven listed, such as subscriptions, payouts or partial captures.
+- Sending a payment link from Weir. Weir returns the URL for a message step or an agent's reply.
+- Invoices with more than one line, or tax rates.
+- Deleting or cancelling anything in Stripe.
+
+## What's next
+
+- [Events](/docs/events): how events are checked and routed.
+- [Flows](/docs/flows): start a flow on a Stripe event.
+- [Approvals](/docs/approvals): who decides when an agent asks for a refund.
+- [HubSpot](/docs/hubspot): send a payment link to a guest.

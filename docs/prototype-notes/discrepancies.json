@@ -1,0 +1,1661 @@
+[
+ {
+  "area": "Authentication and onboarding (sign-in, 2FA/OTP, passkeys, SAML SSO, sign-out, forgot password, sign-up wizard)",
+  "pages": [
+   "Sign in (#login, /(auth)/sign-in) with SAML SSO domain dialog and Passkey button",
+   "Two-factor authentication (#mfa, /(auth)/two-factor): 6-digit OTP and recovery-code modes",
+   "Sign-out confirmation dialog (user menu)",
+   "Reset password (#forgot, /(auth)/forgot-password): request and 'Check your email' states",
+   "Create organisation wizard (#signup, /(auth)/sign-up): step 1 account, step 2 organisation/slug/region/size, step 3 model providers, step 4 invites + sample org switch",
+   "Terms and data processing dialog",
+   "Shared auth layout with animated art panel (hidden below 900 px)"
+  ],
+  "notesFile": "docs/prototype-notes/auth.md",
+  "discrepancies": [
+   {
+    "topic": "Data region choices vs single-region deployment",
+    "prototype": "Sign-up step 2 offers UK (London) 'Data never leaves the UK.', EU (Frankfurt) 'with EU model routing.', US (Virginia).",
+    "docs": "FR-01 requires a data region on the org; SPEC §11 puts multi-region deployment out of scope; D4 is a single EC2. Region values are not listed anywhere in SPEC.",
+    "severity": "blocker",
+    "recommendation": "Ask which regions v1 actually offers (likely only the region of the reference EC2) and what the copy may promise. Do not ship residency claims the deployment cannot honour."
+   },
+   {
+    "topic": "Sample organisation switch at sign-up",
+    "prototype": "Step 4 'Open the sample organisation first' (on by default) drops the new user into the NQG tenant (nqg/arvel).",
+    "docs": "SPEC is silent. Tenant isolation (SEC-01) means a new user cannot see another tenant. CLAUDE.md seeds NQG only as a reference tenant.",
+    "severity": "blocker",
+    "recommendation": "Decide whether to drop the switch, or provision a per-tenant sample workspace. Until then build without it."
+   },
+   {
+    "topic": "TOTP enrolment and recovery codes UX",
+    "prototype": "No enrolment screen and no recovery-code display. Sign-up creates the owner with mfa: true and signs straight in. The Settings reset copy says 'They must set up an authenticator at next sign-in.'",
+    "docs": "FR-10 makes TOTP mandatory when the org requires it (default on). T7.2 requires TOTP enrolment and recovery codes.",
+    "severity": "blocker",
+    "recommendation": "Decide where enrolment is forced (after sign-up, and on first sign-in after a reset), plus its screens and copy (QR, manual key, confirm code, show/download recovery codes). Reuse the auth layout."
+   },
+   {
+    "topic": "Passkey and SSO sign-in skip TOTP",
+    "prototype": "Passkey and SAML SSO go straight to finishLogin and never show the two-factor screen.",
+    "docs": "FR-10 says 2FA is mandatory when the org requires it. FR-11 and FR-12 do not say whether passkey or SSO satisfy it.",
+    "severity": "blocker",
+    "recommendation": "Confirm that passkeys (user-verified WebAuthn) and IdP sign-in satisfy the org 2FA requirement. Record this in SPEC."
+   },
+   {
+    "topic": "Email verification at sign-up",
+    "prototype": "No email verification. The account and org are created and the user is signed in immediately.",
+    "docs": "SPEC is silent. FR-12 domain discovery and JIT depend on trusting email domains.",
+    "severity": "blocker",
+    "recommendation": "Ask whether sign-up must verify the email before creating the org (Better Auth emailVerification)."
+   },
+   {
+    "topic": "SSO discovery input",
+    "prototype": "A separate 'SAML SSO' button opens a dialog asking for the 'Organisation domain' (default nqg.example). The hint lists configured providers.",
+    "docs": "FR-12 and T7.3: SSO is per org and discovered by email domain on sign-in. T7.3 also has an 'enforce SSO' option (organisations.sso_enforced).",
+    "severity": "decision",
+    "recommendation": "SPEC wins: derive the domain from the work email. When the domain has SSO, redirect to the IdP. When SSO is enforced, hide or refuse password sign-in. Keep the button as an entry point that asks for an email, not a domain. Do not list configured providers to anonymous users."
+   },
+   {
+    "topic": "JIT provisioning role",
+    "prototype": "An unknown email signing in (SSO or otherwise) becomes a session with role 'Owner'.",
+    "docs": "T7.3: JIT provisioning to a default role. The default role is not specified.",
+    "severity": "decision",
+    "recommendation": "Never default to Owner. Make the default role an org SSO setting (suggest Viewer or Builder) and confirm."
+   },
+   {
+    "topic": "2FA only when the org requires it",
+    "prototype": "Password sign-in always goes to the OTP screen, for every user.",
+    "docs": "FR-10: TOTP is mandatory when the org requires it (default on). organisations.require_mfa exists.",
+    "severity": "decision",
+    "recommendation": "Show the OTP screen when the user has TOTP enrolled. Force enrolment when require_mfa is on and the user has none."
+   },
+   {
+    "topic": "Missing set-new-password page",
+    "prototype": "Forgot password stops at 'Check your email'. There is no page for the link target.",
+    "docs": "FR-16: emailed single-use link valid for 30 minutes. The CONVENTIONS route map lists only /forgot-password.",
+    "severity": "decision",
+    "recommendation": "Add a reset page (new password with the same strength rules, plus expired/used link states) in the auth layout. Add copy for review."
+   },
+   {
+    "topic": "Invite acceptance flow",
+    "prototype": "Not present. Invites create 'invited' members only.",
+    "docs": "FR-14 and T7.5 require an invite acceptance flow (Playwright invite and accept).",
+    "severity": "decision",
+    "recommendation": "Design an accept page (set name and password or use SSO, then 2FA enrolment) using the sign-up step 1 layout."
+   },
+   {
+    "topic": "Passkey registration and session management UI",
+    "prototype": "Profile and security dialog shows a static 'Passkeys: 1 registered'. There is no passkey registration, no TOTP management and no session list.",
+    "docs": "T7.2 requires passkey registration. FR-15 requires sessions revocable by the user and by admins.",
+    "severity": "decision",
+    "recommendation": "Extend Profile and security (passkeys add/remove, authenticator, active sessions with revoke) and add admin revoke in Members. This needs UX sign-off."
+   },
+   {
+    "topic": "'Keep me signed in' vs session lifetimes",
+    "prototype": "Sign-in checkbox 'Keep me signed in on this device' only remembers the email locally. The OTP screen has 'Trust this device for 30 days', which is unused.",
+    "docs": "FR-15: 12 hours absolute, 30 days for trusted devices.",
+    "severity": "decision",
+    "recommendation": "Map trust-device to the 30-day trusted-device session. Define 'Keep me signed in' as a persistent cookie within the 12 h absolute limit (or remove it). Confirm."
+   },
+   {
+    "topic": "Provider keys at sign-up",
+    "prototype": "Step 3 stores keys without a test call. Only Anthropic, OpenAI, Google Gemini and Mistral are offered (no Azure OpenAI). The region is hard-coded 'EU data processing'.",
+    "docs": "FR-121 requires a test call before save. FR-41 lists 5 providers including Azure OpenAI. SEC-03 covers encryption.",
+    "severity": "decision",
+    "recommendation": "SPEC wins: test each key before saving and show an inline error on failure. Either add Azure OpenAI (it needs an endpoint and deployment) or leave it to Settings. Write provider.connected to the ledger."
+   },
+   {
+    "topic": "Ledger entries for sign-up actions",
+    "prototype": "Sign-up creates invites and connected providers without ledger entries. Settings paths do write member.invited and provider.connected.",
+    "docs": "SEC-10: every privileged action writes the ledger. The §6.6 types include member.invited and provider.connected.",
+    "severity": "decision",
+    "recommendation": "Write member.invited and provider.connected (and policy creation if required) in the new Production workspace ledger."
+   },
+   {
+    "topic": "Invite role at sign-up",
+    "prototype": "All sign-up invites join as 'Builder' ('Everyone joins as Builder; change roles later.').",
+    "docs": "FR-14: invites by email with role.",
+    "severity": "minor",
+    "recommendation": "Acceptable as a fixed default at sign-up. The full role select lives in Settings > Members."
+   },
+   {
+    "topic": "Default guardrail policy for the new workspace",
+    "prototype": "Copies the sample workspace 'arvel' policy values.",
+    "docs": "FR-100 defines ranges but no default values. FR-04 copying applies only to creating extra workspaces.",
+    "severity": "decision",
+    "recommendation": "Define explicit default policy values in SPEC or in a constants module (taken from the seed values) and confirm."
+   },
+   {
+    "topic": "T1.1 single-step sign-up vs FR-01",
+    "prototype": "4-step wizard: org, slug, region and size are on step 2.",
+    "docs": "T1.1 says sign-up is 'single step for now' and steps 2 to 4 arrive in T7.5. FR-01 still requires org name, unique slug and data region at sign-up.",
+    "severity": "decision",
+    "recommendation": "The T1.1 single step must still collect org name, slug and region (or derive the slug and default the region). Confirm which."
+   },
+   {
+    "topic": "Company size and plan fields",
+    "prototype": "Collects 'Company size' (1-10 ... 1000+). Sets plan 'Trial'.",
+    "docs": "organisations has no size column. Plan values and trial semantics are undefined. Stripe is out of scope.",
+    "severity": "minor",
+    "recommendation": "Drop company size or add a column through a SPEC change. Confirm the initial plan value."
+   },
+   {
+    "topic": "Password policy",
+    "prototype": "Sign-in requires length >= 8. Sign-up requires strength score >= 2 (length >= 8 plus one of: >= 12 chars, mixed case, digit and symbol). The error copy implies a character mix is required.",
+    "docs": "SPEC is silent on password rules.",
+    "severity": "decision",
+    "recommendation": "Define one zod password schema (min 8, plus the strength rule) shared by sign-up, reset and accept-invite. Align the error copy with the rule."
+   },
+   {
+    "topic": "Failure states and lockout",
+    "prototype": "There is no wrong-password, wrong-code, rate-limit or lockout state. Any input succeeds.",
+    "docs": "SPEC is silent on failure copy and on attempt limits.",
+    "severity": "decision",
+    "recommendation": "Use Better Auth rate limits. Add generic copy (e.g. 'Email or password is incorrect.', 'That code is not valid.') for approval."
+   },
+   {
+    "topic": "Recovery code format",
+    "prototype": "Placeholder 'xxxx-xxxx-xxxx'. Validation requires 12 characters excluding dashes.",
+    "docs": "T7.2 requires recovery codes; the format is unspecified. The Better Auth backup code default differs.",
+    "severity": "minor",
+    "recommendation": "Match the configured backup-code format and update the placeholder and validation copy."
+   },
+   {
+    "topic": "Sign-out confirmation copy",
+    "prototype": "'You will need your password and authenticator code to sign back in.'",
+    "docs": "FR-11 and FR-12 allow passkey and SSO sign-in.",
+    "severity": "minor",
+    "recommendation": "Keep the copy (prototype is the copy source) or tailor it to the user's method. Low priority."
+   },
+   {
+    "topic": "Sign-up with an existing email or a slug collision race",
+    "prototype": "No handling for an existing email. Slug availability is checked client-side against an in-memory list.",
+    "docs": "FR-01 requires a unique slug. SPEC is silent on duplicate-email behaviour.",
+    "severity": "minor",
+    "recommendation": "Check slug availability on the server (debounced) and enforce a unique constraint at create time. Reserve slugs that collide with routes. Decide duplicate-email copy (avoid enumeration where feasible)."
+   },
+   {
+    "topic": "Return-to after sign-in",
+    "prototype": "S.ui.afterLogin exists but is never set. The user always lands on Overview.",
+    "docs": "CONVENTIONS route map is /[org]/[ws]/...; FR-03 covers multiple orgs.",
+    "severity": "minor",
+    "recommendation": "Support a safe same-origin returnTo, else the last-used org and workspace overview."
+   },
+   {
+    "topic": "Forgot-password email validation copy",
+    "prototype": "Forgot shows 'Enter a valid email address.'; sign-in shows 'Enter a valid work email address.'",
+    "docs": "n/a",
+    "severity": "minor",
+    "recommendation": "Keep the prototype copy verbatim, or unify after copy review."
+   }
+  ],
+  "prototypeOnly": [
+   "'Prototype sign-in' info alert and acceptance of any email/password >= 8 chars, any 6-digit code and any 12-char recovery code",
+   "Default email prefill 'morgan.west@nqg.example' and remembering the email in localStorage ('weir.email')",
+   "Passkey button that signs in instantly with a toast and no WebAuthn ceremony",
+   "SSO dialog defaulting to 'nqg.example', the hint listing configured providers, and the fake 'Redirected to Microsoft Entra ID' toast with an immediate sign-in",
+   "Unknown users becoming 'Owner' with a name derived from the email local part",
+   "Welcome toast body 'Live events are streaming in from all three workspaces.' (hard-coded to the sample tenant)",
+   "Artificial setTimeout delays (700/600/500/400 ms)",
+   "Client-side slug availability against an in-memory org list",
+   "ID scheme org_<slug> / ws_<slug> and uid() member IDs (production uses TypeIDs)",
+   "Copying policies from the 'arvel' sample workspace into a new tenant",
+   "Hard-coded provider region 'EU data processing' for keys entered at sign-up",
+   "Switching a new user into the NQG sample organisation ('Open the sample organisation first')",
+   "'Prototype placeholder.' terms dialog text",
+   "Sign-up skipping 2FA and creating the owner with mfa: true",
+   "Invites and reset links that send no email",
+   "Static 'Passkeys: 1 registered' in Profile and security"
+  ]
+ },
+ {
+  "area": "Monitor pages: Overview, Send event dialog, Events (list, sheet, replay, causation trace), Runs list, Run page, Approvals (docs/prototype/js/pages-main.js + gateway/engine behaviour it depends on in sim.js)",
+  "pages": [
+   "Overview (#overview): 4 KPI cards, Event throughput chart, Needs a person, Recent runs, Agent activity, Guardrail interventions",
+   "Onboarding checklist (Overview when workspace has no flows and no agents)",
+   "Send an event dialog (global, opened from Overview/Events/empty states/onboarding)",
+   "Events (#events): toolbar filters, status tabs, pause stream banner, table, load more",
+   "Event detail sheet: Overview / Payload / Causation trace tabs; Replay, Copy ID, Ledger actions",
+   "Replay event confirm dialog",
+   "Runs (#runs): status tabs, flow filter, search, include test runs, table",
+   "Run page (#run-{id}): header, alerts, KPIs, step timeline with mini Gantt, step detail tabs (Agent reasoning/Input/Output/Logs), Causation trace card, Ledger entries card",
+   "Cancel run / Replay on vN confirm dialogs; Retry from failed step action",
+   "Approvals (#approvals): Pending/Decided tabs, list pane, detail with recommendation, context, if approved/if rejected, comment, Reject/Approve"
+  ],
+  "notesFile": "docs/prototype-notes/main-pages.md",
+  "discrepancies": [
+   {
+    "topic": "Gateway check list, order and skipped semantics",
+    "prototype": "Records Schema, Permission, Budget (agent sources only), Risk tier, Hop limit, Idempotency. Evaluates every check even after a failure; checks are only ok true/false (no skipped). Event sheet icons only handle pass/fail.",
+    "docs": "FR-22: Authentication, Schema, Permission, Budget, Rate limit, Hop limit, Agent chain, Idempotency in that order; stop at first hard failure and record the rest as skipped (ok=null, d 'Skipped' per BUILD_PLAN §3.3). No 'Risk tier' check.",
+    "severity": "decision",
+    "recommendation": "Follow FR-22 and §3.3. Drop the 'Risk tier' row. Add a third icon state for skipped, using the STATUS 'skipped' style (corner-down-right). Reuse the prototype's detail copy where a check matches."
+   },
+   {
+    "topic": "Derived idempotency key",
+    "prototype": "Duplicates are checked only when an explicit idempotency key is given. Otherwise the detail is 'Keyed by event id', which never blocks.",
+    "docs": "FR-22 #8 says 'Idempotency-Key (or the source's derived key)' but does not define the derived key for each source (webhook, channel, agent, flow emit, schedule). FR-60 has a flow idempotency expression, but that applies to runs.",
+    "severity": "blocker",
+    "recommendation": "Ask the user to define the derived key for each source kind (for example a webhook delivery ID, or runId:nodeId:attempt for emit), or to confirm 'explicit key only' for v1."
+   },
+   {
+    "topic": "Console 'Send as' impersonation",
+    "prototype": "The Send event dialog lets the console user send as themselves, as 'HTTP API key: Guest chat widget', or as any agent ('Sending as an agent tests its contract permissions.').",
+    "docs": "T1.8 says send-as human/api. SPEC §2.1 allows Owner/Admin/Builder to send events from the console. SPEC does not say whether a console user may act as an API key or an agent, or how the Authentication check records that.",
+    "severity": "blocker",
+    "recommendation": "Ask the user whether impersonation is allowed and how it is audited (for example source = agent with meta.actingUser). Until then, build only human, plus api if confirmed, per T1.8."
+   },
+   {
+    "topic": "Replay source, hop and permission",
+    "prototype": "A replayed event keeps the original agent source when it came from an agent. Otherwise the source is human with label '{user} (replay)'. Hop and causation are copied, and no idempotency key is sent.",
+    "docs": "FR-25 lists the copied fields (name, data, correlation, causation, meta.replayOf) and says only idempotency is bypassed. It does not say which source or hop a replay gets. The §2.1 matrix covers 'Retry, cancel, replay runs' but not event replay.",
+    "severity": "blocker",
+    "recommendation": "Ask the user for the replay source attribution (replaying user, or original source plus replayedBy), whether hop is kept, and which roles may replay events."
+   },
+   {
+    "topic": "Withdrawn approval status on cancel",
+    "prototype": "Cancelling a run sets the pending approval to status 'expired' with comment 'Run cancelled', and the UI shows it as 'Withdrawn'. No approval ledger entry is written; only run.cancelled.",
+    "docs": "FR-75 says cancel withdraws pending approvals. The approvals.status values are not listed (§10), and §6.6 has no approval.withdrawn ledger type.",
+    "severity": "blocker",
+    "recommendation": "Ask the user for the status value ('withdrawn' is clearer than 'expired') and whether a ledger type is needed. The UI label 'Withdrawn' can stay."
+   },
+   {
+    "topic": "'Explore the sample workspace' button on onboarding",
+    "prototype": "The onboarding header button switches to the 'arvel' sample workspace in the same org.",
+    "docs": "FR-05 lists only the checklist. SPEC does not say that new organisations get a sample workspace. pnpm db:seed seeds the reference tenant only.",
+    "severity": "blocker",
+    "recommendation": "Ask the user whether new organisations get a sample workspace. If not, drop the button."
+   },
+   {
+    "topic": "Overview success rate definition",
+    "prototype": "Finished = non-test runs that ended in the last hour. Success = completed OR rejected. Failed and cancelled count as failures.",
+    "docs": "T6.4 says only 'success rate'. Note that the Runs page groups rejected under the 'Failed' tab, which conflicts with counting it as a success here.",
+    "severity": "decision",
+    "recommendation": "Keep the prototype definition (a rejection is a correct business outcome) unless the user says otherwise. Document it in the KPI tooltip."
+   },
+   {
+    "topic": "Agent spend 'today'",
+    "prototype": "agentSpend sums a rolling last 24 hours, for both the KPI and the Budget check.",
+    "docs": "FR-22 Budget says 'spend today'. FR-40 has a daily budget. NFR-09 says to show times in the organisation time zone.",
+    "severity": "decision",
+    "recommendation": "Use the calendar day in the organisation time zone for both the Budget check and the Overview KPI."
+   },
+   {
+    "topic": "Queued runs",
+    "prototype": "Runs start as running and are never queued. Runs tabs are All, Running, Waiting, Completed and Failed (Failed includes rejected and cancelled). No queued tab.",
+    "docs": "FR-74 has a queued status. FR-76 keeps excess runs queued FIFO under the per-flow concurrency limit. The queued badge exists in STATUS ('Queued', clock).",
+    "severity": "decision",
+    "recommendation": "Support queued. Show queued runs under All and either add a 'Queued' tab or count them under Running. Confirm the tab placement; the docs say nothing about tabs."
+   },
+   {
+    "topic": "Run-level timeout",
+    "prototype": "No run timeout. Only the wait step times out, compressed to 120 s, with failure message '{step}: timed out'.",
+    "docs": "FR-77: the run fails with 'timeout' when wall time exceeds settings.timeoutMinutes; waits and approvals count toward it.",
+    "severity": "decision",
+    "recommendation": "Implement FR-77 (run.timeout job). Show it with the existing 'Run failed' alert and an error such as 'Run timed out after N min'."
+   },
+   {
+    "topic": "Wait alert copy",
+    "prototype": "'Times out in {s}s (compressed from 30 min in this demo).'",
+    "docs": "Demo time compression is not in SPEC.",
+    "severity": "minor",
+    "recommendation": "Show the real deadline, for example 'Times out in 24m' or 'at HH:mm', and drop the compression clause."
+   },
+   {
+    "topic": "SLA breach handling",
+    "prototype": "Only a client-side 'Past SLA' badge in the approval detail. No notification and no ledger entry.",
+    "docs": "FR-83: SLA breach marks the item and notifies Admins. §6.6 has approval.sla_breached. §7.3 has an approval.sla job. FR-122 has an SLA breach notification.",
+    "severity": "decision",
+    "recommendation": "Build per SPEC. Keep the 'Past SLA' badge, driven by a stored breached flag or sla_due_at, and also show it in the list card."
+   },
+   {
+    "topic": "Role-based gating of actions",
+    "prototype": "No role checks. Any user can send events, cancel, retry or replay runs, and approve or reject.",
+    "docs": "§2.1 matrix: Builder cannot decide approvals; Approver and Viewer cannot send events or retry, cancel or replay. Approval nodes can narrow the role or approver group (FR-80, §2.1).",
+    "severity": "decision",
+    "recommendation": "Hide or disable actions by role, and enforce in services via authorize(). In the approval detail, show the required role/group and a disabled state with a reason when the user cannot decide."
+   },
+   {
+    "topic": "Approval role not shown",
+    "prototype": "The approval has a role, but neither the list nor the detail shows it.",
+    "docs": "FR-80 includes role and optional approver group.",
+    "severity": "minor",
+    "recommendation": "Add 'Approver role' to the detail key/value list."
+   },
+   {
+    "topic": "Approval risk default",
+    "prototype": "Risk comes from the trigger contract, or 'medium' when the flow is not contract-triggered.",
+    "docs": "FR-80 lists a risk tier but does not say where it comes from for non-contract triggers.",
+    "severity": "minor",
+    "recommendation": "Use the contract risk, falling back to 'medium' as the prototype does. Confirm if it matters."
+   },
+   {
+    "topic": "Event sheet uses current, not recorded, contract version and hop limit",
+    "prototype": "The Contract row shows the contract's current version. Hop shows 'x of {current policy maxHops}'. The Triggered column shows an 'agent' badge when an agent currently subscribes, not from actual turns.",
+    "docs": "The §6.2 envelope stores contractId and contractVersion. FR-22 records the check detail at publish time.",
+    "severity": "minor",
+    "recommendation": "Use the stored contractVersion and the recorded Hop limit check detail. Derive the 'agent' indicator from agent_turns for the event."
+   },
+   {
+    "topic": "Status tab counts ignore filters",
+    "prototype": "Events tab counts cover all workspace events regardless of search, source or name filters. The Runs counts respect only the test toggle.",
+    "docs": "FR-26 and T1.8 say 'status tabs with counts' without saying how they are scoped.",
+    "severity": "minor",
+    "recommendation": "Match the prototype: unfiltered counts per status, or test-filtered counts for runs."
+   },
+   {
+    "topic": "Pagination",
+    "prototype": "Client-side limits: Events load 100 more at a time ('Load {n} more of {total}'), Runs 60 ('Load more ({n} remaining)'), Approvals list capped at 80 with no paging.",
+    "docs": "CONVENTIONS §6: cursor pagination on (ts, id), never OFFSET. T1.8 says cursor. SPEC §8 /runs uses cursor.",
+    "severity": "minor",
+    "recommendation": "Use cursor pagination. A remaining total may be expensive, so use 'Load more' without a count, or an estimated count. Add paging or virtualisation to the Approvals list."
+   },
+   {
+    "topic": "Run on another workspace",
+    "prototype": "Opening a run from another workspace silently switches the current workspace.",
+    "docs": "T1.2: foreign IDs return 404. Routes are /[org]/[ws]/runs/[id].",
+    "severity": "minor",
+    "recommendation": "Return 404 for a run outside the URL workspace. Optionally redirect to the correct workspace URL when the user is a member of it (needs confirmation)."
+   },
+   {
+    "topic": "Agent reasoning tab data",
+    "prototype": "Shows the instruction text, the retrieved chunk titles and texts with scores, provider name, model and temperature.",
+    "docs": "The §6.4 step agent record stores promptHash and retrievedChunkIds, not the instruction or chunk text. FR-52 says retrieved chunk IDs are recorded.",
+    "severity": "minor",
+    "recommendation": "Read the instruction from the run snapshot node cfg and join chunk title, text and score from knowledge_chunks (store the score with the IDs). Show 'Chunk removed' if a chunk has since been deleted or redacted."
+   },
+   {
+    "topic": "Retry backoff and jitter",
+    "prototype": "Backoff of 1000*2^(attempt-1) with no jitter and no cap. Retries default to 3.",
+    "docs": "FR-72: exponential from 1 s, max 5 min, jitter ±20%.",
+    "severity": "minor",
+    "recommendation": "Follow FR-72 in the engine. The 'Retrying in {s}s (backoff)' log copy can stay."
+   },
+   {
+    "topic": "Budget check row for non-agent sources",
+    "prototype": "The Budget row is omitted entirely for non-agent sources.",
+    "docs": "FR-22 says every check result is recorded on the event.",
+    "severity": "minor",
+    "recommendation": "Record Budget as ok with a detail such as 'Not an agent source' so all 8 checks always appear."
+   },
+   {
+    "topic": "Send event sample payloads",
+    "prototype": "'Insert sample' uses hard-coded payloads per event name built from seed guests; any other name gets {example:true}.",
+    "docs": "SPEC says nothing about samples.",
+    "severity": "minor",
+    "recommendation": "Generate the sample from the contract JSON Schema (field types, enum first option). Seed examples can live in the seed data."
+   },
+   {
+    "topic": "Not-found and retention copy",
+    "prototype": "'It may have aged out of the demo’s retention window.' / 'It may belong to another workspace or have aged out of the demo retention window.'",
+    "docs": "CONVENTIONS §10.3 copy rules; FR-96 retention.",
+    "severity": "minor",
+    "recommendation": "Remove 'demo' wording, for example 'It may have been removed by the retention policy.'"
+   },
+   {
+    "topic": "Approvals sidebar badge and live inbox",
+    "prototype": "The sidebar shows a pending count on Approvals and a running count on Runs (core.js). The approvals list and detail are live.",
+    "docs": "T4.2 requires the sidebar badge and live updates. The Runs count badge is not mentioned in the docs.",
+    "severity": "minor",
+    "recommendation": "Build both badges. The Runs badge is cheap via the SSE runs topic."
+   }
+  ],
+  "prototypeOnly": [
+   "Random step failures (NT[type].fail probabilities) and forced failure of one f_dispatch run (SIM.failNext / mustFail) to seed a failed run",
+   "st.forceOk on manual retry, which guarantees the retried step succeeds",
+   "Auto-decision of pending approvals (autoAt) by simulated people (Sam Okafor, Tom Hughes, Priya Shah) with random approve/reject probabilities and canned comments; FR-83 forbids auto-decisions",
+   "Time compression: wait timeout fixed at 120 s, delay compressed to 8 s, schedule.daily_digest every 2.5 min, and the copy '(compressed from … in this demo)' / 'Durable sleep scheduled (compressed to 8s in this demo)'",
+   "Fast-forward seed history (seedHistory, SIM.ff) generating 65 minutes of fake traffic, plus the injected hop-9 loop event from 'Guest reply (staging copy)'",
+   "genExternal random traffic generator in the browser loop (a separate demo traffic script is planned in T4.6, not in-app)",
+   "In-memory caps: events trimmed to 2,500, runs to 1,200, approvals to 600, notifications to 60",
+   "Freeze mode shifting all timers (nextAt, waitFor.until, autoAt) when S.live is off",
+   "Client-side agent turn queue with random 1.1 to 2.4 s delays (SIM.turnQ)",
+   "Hard-coded 'Insert sample' payloads and the fixed 'API key cdt_live_8f2a' label for Send as API",
+   "Silent workspace switch when opening a run from another workspace",
+   "Client-side gateway/ledger (publish, ledger, cyrb53-style hash) running in the browser; production uses gateway.publish() and ledger_append()",
+   "Chat push side effects (chatPush into playground conversations) triggered from finish/createApproval in the simulator",
+   "'demo' wording in not-found and retention copy"
+  ]
+ },
+ {
+  "area": "Flows list and flow builder (pages-build.js): canvas, palette, inspector, validation, test run, publish/diff, version history, settings, code and definition views, live overlay",
+  "pages": [
+   "Flows list (/flows): status tabs, search, table, row menu",
+   "New flow dialog (trigger kind + Start from templates)",
+   "Pause/resume flow confirmation",
+   "Delete flow typed-confirmation dialog",
+   "Flow builder (/flows/[id]): top bar, palette, canvas, inspector",
+   "Inspector: flow panel, connection panel, per-node forms (12 types)",
+   "Validate issues dialog",
+   "Test run dialog",
+   "Publish dialog (diff + change note) and Fix-errors dialog",
+   "Version history sheet with restore-to-draft",
+   "Flow settings dialog",
+   "Discard unpublished changes confirmation",
+   "Code view (generated TypeScript SDK)",
+   "Definition view (JSON)",
+   "Flow not found empty state"
+  ],
+  "notesFile": "docs/prototype-notes/build-pages.md",
+  "discrepancies": [
+   {
+    "topic": "Draft save model (explicit save vs autosave) and concurrency conflict UX",
+    "prototype": "Drafts live only in browser memory; Cmd+S / 'Save draft' only shows a toast. The 'Unpublished changes' badge tracks changes against the published version; nothing separates 'unsaved' from 'saved but unpublished'. There is no conflict copy.",
+    "docs": "FR-65: drafts saved on the server per flow, using `draft_revision` for optimistic concurrency, and the user is prompted to reload on a revision mismatch. T5.1: draft persistence through a server action. SPEC does not say whether saving is explicit or automatic, what happens when you navigate away with unsaved edits, or what the reload prompt says.",
+    "severity": "blocker",
+    "recommendation": "Ask the user to choose: autosave (debounced) or explicit Cmd+S, whether to show an 'unsaved' state separate from 'Unpublished changes', and the wording of the conflict or reload dialog."
+   },
+   {
+    "topic": "How test runs from a draft are stored (flow_version)",
+    "prototype": "Test runs get `flowVersion: 'draft'` and run on a snapshot of the draft.",
+    "docs": "§10 runs table has an integer-like `flow_version`, a `snapshot` and a `test` flag. FR-70 says every run pins a version. SPEC does not say what a draft test run stores as its version.",
+    "severity": "blocker",
+    "recommendation": "Decide whether draft test runs store `flow_version` null (or the draft_revision) and show a 'Draft' label on the run pages. Get the user's sign-off."
+   },
+   {
+    "topic": "Full keyboard operation of the canvas",
+    "prototype": "From the keyboard you can only focus nodes (Enter/Space selects them), delete, duplicate, undo/redo and add a step after the selection through the palette. You cannot connect ports, move nodes or select edges.",
+    "docs": "NFR-07: WCAG 2.2 AA, with full keyboard operation including the canvas. T5.2 tests 'keyboard select' only.",
+    "severity": "blocker",
+    "recommendation": "The interaction has to be designed: for example a 'Connect to…' picker per output port in the inspector, and arrow keys to nudge a node. Confirm with the user before building."
+   },
+   {
+    "topic": "Record step connectors",
+    "prototype": "The System list is hardcoded to PMS, Work orders, CRM and Finance, and the operation is stored capitalised ('Get').",
+    "docs": "§6.3 record cfg is `{ connector: string, op: 'get'|'create'|'update'|'delete', object, key, fields? }`. No FR or task defines which record connectors exist in v1 or how they are configured. The §10 `connections` table is generic.",
+    "severity": "blocker",
+    "recommendation": "Ask which connectors v1 ships (the seed needs PMS and Work orders) and where they are configured. Store ops in lower case as SPEC requires."
+   },
+   {
+    "topic": "Emit step payload when `data` is omitted",
+    "prototype": "Code generation and the simulator send `{ ...event.data, topic }`: the whole trigger data is forwarded and the inspector has no data-mapping UI. Seed chains depend on this (f_reply reads event.data.conversationId).",
+    "docs": "§6.3 emit cfg is `{ event, data?: Record<string, Template>, topic? }`. SPEC does not define the default when `data` is absent.",
+    "severity": "blocker",
+    "recommendation": "Decide whether the default is 'forward the trigger data plus topic' (as the prototype does) and whether a data-mapping editor is needed in v1. Write the choice into SPEC."
+   },
+   {
+    "topic": "Delay expression grammar",
+    "prototype": "Placeholder `15m, 2h, until arrival - 3d`. The seed f_welcome uses `until arrival - 3d` while the event's arrival is `'12 Dec 2026'` (not ISO). The prototype compresses every delay to 8 s.",
+    "docs": "§6.3 delay is `{ duration: string /* ISO 8601 duration or expression */ }`. The expression grammar and the date format it expects are not defined.",
+    "severity": "blocker",
+    "recommendation": "Define the accepted shorthand (15m, 2h), the 'until <path> ± dur' syntax and the date parsing rules. Fix the seed payload's arrival to ISO."
+   },
+   {
+    "topic": "Webhook-triggered flows and webhook endpoints",
+    "prototype": "The trigger inspector shows `Endpoint: https://hooks.weirlabs.ai/in/{ws}/{name-with-dashes}`. No webhook record or secret is created.",
+    "docs": "FR-113 and §8: webhooks are separate records (slug, event_name, a secret shown once) at `POST /hooks/{workspace}/{endpoint}`. SPEC does not say whether choosing a webhook trigger creates or links a webhook.",
+    "severity": "blocker",
+    "recommendation": "Decide between auto-creating the webhook on publish and picking an existing webhook from Developers. The URL must follow the §8 path, not the prototype's /in/ path."
+   },
+   {
+    "topic": "Flow definition field names and shape",
+    "prototype": "Uses `trigger.contract`, `settings.timeout` and `settings.idem`, with no schemaVersion. Node cfg keys: record `system`/`op` ('Get'); http `conn` (a label); message channel labels such as 'Same as conversation'; code `code`; agent `agent`/`task`/`outcomes` as [name, weight] pairs; knowledge `sources`; condition `src`/`field`/`equals`. The Definition view adds id, name, version and status.",
+    "docs": "§6.3: `schemaVersion: 1`, `trigger.contractId`, `settings.timeoutMinutes` and `settings.idempotency`. Cfg keys: record `connector`/`op` in lower case; http `connectionId`; message channel enum conversation|whatsapp|sms|email|webchat; code `source`; agent `agentId`/`instruction`/`decisions: string[]`; knowledge `sourceIds`; condition `stepNodeId`/`op`/`value`.",
+    "severity": "decision",
+    "recommendation": "SPEC wins. Use the §6.3 names in zod, the seed and the Definition view, and map prototype labels to enum values in the UI only. The Definition view should show the §6.3 object, with any metadata shown separately."
+   },
+   {
+    "topic": "Condition operators",
+    "prototype": "Only equality (`Equals` field; code generation emits `===`).",
+    "docs": "§6.3 condition is `{ stepNodeId, field, op: 'eq'|'neq'|'in', value: string|string[] }`.",
+    "severity": "decision",
+    "recommendation": "Add an operator select (equals, does not equal, is one of) to the inspector, node summary, preview and code generation. The copy is not in the prototype, so get it approved."
+   },
+   {
+    "topic": "FR-34 approval rule",
+    "prototype": "Fires only when the trigger contract's risk is exactly `high`. It only checks that an approval node is reachable anywhere, not that it comes before side effects. Message: '{contract} is high risk: add a human approval step before any side effect.'",
+    "docs": "FR-34: applies to contracts at or above `policy.approvalTier`, and an approval must sit before every side-effecting step (record, http, message, emit). It is enforced at validation and again at publish on the server (T5.4).",
+    "severity": "decision",
+    "recommendation": "Implement it per SPEC with path analysis. Make the message tier-aware (e.g. '{name} is {tier} risk: …'). Note that SPEC counts a record `get` as a side effect, so f_checkin (n2 'Look up reservation' before the approval) would fail if approvalTier were lowered to medium."
+   },
+   {
+    "topic": "Live vs on-demand validation",
+    "prototype": "Validation runs only on Validate, Publish or Test run. Issue borders and the issues badge go stale between runs.",
+    "docs": "T5.4: 'live issues, node error borders, issues dialog with go-to'.",
+    "severity": "minor",
+    "recommendation": "Validate continuously on every draft change (debounced), as the plan says, and keep the same messages."
+   },
+   {
+    "topic": "Test-run event path and gateway",
+    "prototype": "The test event is pushed straight into the store with a simulated check ('Sent from the builder; gateway checks are simulated'). The source is the human user with label '{user} (test)'.",
+    "docs": "CLAUDE.md golden rule 2: every event goes through gateway.publish(). FR-67: never randomly fails, emit is dry-run, everything labelled test. SPEC does not say whether schema or permission checks apply to test events.",
+    "severity": "decision",
+    "recommendation": "Publish through gateway.publish() with test=true, so all checks run. Decide whether a contract-schema failure blocks the test run, which is the most likely behaviour."
+   },
+   {
+    "topic": "Test-run approvals and other records labelled test",
+    "prototype": "Test runs reaching an approval step create normal approvals. Only runs and events carry the test flag.",
+    "docs": "FR-67: 'all records labelled test'. The §10 approvals table has no test column.",
+    "severity": "decision",
+    "recommendation": "Add a test marker to approvals (via the run) and show a 'Test' label in the inbox. Confirm whether test approvals notify anyone."
+   },
+   {
+    "topic": "definition_hash input",
+    "prototype": "Hashes JSON.stringify of nodes and edges only.",
+    "docs": "FR-66 and §10: flow_versions.definition_hash over the stored definition. Ledger hashing uses JCS (§6.5).",
+    "severity": "decision",
+    "recommendation": "Hash JCS(definition) over the full §6.3 object (trigger, settings, nodes, edges, schemaVersion)."
+   },
+   {
+    "topic": "Version history: seeded versions without definitions",
+    "prototype": "Older seeded versions show 'Archived' (tooltip 'Seeded history: definition archived'). The row meta reads '{n} runs in the demo window'.",
+    "docs": "FR-68: version history with restore-to-draft. Every flow_versions row stores its definition.",
+    "severity": "decision",
+    "recommendation": "Every non-live version shows 'Restore to draft'. Change the meta to '{n} runs'. The seed (T4.6) should create real definitions for historical versions, or only the current version."
+   },
+   {
+    "topic": "Code view banner references the SDK and CLI",
+    "prototype": "'Edit with the SDK and run `weir push`; the change appears here as a new draft for review.'",
+    "docs": "§11: the published TypeScript SDK and the `weir push/pull` CLI are out of scope for v1. FR-63: the Code view is read-only in v1.",
+    "severity": "decision",
+    "recommendation": "Rewrite the banner without the push instruction (e.g. 'Generated from the canvas. Read-only in this version.') and get the copy approved."
+   },
+   {
+    "topic": "Flow settings 'On failure' select",
+    "prototype": "Options 'Notify workspace admins' / 'Notify flow owner only' / 'Do nothing'. The value is never saved.",
+    "docs": "Not in the FR-60 settings or the §6.3 settings. FR-122 sends run-failed notifications globally. Flows have no 'owner' concept.",
+    "severity": "decision",
+    "recommendation": "Drop it in v1, or add it to SPEC if the user wants it."
+   },
+   {
+    "topic": "Trigger filter ('Only when')",
+    "prototype": "Optional expression input, hint 'Unmatched events are recorded but do not start a run.' It is not validated and code generation ignores it.",
+    "docs": "§6.3 trigger has `filter?`. No FR defines the expression language or how routing evaluates it (T2.3 routes by trigger only).",
+    "severity": "decision",
+    "recommendation": "Use the same safe expression evaluator as Templates (§6.3), evaluate it in the router, and add a validation error for unparsable filters. Confirm the syntax (prototype example: event.data.channel == \"WhatsApp\")."
+   },
+   {
+    "topic": "Flow-level idempotency key vs gateway idempotency",
+    "prototype": "The settings hint says 'Expression evaluated on the trigger event. Duplicate keys within the policy window are dropped.' The seed f_digest uses `date`, which is not a valid event expression.",
+    "docs": "FR-60: idempotency expression in settings. FR-22 #8: the gateway deduplicates by Idempotency-Key or the source's derived key. Where the flow expression is enforced (run creation vs gateway) is not spelled out.",
+    "severity": "decision",
+    "recommendation": "Enforce it at run creation per flow, using policy.idemWindow. Fix the f_digest seed expression (e.g. a schedule tick date path)."
+   },
+   {
+    "topic": "Approval node: approver groups and SLA options",
+    "prototype": "'Who can decide' offers Approver/Admin/Owner. SLA offers 15 min/1 hour/4 hours/24 hours, but the seed f_quote uses '2 hours', which is not an option. Title is plain text.",
+    "docs": "§6.3: `{ title: Template, role, approverGroupId?, sla }`. §2.1 mentions named approver groups, but §10 has no groups table.",
+    "severity": "decision",
+    "recommendation": "Leave out the approver-group picker until a groups entity is specified. Either add '2 hours' to the SLA options or change the seed."
+   },
+   {
+    "topic": "Record/HTTP missing fields",
+    "prototype": "Record has no `fields` mapping for create or update. HTTP has no headers, and code generation leaves out the body.",
+    "docs": "§6.3 record `fields?: Record<string, Template>`; http `headers?`, `body?`.",
+    "severity": "decision",
+    "recommendation": "Add key/value editors for record fields and HTTP headers, and include the body in code generation. The copy is not in the prototype."
+   },
+   {
+    "topic": "HTTP connections source",
+    "prototype": "Hardcoded options None / SMS gateway / Payments / PMS API.",
+    "docs": "§6.3 `connectionId` refers to the §10 connections table. No FR or task gives a UI for managing connections.",
+    "severity": "decision",
+    "recommendation": "Load options from the connections table. Confirm where connections are created (Developers or Settings)."
+   },
+   {
+    "topic": "Code step sandbox APIs used by the seed",
+    "prototype": "Seed code calls `housekeeping.status`, `pms.unusedNights`, `pms.occupancy` and `today()`.",
+    "docs": "§7.5: the sandbox exposes only console, crypto.randomUUID and weir.fetch(connectionId, req).",
+    "severity": "decision",
+    "recommendation": "T4.6 seed: rewrite code steps to use weir.fetch against seeded connections, or stub fixtures, so the seeded flows actually run."
+   },
+   {
+    "topic": "Delete flow: hard delete vs retained runs",
+    "prototype": "Removes the flow and its versions from the store. Runs keep flowId and flowName.",
+    "docs": "FR-69: typed confirmation; runs and ledger retained. In §10, runs.flow_id and approvals.flow_id refer to flows.",
+    "severity": "decision",
+    "recommendation": "Soft-delete (deleted_at) so foreign keys and run pages still resolve. Confirm with the user, because §10 lists no deleted_at."
+   },
+   {
+    "topic": "Missing ledger types for create, duplicate and settings",
+    "prototype": "Create, duplicate, settings save and discard write nothing to the ledger.",
+    "docs": "SEC-10: every privileged action writes the ledger, but §6.6 has no flow.created or flow.duplicated.",
+    "severity": "minor",
+    "recommendation": "Follow §6.6 as written (nothing logged until publish). Mention to the user that flow creation is not audited."
+   },
+   {
+    "topic": "Role gating in the builder",
+    "prototype": "No role checks. Everyone can edit, publish, pause and delete.",
+    "docs": "§2.1: only Owner, Admin and Builder may create, edit or publish flows. Approver and Viewer can only read.",
+    "severity": "decision",
+    "recommendation": "Give Viewer and Approver a read-only builder: hide the palette, disable inputs and hide Publish, Test run, Pause and Delete. The copy for the read-only state is not in the prototype."
+   },
+   {
+    "topic": "Success rate definition",
+    "prototype": "Counts runs with status `completed` OR `rejected` as successes; test runs are excluded.",
+    "docs": "SPEC is silent.",
+    "severity": "minor",
+    "recommendation": "Keep the prototype rule (a rejection is a correct outcome) and document it in a code comment."
+   },
+   {
+    "topic": "Cycles in the graph",
+    "prototype": "Cycles are allowed. Validation does not flag them; code generation writes `// loops back to \"…\"`.",
+    "docs": "FR-64 has no cycle rule. FR-70 says steps execute in graph order. Step names are checkpoint keys, so revisiting a node needs attempt semantics.",
+    "severity": "decision",
+    "recommendation": "Ask whether cycles are allowed in v1. If not, add a validation error. If they are, define checkpoint keys for repeat visits."
+   },
+   {
+    "topic": "New-flow contract list includes deprecated contracts",
+    "prototype": "Lists every workspace contract. ' (already has a flow)' is advisory only.",
+    "docs": "FR-22 refuses deprecated contracts. T2.3 allows several flows on one trigger.",
+    "severity": "minor",
+    "recommendation": "List only active contracts and keep the advisory suffix."
+   },
+   {
+    "topic": "Schedule time zone",
+    "prototype": "Hint: 'Minute hour day month weekday, workspace time zone'.",
+    "docs": "NFR-09: times are shown in the organisation time zone. Workspaces have no time_zone column (§10).",
+    "severity": "minor",
+    "recommendation": "Say 'organisation time zone' and evaluate cron in organisations.time_zone."
+   },
+   {
+    "topic": "Retries and topK clamping",
+    "prototype": "The inspector clamps step retries and topK to 0..20, although the inputs say max 10 and min 1.",
+    "docs": "§6.3: topK 1..20. The settings dialog allows retries 0..10.",
+    "severity": "minor",
+    "recommendation": "Use zod bounds: retries 0..10, topK 1..20."
+   },
+   {
+    "topic": "Contracts UI (T3.2, FR-30..33) location",
+    "prototype": "Not in pages-build.js. It is in pages-agents.js (P.contracts, P.contract).",
+    "docs": "The task brief lists FR-30..34 and T3.2 for this area.",
+    "severity": "minor",
+    "recommendation": "Cover the contracts pages in the pages-agents.js review. Only the FR-34 enforcement inside flow validation is covered here."
+   }
+  ],
+  "prototypeOnly": [
+   "Random step failures and durations from NT `fail`/`dur` (test runs bypass them; production never fails randomly)",
+   "Agent decision weights stored in `outcomes` as [name, percent] pairs, used to randomise the simulated decisions",
+   "Delays compressed to 8 seconds, and the inspector hint 'Compressed to 8 seconds in this prototype.'",
+   "Version history meta '... in the demo window' and the 'Archived' / 'Seeded history: definition archived' state",
+   "Drafts held in browser memory (S.ui.fbDrafts), and 'Save draft' as a toast-only no-op",
+   "Test events inserted directly into the store with the simulated check 'Sent from the builder; gateway checks are simulated' (production must go through gateway.publish)",
+   "Hardcoded record systems (PMS, Work orders, CRM, Finance) and HTTP connections (None, SMS gateway, Payments, PMS API)",
+   "Sample test payloads built from the GUESTS fixture and hardcoded per-event samples (production should derive the sample from the contract schema or the last event)",
+   "The `hash(JSON.stringify({n,e}))` definition hash",
+   "Code view instruction to run `weir push` (the SDK and CLI are out of scope for v1)",
+   "The 'On failure' select in Flow settings, which is never saved",
+   "Webhook endpoint URL `https://hooks.weirlabs.ai/in/{ws}/{name}` (production uses /v1/hooks/{workspace}/{endpoint} from the webhooks record)",
+   "Switching the workspace silently when a flow from another workspace is opened (production routes are workspace-scoped and return 404)",
+   "Client-side uid()/Date.now() IDs such as `f_checkin` (production uses flw_ TypeIDs)",
+   "Seed code steps calling non-existent globals (housekeeping.status, pms.unusedNights, pms.occupancy, today())"
+  ]
+ },
+ {
+  "area": "Agents (list, agent page with Playground/Configuration/Access and knowledge/Activity), agent turn runtime, Contracts (list, detail, new contract/version), Knowledge (sources, add source, test retrieval)",
+  "pages": [
+   "Agents list (/agents): card grid, New agent dialog",
+   "Agent page (/agents/[id]): header with Pause/Activate and overflow (Duplicate, View on ledger, Delete agent)",
+   "Agent page: Playground tab (chat, guest selector, suggestion chips, Behind the scenes trace)",
+   "Agent page: Configuration tab (Model and behaviour form, Vendor-agnostic card, Usage today)",
+   "Agent page: Access and knowledge tab (contracts, knowledge, listens to, Save access)",
+   "Agent page: Activity tab (Conversation turns, Flow steps tables)",
+   "Contracts list (/contracts) and New contract dialog",
+   "Contract page (/contracts/[id]): Schema, Access, MCP and API, Versions, Recent calls tabs; New version dialog; Deprecate/Reactivate",
+   "Knowledge (/knowledge): sources table, row menu (Re-index/Test connection, Search this source, Remove), Test retrieval panel, Add a knowledge source dialog (Upload files / Connect a plug-in)"
+  ],
+  "notesFile": "docs/prototype-notes/agents-pages.md",
+  "discrepancies": [
+   {
+    "topic": "Live retrieval tool knowledge sources vs 'agents act only through contracts'",
+    "prototype": "Seed source ks_pms 'Reservations (live lookup)' kind 'tool' (PMS connector), status Connected, grantable to agents in Access tab ('Live retrieval tool: PMS connector'), row menu 'Test connection'. No UI to create a tool source; never actually invoked in sim.",
+    "docs": "FR-50 lists live retrieval tools (e.g. PMS reservations lookup) as knowledge sources. CLAUDE.md golden rule 5: never give an agent a tool that is not a contract. FR-52 defines only hybrid chunk retrieval. No BUILD_PLAN task covers live tools.",
+    "severity": "blocker",
+    "recommendation": "Ask: either model live lookups as pre-retrieval run by the runtime (no model-visible tool), as a contract, or defer to v1.1. Also decide how they are created (no Add source UI)."
+   },
+   {
+    "topic": "Knowledge plug-in connectors have no build task",
+    "prototype": "Add source > 'Connect a plug-in': SharePoint, Google Drive, Confluence, Notion, Supabase, Website; URL field; fake 'Signed in to {plugin}' / 'Syncing documents…'; copy 'You’ll be asked to sign in to the provider. Permissions are mirrored…'.",
+    "docs": "FR-50 requires these plug-ins and FR-55 ACL mirroring, but T3.6 only covers uploads (txt, md, html, pdf, docx). No task specifies OAuth apps, credential storage (connections table), sync schedule, website crawl rules.",
+    "severity": "blocker",
+    "recommendation": "Ask user to add a task (or defer plug-ins to later) and specify auth/sync per connector; until then build only the Upload tab."
+   },
+   {
+    "topic": "Agent step behaviour when agent is paused",
+    "prototype": "Paused alert: 'flow steps that use it fail validation until it is activated.' Pause confirm: 'flow steps that use it will fail and retry until it is active again.' (self-contradictory). Paused agent's queued conversation turns are dropped.",
+    "docs": "FR-40 status active|paused; FR-64 inactive agent is a validation warning only; FR-23 only active agents get turns. Runtime behaviour of an agent step for a paused agent is unspecified.",
+    "severity": "blocker",
+    "recommendation": "Ask: fail the attempt (retryable, uses FR-72 backoff) vs park the run. Then align both copy strings."
+   },
+   {
+    "topic": "Fallback reply when an agent contract call is blocked",
+    "prototype": "Per-intent canned replies, e.g. blocked booking.amend: 'I can't change bookings myself, {first}, so I've flagged this for our reservations team. They'll reply here within the hour.' Nothing is actually flagged/notified.",
+    "docs": "T3.8 Accept: 'ungranted contract attempt is blocked and the agent replies with the fallback message'. SPEC never defines the fallback message, whether it is model-generated or fixed, or whether a person is notified.",
+    "severity": "blocker",
+    "recommendation": "Ask for the fallback text/mechanism (e.g. second model call told the contract was refused, or fixed per-workspace template) and whether a notification is raised; avoid copy promising an action that does not happen."
+   },
+   {
+    "topic": "Playground guest list source",
+    "prototype": "'Acting as guest' select uses hard-coded GUESTS (10 Arvel) / DK_GUESTS (4 Nordly Apartments) with reservation and unit.",
+    "docs": "FR-46 'chat as a selected guest'; T3.10 'guest selector'. SPEC does not say where guests come from (no guests table, PMS lookup unspecified).",
+    "severity": "blocker",
+    "recommendation": "Ask: seeded fixture list per workspace, PMS lookup, or free-text guest fields. Suggestion chips have the same question (minor)."
+   },
+   {
+    "topic": "Derived idempotency key for agent contract calls",
+    "prototype": "Agent calls use key '{contractName}:{conversationId}' (ngn: clientId:moveIn); in the playground no key at all.",
+    "docs": "FR-22.8 mentions 'the source's derived key' without defining it for agent sources.",
+    "severity": "blocker",
+    "recommendation": "Ask for the derivation (e.g. turnId-based so retries of one turn dedupe but separate requests in a conversation do not). Do not copy the playground bypass."
+   },
+   {
+    "topic": "Daily budget window",
+    "prototype": "Spend = rolling last 24 h (agentSpend since now-24h), but copy says 'today' and 'blocks further contract calls from this agent until midnight'.",
+    "docs": "FR-22.4 'agent's spend today'; NFR-09 org time zone; CONVENTIONS money in pence/micro-pence.",
+    "severity": "decision",
+    "recommendation": "Use calendar day in the organisation time zone (confirm), integer pence storage; keep copy."
+   },
+   {
+    "topic": "Playground routes only to the open agent",
+    "prototype": "Other agents subscribed to guest.message.received in the workspace have their turns suppressed for playground messages.",
+    "docs": "FR-23: subscribed active agents get a turn (all of them).",
+    "severity": "decision",
+    "recommendation": "SPEC wins unless user approves a targeting field (e.g. meta.targetAgentId) for playground events; raise with user."
+   },
+   {
+    "topic": "Playground tab visibility",
+    "prototype": "Playground tab shown (and default) only if agent subscribes to guest.message.received; otherwise Configuration is default.",
+    "docs": "FR-46 / T3.10 silent on which agents get a playground.",
+    "severity": "minor",
+    "recommendation": "Follow prototype."
+   },
+   {
+    "topic": "System prompt 'Versioned' hint",
+    "prototype": "Hint 'Versioned. The prompt digest is written to the ledger with every decision.' Ledger agent.updated stores only promptHash before/after.",
+    "docs": "SPEC agents table has system_prompt only; no prompt version history. Step record stores promptHash.",
+    "severity": "decision",
+    "recommendation": "Either store full before/after prompt in agent.updated payload so history is recoverable, or ask to change copy. Do not add a versions table without SPEC change."
+   },
+   {
+    "topic": "Delete agent / remove knowledge source confirmation strength",
+    "prototype": "Plain confirm dialogs ('Delete agent', 'Remove source'; unused source text 'The index is deleted. This cannot be undone.').",
+    "docs": "CLAUDE.md / CONVENTIONS 10.2: irreversible actions need typed confirmation. FR-69 uses typed confirm for flows; SPEC silent for agents/sources.",
+    "severity": "decision",
+    "recommendation": "Use typed confirmation (name) for source removal and agent delete, or soft-delete agents (turns reference them) and keep plain confirm; confirm with user."
+   },
+   {
+    "topic": "Duplicate agent",
+    "prototype": "Overflow 'Duplicate' copies everything incl. contract grants, no ledger entry, contract-side grants not updated, no high-risk confirmation.",
+    "docs": "Not in FR-40..48 or T3.5. Ledger has agent.created; FR-32 requires confirmation to grant high-risk.",
+    "severity": "decision",
+    "recommendation": "Either omit or implement as create (ledger agent.created) without copying grants (or with agent.permissions + high-risk confirm). Ask."
+   },
+   {
+    "topic": "New agent dialog grants high-risk contracts without confirmation",
+    "prototype": "'Contracts it may call' checkboxes in New agent dialog; no high-risk confirm; ledger only agent.created with contracts in payload.",
+    "docs": "FR-32 granting high-risk requires confirmation; ledger agent.permissions/contract.access exist.",
+    "severity": "decision",
+    "recommendation": "Apply the 'Grant a high-risk contract?' confirm on create and write agent.permissions."
+   },
+   {
+    "topic": "Knowledge removal and recorded chunks",
+    "prototype": "Remove deletes source and its chunks; copy 'Past decisions keep their recorded chunks on the ledger.' Ledger payloads store chunk IDs only. Flows with knowledge nodes using the source are not warned.",
+    "docs": "FR-52 records retrieved chunk IDs; FR-54 removal warns which agents lose access; FR-64 knowledge node without source is a warning.",
+    "severity": "decision",
+    "recommendation": "Snapshot chunk title/text on the turn/step or soft-delete chunks so references resolve; also list affected flows. Confirm with user."
+   },
+   {
+    "topic": "Retrieval score display",
+    "prototype": "Score 0..1, badge green >0.7, amber >0.5; Test retrieval shows top 4.",
+    "docs": "FR-52 hybrid with reciprocal rank fusion returns a score (RRF scores ~0.01-0.03); top K unspecified for test panel.",
+    "severity": "decision",
+    "recommendation": "Normalise score for display (or show cosine similarity) and decide thresholds; K=4 for panel per prototype."
+   },
+   {
+    "topic": "Chunking parameters",
+    "prototype": "Paragraph split, >30 chars, max 600 chars, max 400 chunks, files <2 MB; PDF/DOCX simulated.",
+    "docs": "FR-51: target 500 tokens, 60 overlap, split on headings first; status failed possible.",
+    "severity": "minor",
+    "recommendation": "SPEC wins. Upload size limit unspecified; pick and document one. Add 'Failed' badge state (prototype never shows it)."
+   },
+   {
+    "topic": "Upload hint copy is prototype-specific",
+    "prototype": "'Text and Markdown are chunked for real in this prototype, so you can retrieve from them straight away. PDF and Word are simulated.'",
+    "docs": "FR-50 supports all five formats for real.",
+    "severity": "minor",
+    "recommendation": "Write new hint copy (e.g. supported formats and size limit)."
+   },
+   {
+    "topic": "Enum options storage",
+    "prototype": "Enum options typed into the field description as 'a | b | c'; JSON Schema enum has no description.",
+    "docs": "FR-30 lists 'description; enum options' as separate attributes.",
+    "severity": "decision",
+    "recommendation": "Store enum options separately in the field builder (separate input) and keep description."
+   },
+   {
+    "topic": "Risk tier and approval policy changed by New version",
+    "prototype": "New version dialog lets you change risk and approval; only schemaHash recorded in contract.published.",
+    "docs": "SPEC table: risk and approval_policy on contracts (not versioned); contract_versions holds title, description, fields.",
+    "severity": "decision",
+    "recommendation": "Record risk/approval changes in the ledger payload (before/after) or make them versioned; a downgrade from high should be flagged."
+   },
+   {
+    "topic": "Role-based access",
+    "prototype": "No role checks: every user sees New agent, Save, Delete, Grant, Add source, etc.",
+    "docs": "SPEC §2.1: only Owner/Admin/Builder create/edit agents, contracts, knowledge; Approver/Viewer read-only.",
+    "severity": "decision",
+    "recommendation": "Hide or disable mutating controls for Approver/Viewer and enforce in services."
+   },
+   {
+    "topic": "Native function calling providers",
+    "prototype": "Lists Anthropic, OpenAI, Google only.",
+    "docs": "FR-41 also Mistral and Azure OpenAI; FR-33 provider formats from one schema.",
+    "severity": "minor",
+    "recommendation": "Add Mistral and Azure OpenAI rows."
+   },
+   {
+    "topic": "MCP tool description",
+    "prototype": "description = '{title}. {desc}'.",
+    "docs": "FR-30 description is used as the tool description.",
+    "severity": "minor",
+    "recommendation": "Follow SPEC (description), or confirm title prefix is acceptable."
+   },
+   {
+    "topic": "Agent config field ranges and name rules",
+    "prototype": "Name >= 3 chars (no uniqueness check), temperature 0..1 step 0.1, max tokens 256..32000, budget >= £1, default temp 0.3, maxTokens 2000, budget £10, purpose fallback 'No purpose written yet.', prompt default 'You are {name}. {purpose}'.",
+    "docs": "FR-40 lists fields without ranges or defaults.",
+    "severity": "minor",
+    "recommendation": "Adopt prototype values in zod schema; store budget in pence."
+   },
+   {
+    "topic": "agent.updated payload coverage",
+    "prototype": "before/after only model, temp, budget, promptHash; name, purpose, maxTokens, provider changes not captured.",
+    "docs": "T3.5 'update with ledger before/after'.",
+    "severity": "minor",
+    "recommendation": "Include all changed fields (and provider) in before/after."
+   },
+   {
+    "topic": "Model list source and disconnected current provider",
+    "prototype": "Models hard-coded per provider; disconnected providers' options disabled, which breaks the select if an agent's current provider is disconnected.",
+    "docs": "SPEC priced_models table; FR-121 disconnect pauses agents.",
+    "severity": "minor",
+    "recommendation": "Populate from priced_models; show current model even if provider disconnected with a warning."
+   },
+   {
+    "topic": "Cross-workspace agent/contract URLs",
+    "prototype": "Opening an agent or contract from another workspace silently switches the workspace.",
+    "docs": "Routes are /[org]/[ws]/agents/[id]; isolation tests expect 404 for foreign IDs.",
+    "severity": "minor",
+    "recommendation": "Return 404 (or redirect within same org if user has access); do not auto-switch."
+   },
+   {
+    "topic": "Agent turn action values and conversation IDs",
+    "prototype": "turn.action answered|called_contract|contract_blocked; conversation IDs 'conv_' + 5 digits.",
+    "docs": "agent_turns.action values unspecified; conversationId format not in TypeID list.",
+    "severity": "minor",
+    "recommendation": "Adopt the three action values as a string union; define conversationId format (TypeID-like) in schemas."
+   },
+   {
+    "topic": "Activity lists length/pagination",
+    "prototype": "Turns: last 40; flow steps: last 30; no pagination.",
+    "docs": "FR-47 silent; CONVENTIONS cursor pagination.",
+    "severity": "minor",
+    "recommendation": "Cursor pagination or 'view all' link to Events/Runs filtered by agent."
+   }
+  ],
+  "prototypeOnly": [
+   "Regex intent classification (early/issue/refund/amend/general), category() and parseTime() heuristics, and the canned agent replies: real model + tool calls replace them (keep only as fake-adapter fixtures)",
+   "Random token counts and costs per turn/step (rint ranges) and the PRICE map in sim.js; use priced_models and real usage",
+   "Random refund amount (rint(1,3)*rint(120,210)) and hard-coded booking.amend departure '2026-12-12'",
+   "Agent step outcome logic with Math.random (15% needs_review, weighted picks) and canned reasons",
+   "Word-overlap retrieval scoring with random scores for zero-match chunks",
+   "Simulated indexing progress via setInterval (600 ms, +12..30%), chunk counts estimated from file size for PDF/DOCX, random doc counts (8..60) and chunks for plug-ins",
+   "Fake plug-in sign-in ('Signed in to {plugin}' / 'Syncing documents…') with no auth",
+   "'Test connection' toast with random latency 80..240 ms",
+   "Upload hint copy referencing 'this prototype' and simulated PDF/Word",
+   "Suppressing other subscribed agents' turns for playground messages (turnQ at=Infinity hack)",
+   "Skipping idempotency keys for agent calls made from the playground",
+   "Auto-switching the current workspace when opening an agent or contract from another workspace",
+   "Hard-coded GUESTS/DK_GUESTS lists, suggestion chips and random 'conv_' + 5-digit conversation IDs",
+   "Duplicate agent copying grants without ledger entry or contract-side sync",
+   "Hard-coded actor id 'u1' / session name for ledger entries",
+   "curl example host 'https://api.weirlabs.ai' and placeholder '$WEIR_KEY' (use real API base URL)",
+   "Inline oninput handler for the temperature label and in-memory S.ui tab state shared across agents",
+   "Client-side FileReader chunking of txt/md/html in the browser (ingestion must be the knowledge.ingest worker)"
+  ]
+ },
+ {
+  "area": "Simulation engine and seed data (sim.js, data.js): gateway, routing, runs, retries, approvals, waits, emit chains, agent turns, ledger, causation",
+  "pages": [
+   "No screens of its own; drives Events (checks/reason/replay), Runs list and Run page (steps, logs, Cancel run / Retry from failed step / Replay on vN), Approvals inbox (decide, Already decided, Withdrawn, Past SLA), Agent activity and Playground chat messages, Ledger (Verify integrity), Notifications bell"
+  ],
+  "notesFile": "docs/prototype-notes/sim-engine.md",
+  "discrepancies": [
+   {
+    "topic": "Gateway check list and order",
+    "prototype": "Schema, Permission, Budget (agent only), Risk tier, Hop limit, Idempotency",
+    "docs": "FR-22 and BUILD_PLAN 3.3: Authentication, Schema, Permission, Budget, Rate limit, Hop limit, Agent chain, Idempotency",
+    "severity": "decision",
+    "recommendation": "Build the SPEC 8 checks in SPEC order; reuse prototype detail copy where it fits"
+   },
+   {
+    "topic": "Stop at first failure",
+    "prototype": "All checks evaluated and recorded true/false; reason = first failure",
+    "docs": "FR-22: stop at first hard failure, record the rest as skipped (ok null); plan 3.3 'Skipped'",
+    "severity": "decision",
+    "recommendation": "SPEC behaviour"
+   },
+   {
+    "topic": "Risk tier check",
+    "prototype": "Informational 'Risk tier' check row (e.g. 'Medium · approval: ...'), never blocks",
+    "docs": "Not in FR-22 list (SPEC §1 mentions risk loosely)",
+    "severity": "decision",
+    "recommendation": "Drop from checks[]; show contract risk on the event Overview instead"
+   },
+   {
+    "topic": "Authentication check",
+    "prototype": "Folded into Permission descriptions per source kind ('Signed webhook, HMAC verified', 'API key with events:write', ...)",
+    "docs": "FR-22.1 separate Authentication check first",
+    "severity": "decision",
+    "recommendation": "Move those strings into the Authentication check"
+   },
+   {
+    "topic": "Budget check scope and window",
+    "prototype": "Row only for agent sources; rolling last 24 h spend (turns + agent steps)",
+    "docs": "FR-22.4 'spend today'; plan runs every check",
+    "severity": "minor",
+    "recommendation": "Record a pass row for non-agents; confirm day boundary (org time zone vs UTC)"
+   },
+   {
+    "topic": "Deprecated contracts",
+    "prototype": "Only active contracts looked up; deprecated name treated as plain event (accepted for non-agents)",
+    "docs": "FR-22.3 deprecated contracts are refused",
+    "severity": "decision",
+    "recommendation": "SPEC"
+   },
+   {
+    "topic": "Schema validation engine",
+    "prototype": "Hand-rolled type checks; empty string counts as missing; extra properties allowed; no boolean",
+    "docs": "FR-22.2 JSON Schema 2020-12 additionalProperties:false; FR-30 boolean type",
+    "severity": "decision",
+    "recommendation": "Ajv per SPEC; map errors to prototype-style messages ('x is required')"
+   },
+   {
+    "topic": "Field format/pattern (requestedTime must be HH:MM)",
+    "prototype": "Hard-coded HH:MM check by field name; seed contract c_checkin v3 note 'Added requestedTime format check'",
+    "docs": "FR-30 field model has no pattern/format attribute",
+    "severity": "blocker",
+    "recommendation": "Decide whether contract fields support pattern/format; affects seed and the schema-failure release journey"
+   },
+   {
+    "topic": "Derived idempotency keys",
+    "prototype": "Only explicit keys: agent call '<name>:<conversationId>' (none in playground), PMS webhook 'pms:<rid>'; otherwise 'Keyed by event id'",
+    "docs": "FR-22.8 'or the source's derived key' with no definition",
+    "severity": "blocker",
+    "recommendation": "Define the derived-key rule per source kind"
+   },
+   {
+    "topic": "Flow settings.idempotency expression",
+    "prototype": "Seeded (e.g. 'event.data.reservationId + event.data.requestedTime') but never used",
+    "docs": "FR-60 lists it; behaviour undefined",
+    "severity": "blocker",
+    "recommendation": "Define what it dedupes (run start per flow?) and over what window"
+   },
+   {
+    "topic": "Run token budget policy",
+    "prototype": "runTokens 60000 seeded, never enforced",
+    "docs": "FR-100 lists token budget per run; no enforcement rule",
+    "severity": "blocker",
+    "recommendation": "Define effect when exceeded (fail step or run, ledger type)"
+   },
+   {
+    "topic": "Rate limit and agent chain limit",
+    "prototype": "Policies seeded (rateLimit 600, maxAgents 4) but unused",
+    "docs": "FR-22.5, FR-22.7, T4.4",
+    "severity": "decision",
+    "recommendation": "SPEC"
+   },
+   {
+    "topic": "Blocked emit step",
+    "prototype": "Emit step completes, run continues; only error log 'Gateway blocked the event: <reason>'",
+    "docs": "SPEC silent",
+    "severity": "blocker",
+    "recommendation": "Decide: fail the step (retryable or not) or complete with status blocked"
+   },
+   {
+    "topic": "Delay expression",
+    "prototype": "Compressed to 8 s; seed f_welcome uses 'until arrival - 3d'",
+    "docs": "§6.3 'ISO 8601 duration or expression' with no grammar; FR-73",
+    "severity": "blocker",
+    "recommendation": "Define the delay expression grammar"
+   },
+   {
+    "topic": "Run queueing and concurrency",
+    "prototype": "Runs start 'running' immediately; no concurrency limit",
+    "docs": "FR-74, FR-76, T2.3 queued FIFO",
+    "severity": "decision",
+    "recommendation": "SPEC"
+   },
+   {
+    "topic": "Run timeout",
+    "prototype": "settings.timeout unused",
+    "docs": "FR-77",
+    "severity": "decision",
+    "recommendation": "SPEC"
+   },
+   {
+    "topic": "Retry backoff",
+    "prototype": "1000*2^(n-1) ms, no jitter, no cap, flow-level retries only; attempts = retries+1",
+    "docs": "FR-72 jitter ±20%, max 5 min, per-step retries override",
+    "severity": "decision",
+    "recommendation": "SPEC; keep attempts = retries + 1"
+   },
+   {
+    "topic": "Wait step",
+    "prototype": "Fixed 120 s timeout ignoring cfg.timeout; correlation match only; checks events that arrived earlier",
+    "docs": "FR-73 configured timeout, correlation or data-path match; T4.3",
+    "severity": "decision",
+    "recommendation": "SPEC; keep 'already arrived' check"
+   },
+   {
+    "topic": "Run rejected status",
+    "prototype": "Run 'rejected' only when approval rejected port has no outgoing edge",
+    "docs": "FR-74 lists rejected without a rule",
+    "severity": "minor",
+    "recommendation": "Adopt prototype rule explicitly"
+   },
+   {
+    "topic": "Emit payload mapping",
+    "prototype": "Hard-coded per event in emitData (severity, contractor, eta, decision, signedOffBy, amount...)",
+    "docs": "§6.3 emit data?: Record<string, Template>",
+    "severity": "decision",
+    "recommendation": "Seed flows declare data templates reproducing the prototype payloads"
+   },
+   {
+    "topic": "Agent step output extras",
+    "prototype": "Output includes contractor, eta, shortlist, text",
+    "docs": "FR-44 decision + reason + optional text",
+    "severity": "decision",
+    "recommendation": "Use node outputSchema (§6.3) for extras"
+   },
+   {
+    "topic": "Node cfg field names",
+    "prototype": "system/op 'Get'/conn/code/agent+task+outcomes/sources/src+equals/channel 'Same as conversation'/settings timeout+idem/trigger contract",
+    "docs": "§6.3 connector/op 'get'/connectionId/source/agentId+instruction+decisions/sourceIds/stepNodeId+op+value/channel 'conversation'/timeoutMinutes+idempotency/contractId",
+    "severity": "decision",
+    "recommendation": "SPEC names; seed script translates"
+   },
+   {
+    "topic": "Condition operators and templates",
+    "prototype": "Equality only; templates only event.data.x, unresolved left literal",
+    "docs": "§6.3 eq/neq/in; steps[...] and run.correlationId; missing -> null + warning",
+    "severity": "decision",
+    "recommendation": "SPEC"
+   },
+   {
+    "topic": "Approval SLA breach",
+    "prototype": "Only a 'Past SLA' badge; SLA stored as text",
+    "docs": "FR-83 mark, notify Admins, approval.sla_breached, approval.sla job; sla_due_at",
+    "severity": "decision",
+    "recommendation": "SPEC"
+   },
+   {
+    "topic": "Withdrawn approvals on cancel",
+    "prototype": "Status 'expired' labelled 'Withdrawn', comment 'Run cancelled', no ledger entry",
+    "docs": "FR-75 withdraws; no status name or ledger type in §6.6",
+    "severity": "minor",
+    "recommendation": "Use status 'withdrawn'; confirm whether a ledger entry is needed"
+   },
+   {
+    "topic": "Approval risk default and actor id",
+    "prototype": "Risk 'medium' when no contract; decision actor id = user name",
+    "docs": "Silent on default; FR-90 actor id",
+    "severity": "minor",
+    "recommendation": "Confirm default; use usr_ id with name as label"
+   },
+   {
+    "topic": "Agent turns",
+    "prototype": "Regex intent classification, scripted replies, per-intent blocked fallback replies; no PII masking; turns run even over budget",
+    "docs": "FR-43 model with contract tools; FR-45 PII masking; T3.8 fallback message undefined",
+    "severity": "decision",
+    "recommendation": "Real runtime per SPEC; keep prototype copy as fake-adapter fixtures; confirm fallback copy and over-budget turn behaviour"
+   },
+   {
+    "topic": "Ledger hashing and seq",
+    "prototype": "cyrb53 16-hex, JSON.stringify payload, 16-zero genesis, global seq across workspaces; same field order prev|seq|ts|type|subject.id|payloadHash",
+    "docs": "§6.5 sha256, JCS, 64 zeros; FR-90 per-workspace gapless seq",
+    "severity": "decision",
+    "recommendation": "SPEC"
+   },
+   {
+    "topic": "ledger.verified payload",
+    "prototype": "Payload {head} only; subject {kind:'ledger', id: ws}",
+    "docs": "FR-92 count, head, anchor, first break",
+    "severity": "minor",
+    "recommendation": "Include count, head, anchor, firstBreak"
+   },
+   {
+    "topic": "Event envelope fields",
+    "prototype": "contract (id), idem; no contractVersion",
+    "docs": "§6.2 contractId, contractVersion, idempotencyKey",
+    "severity": "minor",
+    "recommendation": "SPEC names"
+   },
+   {
+    "topic": "Replay event hop and source",
+    "prototype": "Hop copied; non-agent source becomes human '<user> (replay)'",
+    "docs": "FR-25 silent",
+    "severity": "minor",
+    "recommendation": "Keep prototype behaviour and test it"
+   },
+   {
+    "topic": "Seed data shapes",
+    "prototype": "Slug IDs (arvel, c_checkin, ch0); retention single number; knowledge status 'connected' for live tool",
+    "docs": "§6.1 TypeIDs; FR-96 retention structure; FR-51 statuses indexing/indexed/failed",
+    "severity": "minor",
+    "recommendation": "TypeIDs in seed; SPEC retention; add a status for live tool sources or omit"
+   },
+   {
+    "topic": "Schedule cadence",
+    "prototype": "Digest fires every 2.5 min in demo",
+    "docs": "§7.3 schedule.tick every minute against cron",
+    "severity": "decision",
+    "recommendation": "SPEC"
+   }
+  ],
+  "prototypeOnly": [
+   "Random step failure rates (NT.fail) and random error strings; forced SIM.failNext failure of f_dispatch HTTP step",
+   "forceOk on manual retry (real retry must re-execute the step)",
+   "Random or heuristic agent decisions, regex intent classifier, keyword retrieval with fake scores, scripted reasons and replyText (keep only as fake-adapter fixtures)",
+   "Hard-coded emitData/outputFor outputs, hard-coded requestedTime HH:MM check by field name, booking.amend departure '2026-12-12', random refund amounts",
+   "Simulated approvers auto-deciding after 45-110 s (autoAt) with canned comments; FR-83 forbids auto-decision",
+   "Agent-turn delay 1.1-2.4 s, node durations, delay compressed to 8 s, fixed 120 s wait timeout",
+   "Daily digest every 2.5 minutes and its demo source label",
+   "External traffic generator genExternal and 65-minute seedHistory fast-forward including hop-9 loop demo and duplicate booking injection (T4.6 may ship a separate demo script)",
+   "Freezing all timers when Live is off (production pause only pauses the view)",
+   "In-memory caps and truncation (events 2,500, runs 1,200, approvals 600, turns 600, notifications 60, ledger 9,000)",
+   "cyrb53 hash, global ledger seq, 16-char genesis anchor",
+   "Notifications suppressed during fast-forward",
+   "Verify integrity fake progress bar timed by setInterval"
+  ]
+ },
+ {
+  "area": "Governance, developer and settings pages (pages-gov.js): Audit ledger (Entries, DSAR, Retention), Guardrails, Developers (API keys, MCP, HTTP API, Webhooks, SDK), Settings (6 tabs), shell menus",
+  "pages": [
+   "Audit ledger: Entries tab (search, type-group filter, paginated table, entry sheet, Verify integrity, Export view)",
+   "Audit ledger: Data subject requests tab (find subject, counts, export, redact with typed REDACT)",
+   "Audit ledger: Retention tab",
+   "Guardrails (policies form, agent budgets with edit dialog, recent interventions, simulate runaway loop)",
+   "Developers: API keys tab (table, create dialog, show-once dialog, revoke confirm)",
+   "Developers: MCP server tab (endpoint card, client config, tools exposed, test handshake)",
+   "Developers: HTTP API tab (curl sample, response sample, other endpoints)",
+   "Developers: Webhooks tab (table, add dialog, secret show-once, send test)",
+   "Developers: SDK tab",
+   "Settings: General",
+   "Settings: Workspaces (cards, new workspace dialog)",
+   "Settings: Members (table, role select, row menu, invite dialog)",
+   "Settings: Model providers (cards, connect/rotate dialog, disconnect confirm, fallback select)",
+   "Settings: Billing and usage (usage meters, plan card, change plan dialog, invoices)",
+   "Settings: Data and privacy (tenant isolation, CMK dialog, agreements, org export request)",
+   "Shell: org/workspace switcher menu, create organisation dialog, user menu, profile dialog, keyboard shortcuts dialog, notifications menu",
+   "Not found page"
+  ],
+  "notesFile": "docs/prototype-notes/gov-pages.md",
+  "discrepancies": [
+   {
+    "topic": "Retention: what 'ledger entries N years' does",
+    "prototype": "Retention tab has 'Ledger entries' select (1/3/6/7/10 years, default 6) with hint 'Digests are kept for the full period even when payloads are redacted.' No sweep simulated.",
+    "docs": "FR-96 lists 'ledger years' and says ledger payloads past retention are redacted (not deleted) with reason `retention`; FR-91 forbids deletes; T6.3 sweep. SPEC does not say what happens when ledger-years expires (delete entries and re-anchor? nothing?) nor whether payload redaction uses payload-days or ledger-years.",
+    "severity": "blocker",
+    "recommendation": "Ask: define ledger-years semantics (likely: entries never deleted in v1; payloads redacted after payload-days; ledger-years informational or deletion with anchor). Needed before T6.3."
+   },
+   {
+    "topic": "DSAR: which fields are scrubbed and how subjects are matched",
+    "prototype": "Matches by case-insensitive substring of whole JSON (events.data, runs.trigger, ledger payload, turns, approvals.context); scrubs hard-coded keys guestName, email, phone, message, description, reason at any depth; whole turn message and reply replaced.",
+    "docs": "FR-95 'replaces PII fields with [redacted]' without defining the field set; policy.piiFields exists for prompt masking (FR-45); T6.2 requires indexed text search on PII fields, not full scans.",
+    "severity": "blocker",
+    "recommendation": "Ask whether DSAR uses policy.piiFields, a fixed list, or both; and which fields are indexed for search. Do not copy the substring full-scan."
+   },
+   {
+    "topic": "Webhook test delivery semantics",
+    "prototype": "'Send test' publishes a real event (for pms.booking.created a fake booking for 'Test Guest'), not test-flagged, triggers real runs, increments received counter, bypasses HMAC.",
+    "docs": "FR-113 lists 'test delivery' only. Event envelope has `test: boolean`; FR-67 test runs dry-run emits. SPEC silent on test-delivery payload, test flag, and whether it can start live flows with side effects.",
+    "severity": "blocker",
+    "recommendation": "Ask: recommend test:true events through the signed HMAC path with a user-editable or sample payload, routed as test (no live side effects)."
+   },
+   {
+    "topic": "MCP: which contracts an API key may call",
+    "prototype": "'Tools: N contracts, filtered by the caller's grants'; Tools exposed lists all active contracts.",
+    "docs": "FR-111 'tools/list returns active contracts the caller may call'. Grants (FR-32) are to agents; API keys only have scope contracts:call. No SPEC mapping from key to contracts.",
+    "severity": "blocker",
+    "recommendation": "Ask: either all active contracts for keys with contracts:call, or add per-key contract grants."
+   },
+   {
+    "topic": "MCP and webhook public URLs",
+    "prototype": "MCP endpoint https://mcp.weirlabs.ai/{ws}; webhook URL https://hooks.weirlabs.ai/in/{ws}/{slug}.",
+    "docs": "§8 base https://api.<domain>/v1 with ALL /mcp/{workspace} and POST /hooks/{workspace}/{endpoint}; FR-111 '/mcp/{workspace}'; §7.1 Caddy routes mcp. and hooks. subdomains to api. Exact public host+path is ambiguous.",
+    "severity": "blocker",
+    "recommendation": "Ask for canonical URLs (e.g. https://mcp.<domain>/mcp/{ws} and https://hooks.<domain>/hooks/{ws}/{slug}); never use the prototype's /in/ path."
+   },
+   {
+    "topic": "API key scope runs:write missing",
+    "prototype": "Create dialog offers events:write, contracts:call, runs:read, approvals:write, ledger:read; HTTP API tab advertises POST /v1/runs/{id}/retry.",
+    "docs": "FR-110 lists the same five scopes, but §8 requires `runs:write (Builder key)` for retry and cancel. SPEC internally inconsistent.",
+    "severity": "blocker",
+    "recommendation": "Ask whether to add runs:write to FR-110 and the create dialog (and what 'Builder key' means)."
+   },
+   {
+    "topic": "Fallback provider: which model",
+    "prototype": "Select 'Route to {provider}'; hint 'The step is re-run on the fallback model…'; stored in UI state only, no ledger.",
+    "docs": "FR-48 'fallback model'; org_settings has only fallback_provider. Which model on the fallback provider is not specified.",
+    "severity": "blocker",
+    "recommendation": "Ask: add fallback_model to org_settings (or per-agent mapping). Persist setting; agent.fallback written at runtime."
+   },
+   {
+    "topic": "Token budget per run enforcement",
+    "prototype": "Policies form field 'Token budget per run' (min 1000, seed 60000); not enforced anywhere.",
+    "docs": "FR-100 lists it and policies.run_token_budget exists, but FR-22 checks and run engine never say what happens when a run exceeds it.",
+    "severity": "blocker",
+    "recommendation": "Ask: fail the run/step with reason, or block further agent steps. Do not invent."
+   },
+   {
+    "topic": "Change plan, plan limits and trial",
+    "prototype": "Change plan dialog with Team £490/month, Business £1,490/month, Enterprise Custom; immediate change, 'Pro-rated on the next invoice.' Usage meters show limits 500,000 / 100,000 / 1,000,000 / 50 GB; new orgs get plan 'Trial', '14-day trial'.",
+    "docs": "§2.1 Owner can 'change plan'; §11 Stripe self-serve billing out of scope, invoices manual; FR-120 'usage meters and invoices list'. No plan catalogue, limits, or trial defined.",
+    "severity": "blocker",
+    "recommendation": "Ask what Change plan does in v1 (likely a request to sales, Owner only) and where meter limits come from; omit self-serve switching."
+   },
+   {
+    "topic": "Default policy values for new workspaces/orgs",
+    "prototype": "Unchecked 'Copy guardrail policies' and new orgs use maxHops 8, maxAgents 4, runTokens 60000, idemWindow 60, loopDetect on, redactPii on, approvalTier high, rateLimit 600, payload retention 400 d, piiFields guestName,email,phone, ledger 6 years, transcripts 90 d, hold off.",
+    "docs": "FR-04 / FR-100 / FR-96 define fields and some ranges, no defaults.",
+    "severity": "blocker",
+    "recommendation": "Ask to confirm prototype values as the policy defaults (put them in packages/schemas)."
+   },
+   {
+    "topic": "Ledger export logged as dsar.export",
+    "prototype": "'Export view' writes a dsar.export entry ('{name} exported N ledger entries'), copies max 500 entries to clipboard.",
+    "docs": "FR-94 export as JSON Lines download; §6.6 has no ledger export type; SEC-10 privileged actions write the ledger. Cap not specified.",
+    "severity": "decision",
+    "recommendation": "Build as a streamed download (FR-94). Ask whether to log it and under which type (dsar.export is wrong semantically); do not impose the 500 cap without agreement."
+   },
+   {
+    "topic": "DSAR export writes subject identifier into the ledger",
+    "prototype": "dsar.export summary is 'Subject access export for “{q}” by {name}' (raw name/email in an append-only ledger). Export contains events, turns, runs only.",
+    "docs": "FR-95 requires dsar.redaction to store only a digest of the subject key; T6.2 export is a JSON download. Export contents unspecified.",
+    "severity": "decision",
+    "recommendation": "Use a subject digest in dsar.export too (no PII in ledger); download JSON including all categories found (events, runs, steps, turns, approvals, ledger)."
+   },
+   {
+    "topic": "Role-based access not enforced in prototype",
+    "prototype": "No role gating on guardrails, retention, DSAR, API keys, providers, members, plan or the loop simulator.",
+    "docs": "§2.1 matrix: guardrails/retention/DSAR/members/keys/providers Owner+Admin; change plan Owner; T6.1 simulate loop admin only.",
+    "severity": "decision",
+    "recommendation": "SPEC wins: authorize() on every action and hide/disable controls for other roles."
+   },
+   {
+    "topic": "MCP auth copy mentions OAuth 2.1",
+    "prototype": "Auth: 'OAuth 2.1, or a bearer API key with contracts:call'; status badge always 'Online'; handshake test is a fake toast with random latency.",
+    "docs": "FR-111 / §11: OAuth 2.1 is v1.1; v1 bearer key only. T7.8 requires a real handshake test.",
+    "severity": "decision",
+    "recommendation": "v1 copy: bearer API key only. Test handshake performs a real initialize + tools/list."
+   },
+   {
+    "topic": "SDK tab",
+    "prototype": "SDK tab with npm install @weir/sdk, npx weir login/pull, weir push; header copy mentions 'the TypeScript SDK'.",
+    "docs": "§11 / D15: published SDK and weir push/pull CLI are out of scope for v1 (generated code view ships in the builder, FR-63).",
+    "severity": "decision",
+    "recommendation": "Omit SDK tab in v1 (or a 'coming in v1.1' note); drop SDK from header and API keys intro copy."
+   },
+   {
+    "topic": "HTTP API response example and endpoint list",
+    "prototype": "Response example uses checks as an object {schema:'pass', permission:'pass', hop:'0 of 8', idempotency:'new'}; lists 5 other endpoints.",
+    "docs": "§6.2 checks is an array of {k, ok, d}; §8 has 13 routes incl. GET /events/{id}, GET /runs, cancel, /stream; errors are RFC 9457; T7.6 OpenAPI at /v1/openapi.json.",
+    "severity": "decision",
+    "recommendation": "Generate examples and the endpoint list from the real route schemas/OpenAPI."
+   },
+   {
+    "topic": "API key prefix length and live/test keys",
+    "prototype": "Secret cdt_live_ + 32 chars; prefix = first 13 chars; seed has a cdt_test_ key.",
+    "docs": "SEC-04: 12-char prefix for lookup; FR-110 has no live/test distinction.",
+    "severity": "decision",
+    "recommendation": "Use 12-char prefix per SEC-04; ask before introducing test-mode keys (drop cdt_test_)."
+   },
+   {
+    "topic": "Typed confirmation for irreversible actions",
+    "prototype": "Revoke API key ('This cannot be undone.') uses a plain confirm; only DSAR uses typed REDACT.",
+    "docs": "CLAUDE.md / CONVENTIONS 10.2: irreversible actions need typed confirmation.",
+    "severity": "decision",
+    "recommendation": "Add typed confirmation (e.g. key name) for revoke; keep REDACT for DSAR."
+   },
+   {
+    "topic": "SSO configuration and SCIM UI",
+    "prototype": "General tab has a plain 'Single sign-on' select (Entra ID (SAML), Google Workspace, Okta (SAML), Not configured). No SCIM token or group-to-role mapping UI anywhere.",
+    "docs": "FR-12 SAML per org with domain discovery; T7.3 metadata URL/XML config, enforce SSO, sso.updated; FR-13/T7.4 SCIM bearer token per org and group-to-role mapping UI.",
+    "severity": "decision",
+    "recommendation": "Build SAML config and SCIM token/mapping UI per T7.3/T7.4; location not shown in prototype, propose Settings > General (SSO) and Members (SCIM) and confirm."
+   },
+   {
+    "topic": "Missing ledger writes for privileged settings actions",
+    "prototype": "No ledger entry for org save (name, time zone, SSO, require 2FA), workspace create, webhook create, reset 2FA, fallback change, CMK toggle, plan change, org export request; provider disconnect pauses agents without agent.paused entries.",
+    "docs": "SEC-10 every privileged action writes the ledger; §6.6 includes sso.updated, agent.paused; no types for workspace/webhook/2FA reset/org settings.",
+    "severity": "decision",
+    "recommendation": "Write sso.updated and agent.paused per agent; ask whether to add types for the others (e.g. org.updated, webhook.created, member.mfa_reset)."
+   },
+   {
+    "topic": "Customer-managed key (CMK)",
+    "prototype": "Data and privacy has 'Use your own KMS key' switch with ARN dialog; plan copy lists CMK for Enterprise.",
+    "docs": "SEC-03: data keys wrapped by Weir's AWS KMS key via instance role; CMK not in SPEC.",
+    "severity": "decision",
+    "recommendation": "Do not build CMK in v1 unless SPEC is amended; remove the switch and CMK plan copy."
+   },
+   {
+    "topic": "Org export request fulfilment",
+    "prototype": "Confirm 'Request a full export?' promising an encrypted archive emailed to Owners within 24 hours; only a toast.",
+    "docs": "T7.9 'org export request'; SPEC does not define the archive job, format or delivery.",
+    "severity": "decision",
+    "recommendation": "Record the request and notify; ask before promising 24 h email delivery copy."
+   },
+   {
+    "topic": "Data region choices",
+    "prototype": "Create organisation offers UK (London), EU (Frankfurt), US (Virginia); seed provider routing values inconsistent ('EU data residency', 'europe-west2').",
+    "docs": "FR-01 region chosen at sign-up; §11 multi-region deployment out of scope; single EC2.",
+    "severity": "decision",
+    "recommendation": "Ask which regions are offered in v1 (likely one); normalise provider routing to the three dialog options."
+   },
+   {
+    "topic": "Invoices storage",
+    "prototype": "Invoices list with number, date, amount, Paid badge, copy-link to billing.weirlabs.ai.",
+    "docs": "FR-120 invoices list, T7.9 manual records; §10 has no invoices table.",
+    "severity": "decision",
+    "recommendation": "Add an invoices table (manual records) in T7.9 migration; link target to confirm."
+   },
+   {
+    "topic": "Theme options",
+    "prototype": "User menu 'Toggle light/dark theme' only (initial follows OS).",
+    "docs": "FR-123 theme light, dark, system.",
+    "severity": "decision",
+    "recommendation": "SPEC wins: three-way theme choice."
+   },
+   {
+    "topic": "Ledger pagination",
+    "prototype": "Offset pages of 50 with 'Newer'/'Older' and 'page X of Y'.",
+    "docs": "CONVENTIONS §6 cursor pagination on (ts,id), never OFFSET; T1.9 'pagination'.",
+    "severity": "minor",
+    "recommendation": "Keep Newer/Older UI with cursor on seq; total count optional."
+   },
+   {
+    "topic": "Ledger type filter groups incomplete",
+    "prototype": "LTYPES omits ledger.verified, agent.fallback, approval.sla_breached, sso.updated (though ledger.verified is written).",
+    "docs": "§6.6 full type list.",
+    "severity": "minor",
+    "recommendation": "Add missing types to groups (ledger.verified, sso.updated to Configuration; agent.fallback to Agents; approval.sla_breached to People)."
+   },
+   {
+    "topic": "Hashing and genesis",
+    "prototype": "cyrb53 hash over JSON.stringify; genesis prevHash 16 zeros; ledger trimmed to 9000 entries so anchor is non-zero.",
+    "docs": "§6.5 sha256 over JCS, genesis 64 zeros, computed in ledger_append; FR-92 report anchor.",
+    "severity": "minor",
+    "recommendation": "Follow §6.5; anchor = first entry prev_hash (64 zeros unless retention ever truncates)."
+   },
+   {
+    "topic": "Per-entry verification scope",
+    "prototype": "Entry sheet checks payload digest and entry hash only, not the link to the previous entry's hash.",
+    "docs": "FR-93 per-entry verification.",
+    "severity": "minor",
+    "recommendation": "Also check prev_hash equals hash of seq-1."
+   },
+   {
+    "topic": "DSAR search scope and counts",
+    "prototype": "Searches events, runs (trigger only), turns, approvals, ledger; tiles show Events, Runs, Agent turns, Ledger entries (no Approvals tile); min 3 characters.",
+    "docs": "FR-95 includes steps; T6.2 indexed search.",
+    "severity": "minor",
+    "recommendation": "Include steps; add Approvals tile; keep 3-char minimum."
+   },
+   {
+    "topic": "Webhook management",
+    "prototype": "No status, disable, delete or rotate-secret actions; no ledger entry on create; masked secret shows last 4.",
+    "docs": "T7.7 'endpoint management UI'; FR-113 secret shown once; §10 webhooks.status column exists.",
+    "severity": "minor",
+    "recommendation": "Confirm whether disable/delete/rotate are in v1 scope; show status."
+   },
+   {
+    "topic": "Members: revoke invite",
+    "prototype": "Invited rows offer 'Resend invite' and 'Remove from organisation'; no explicit 'Revoke invite'.",
+    "docs": "FR-14 lists resend and revoke.",
+    "severity": "minor",
+    "recommendation": "Label the remove action 'Revoke invite' for invited members."
+   },
+   {
+    "topic": "Guardrails copy and summaries",
+    "prototype": "Interventions card desc '{n} in the demo window'; policy.updated summary lists raw keys ('changed maxHops, rateLimit'); piiFields free text.",
+    "docs": "FR-100/103; policies.pii_fields text[].",
+    "severity": "minor",
+    "recommendation": "Use a real window (e.g. last 24 h) in copy, human labels in summaries, parse piiFields into an array with validation."
+   },
+   {
+    "topic": "Data and privacy architecture copy",
+    "prototype": "'partitioned per tenant' event bus; 'network limited to stored connections' sandbox.",
+    "docs": "SEC-01 RLS (not partitions); SEC-05 sandbox has no network except the capability callback.",
+    "severity": "minor",
+    "recommendation": "Rewrite copy to match SPEC architecture."
+   },
+   {
+    "topic": "Settings General: currency",
+    "prototype": "No currency field.",
+    "docs": "NFR-09 currency GBP default per organisation; org_settings.currency.",
+    "severity": "minor",
+    "recommendation": "Ask whether currency is editable in v1; otherwise show read-only GBP."
+   }
+  ],
+  "prototypeOnly": [
+   "Ledger 'Export view' and DSAR 'Export subject data' copying to clipboard (production downloads files, FR-94/T6.2), and the 500-entry cap",
+   "Fake verification progress bar (5 x 180 ms) and synchronous in-browser chain recompute; production streams batches of 5,000 server-side",
+   "cyrb53 hashing over JSON.stringify, 16-zero genesis hash, ledger trimmed to 9,000 entries",
+   "Hard-coded actor id 'u1' on all ledger writes",
+   "DSAR matching by substring over full JSON and direct mutation of ledger rows (production uses indexed search and ledger_redact())",
+   "'Test handshake' toast with random 60 to 140 ms latency and permanent 'Online' badge",
+   "Provider 'Test and save' 800 ms timeout that always succeeds for any key of 12+ characters",
+   "Fallback provider stored only in UI state (S.ui.fallback) and CMK flag in UI state",
+   "Inflated usage meter numbers (182400 + events x 3 etc.) and hard-coded 'Ledger storage 3.2 GB'",
+   "Instant self-serve plan change with pro-ration toast (Stripe out of scope)",
+   "Customer-managed KMS key dialog and ARN prefix check",
+   "Fake invoice and legal URLs (billing.weirlabs.ai, legal.weirlabs.ai) and 'Passkeys: 1 registered' hard-coded",
+   "Resend invite and org export request that only show a toast",
+   "Invited member display name derived from the email local part",
+   "Webhook test delivery that publishes a fake 'Test Guest' booking as a live event and bypasses HMAC",
+   "SDK tab with npm install @weir/sdk and weir login/pull/push (out of scope v1)",
+   "MCP 'OAuth 2.1' auth option (v1.1)",
+   "cdt_test_ key prefix and 13-char prefix",
+   "'in the demo window' copy on Recent interventions",
+   "Ledger export logged as dsar.export and DSAR export ledger summary containing the raw subject name"
+  ]
+ },
+ {
+  "area": "App shell, core UI, design tokens, status map, seed data (core.js, app.js, data.js, styles.css, index.html)",
+  "pages": [
+   "Shell: sidebar (workspace switcher, 4 nav groups with 12 items, account footer)",
+   "Shell: topbar (sidebar toggle, breadcrumbs, search button, live pill, notifications bell)",
+   "Workspace/organisation switcher menu",
+   "New workspace dialog",
+   "Create organisation dialog",
+   "Account menu",
+   "Profile and security dialog",
+   "Sign out confirmation",
+   "Keyboard shortcuts dialog",
+   "Notifications bell menu",
+   "Command palette",
+   "Toasts, generic dialog/confirm/sheet primitives",
+   "Overview onboarding checklist (empty workspace)",
+   "Not found page"
+  ],
+  "notesFile": "docs/prototype-notes/shell-core.md",
+  "discrepancies": [
+   {
+    "topic": "Notification read state per user vs data model",
+    "prototype": "Notifications have one read flag per notification, scoped to a workspace; mark all read affects everyone.",
+    "docs": "FR-122 requires per-user read state, but SPEC §10 `notifications` has `user_id null = role broadcast` plus a single `read_at` column, so a role broadcast row cannot hold read state for each user. BUILD_PLAN T4.5 does not settle this.",
+    "severity": "blocker",
+    "recommendation": "Ask: either fan out one row per recipient user (drop broadcast rows), or add a `notification_reads(notification_id, user_id, read_at)` table. SPEC needs a reviewed change either way."
+   },
+   {
+    "topic": "Sample workspace for new organisations",
+    "prototype": "The onboarding header has \"Explore the sample workspace\", which switches to the hard-coded `arvel` workspace of the NQG org. Sign-up toast refers to \"the sample organisation\".",
+    "docs": "SPEC FR-01/FR-05 do not mention a sample organisation or workspace, or how a new tenant could see one under RLS. T4.6 seeds NQG only as the reference tenant.",
+    "severity": "blocker",
+    "recommendation": "Decide: drop the button, or seed a read-only sample workspace into each new org. SPEC is silent, so ask before building."
+   },
+   {
+    "topic": "Theme options",
+    "prototype": "A single \"Toggle light/dark theme\" switches between light and dark. It follows the system only until first toggled, and you cannot go back to system.",
+    "docs": "FR-123 requires theme options light, dark and system.",
+    "severity": "decision",
+    "recommendation": "Build a three-way theme choice (Light, Dark, System) in the user menu and palette, and keep the prototype's visuals."
+   },
+   {
+    "topic": "Live indicator semantics",
+    "prototype": "Live pill turns the client-side simulation on and off (\"Live\"/\"Paused\", tooltip about simulation). Palette has \"Pause/Resume live simulation\".",
+    "docs": "FR-123 asks only for a live indicator. FR-26 puts \"pause view\" on the Events page.",
+    "severity": "decision",
+    "recommendation": "The pill shows the SSE stream connection state (live, reconnecting). Do not build a global pause. Events page owns pause view."
+   },
+   {
+    "topic": "SLA breach notification",
+    "prototype": "There is no SLA breach producer. Approvals are auto-decided, and a \"Past SLA\" badge shows only on the approval card.",
+    "docs": "FR-83 says SLA breach marks the item and notifies Admins. FR-122 and T4.5 list SLA breach as a notification kind.",
+    "severity": "decision",
+    "recommendation": "Build an `approval.sla` job that writes `approval.sla_breached` and a notification to Admins. Pick copy in the prototype style, e.g. title \"Approval past SLA\", and confirm it in review."
+   },
+   {
+    "topic": "Command palette scope",
+    "prototype": "Groups: Pages, Actions, Flows, Agents, Contracts, Runs, Events. Runs and events appear only when the query is 2 or more characters, max 6 each, 40 total. Contracts match on name only. No knowledge, approvals or settings tabs.",
+    "docs": "FR-123 lists pages, flows, agents, contracts, runs, events and actions. T6.5 lists the actions send event, new flow, new agent, verify ledger, invite and toggle theme. T1.3 covers pages only.",
+    "severity": "minor",
+    "recommendation": "Match the prototype without the simulation action. Run and event search must be server-side (ID or correlation prefix) rather than in-memory filtering."
+   },
+   {
+    "topic": "Shortcut glyphs on non-Mac platforms",
+    "prototype": "Shows \"⌘K\" in the search button and ⌘S/⌘Z/⌘D in the shortcuts dialog, while the handler accepts both Cmd and Ctrl.",
+    "docs": "FR-123 says Cmd/Ctrl+K.",
+    "severity": "minor",
+    "recommendation": "Show the platform modifier: ⌘ on macOS, Ctrl elsewhere."
+   },
+   {
+    "topic": "Status map gaps",
+    "prototype": "STATUS has no `deprecated` entry. Contracts reuse the paused style with the word \"Deprecated\", and the header badge has no icon. Approval `expired` shows as \"Withdrawn\". \"Past SLA\" and \"memoised on resume\" badges have no icon. There is no `failed` knowledge or `timeout`-specific label.",
+    "docs": "CONVENTIONS §10.2: one status-map.ts, and every status badge has an icon and a word. SPEC statuses include contract `active|deprecated`, knowledge `indexing|indexed|failed`, and the approval SLA-breached state.",
+    "severity": "minor",
+    "recommendation": "Add deprecated, withdrawn (approval cancelled), sla_breached and memoised entries with icons to status-map.ts. Keep every prototype mapping listed in the notes."
+   },
+   {
+    "topic": "Node category colour for agent nodes",
+    "prototype": "`.t-agent` uses the info palette (#dbeafe/#1d4ed8, dark #172554/#93c5fd), not the --agent tokens (#2563eb/#eff6ff).",
+    "docs": "CONVENTIONS §10.1: node category agent is blue, and `--agent` is for anything an agent did.",
+    "severity": "minor",
+    "recommendation": "Use the prototype hex values as the node-category tokens, or map them to --agent. Pick one and record it in tokens.css. All other tokens match CONVENTIONS exactly (radius 8px = 0.5rem, Geist, 14px)."
+   },
+   {
+    "topic": "Touch target size",
+    "prototype": "Sidebar items are 34px, buttons 32/36px and icon buttons 32px, at every width.",
+    "docs": "CONVENTIONS §10.2: touch targets at least 44px on mobile. NFR-08: 360px.",
+    "severity": "minor",
+    "recommendation": "Increase hit areas to 44px at 900px and below. Keep the desktop density."
+   },
+   {
+    "topic": "Breadcrumb at 600px and below",
+    "prototype": "Hides the workspace and separators but not the intermediate crumbs, so the result reads \"Runs run_x\" with no separator.",
+    "docs": "CONVENTIONS asks for a match at 360px. Nothing specific.",
+    "severity": "minor",
+    "recommendation": "At narrow widths, show only the current crumb (or a back link to its parent)."
+   },
+   {
+    "topic": "Routing and UI state location",
+    "prototype": "Hash routes such as #run-{id}. Org and workspace are not in the URL. Settings tab and list filters live in memory (S.ui).",
+    "docs": "CONVENTIONS §9 sets the route map /[org]/[ws]/..., /settings/[tab], and URL search params for filters. T1.2 asks for 404 on foreign IDs.",
+    "severity": "decision",
+    "recommendation": "Follow CONVENTIONS. Switching workspace keeps the same page and redirects detail routes to their list, as the prototype does."
+   },
+   {
+    "topic": "Organisation list in switcher",
+    "prototype": "Lists every organisation in the dataset. Creating an organisation from the switcher sets plan \"Trial\", the first workspace \"Production\" and the chosen region.",
+    "docs": "FR-03 says users switch between organisations they belong to. FR-01 defines org creation at sign-up only. Plans in the prototype's change-plan dialog are Team/Business/Enterprise; \"Trial\" is not defined anywhere in SPEC.",
+    "severity": "decision",
+    "recommendation": "List only the user's memberships. Confirm whether in-app \"Create organisation\" is in v1 scope, and which plan value a new org gets."
+   },
+   {
+    "topic": "Onboarding checklist conditions and copy",
+    "prototype": "Shown only when the workspace has no flows and no agents. It disappears once one agent exists. Provider help text names Anthropic, OpenAI, Google or Mistral and omits Azure. \"Publish a contract\" counts any contract. \"Invite your team\" counts invited members.",
+    "docs": "FR-05: an empty workspace shows the checklist with 6 items, each computed from real data. FR-41 includes Azure OpenAI.",
+    "severity": "minor",
+    "recommendation": "Keep the 6 items and copy. Clarify whether the checklist should stay until it is complete (for example as an Overview card, per T6.4). Consider adding Azure to the help text."
+   },
+   {
+    "topic": "ID formats in seed data",
+    "prototype": "IDs are hand-written: nqg, arvel, ag_guest, c_checkin, f_checkin, ks_handbook, ch0, k1, wh1, u1, n1. Runtime IDs are `{prefix}_{base36}{random}` (evt, cor, run, stp, apr, turn, ntf, ws, msg, req). New orgs get `org_{slug}`. Conversation IDs are `conv_{5 digits}`.",
+    "docs": "SPEC §6.1 requires TypeIDs (prefix_ + base32 UUIDv7) with prefixes org_, ws_, usr_, evt_, cor_, run_, stp_, apr_, ag_, ctr_, flw_, ks_, chk_, key_, whk_, ntf_, turn_. There are no prefixes for msg, req or conv.",
+    "severity": "decision",
+    "recommendation": "The seed script generates real TypeIDs and keeps a symbolic map (c_checkin becomes ctr_…) for fixtures and tests. Node IDs (n1…) stay definition-local. Treat conversationId as opaque channel data."
+   },
+   {
+    "topic": "Flow definition shape in seed vs SPEC §6.3",
+    "prototype": "Node cfg: record `{system, op:'Get'|'Update'|'Create', object, key}`, code `{code}`, agent `{agent, task, outcomes:[[decision, weight]]}`, condition `{src, field, equals}`, knowledge `{sources}`, http `{conn}` (by name), message `{channel:'Same as conversation'|'SMS'|'Email'}`, delay `{duration:'until arrival - 3d'}`, approval/wait `sla`/`timeout` as \"15 min\" text. Settings `{retries, timeout, concurrency, idem}`. Trigger `{contract}`. No schemaVersion.",
+    "docs": "SPEC §6.3 uses lowercase op and connector, `source`, `agentId`/`instruction`/`decisions`, `stepNodeId`/`op`/`value`, `sourceIds`, `connectionId`, channel enum conversation|whatsapp|sms|email|webchat, ISO 8601 duration or expression, settings `timeoutMinutes`/`idempotency`, trigger `contractId`, and `schemaVersion: 1`.",
+    "severity": "decision",
+    "recommendation": "Convert the seed to the SPEC shape: drop outcome weights, convert \"15 min\" to PT15M, and turn \"until arrival - 3d\" into an expression. Seed `connections` rows for \"SMS gateway\" and \"Payments\". The f_dk_issue template `{{severity}} {{unit}}` uses invalid paths and should be rewritten to `{{steps[...]}}`/`{{event.data.unit}}`."
+   },
+   {
+    "topic": "Contract field enum encoding",
+    "prototype": "Enum options are stored inside the field description string (\"heating | plumbing | …\", \"GBP | EUR | DKK\"). The description is replaced by the options list.",
+    "docs": "FR-30 defines fields with name, type, required, description and enum options as separate attributes. contract_versions stores fields and json_schema per version.",
+    "severity": "minor",
+    "recommendation": "Store options separately. For seeded enum fields, add a real description (e.g. \"Fault category\", \"ISO currency\")."
+   },
+   {
+    "topic": "Policy and retention seed shape",
+    "prototype": "Policy `{maxHops 8, maxAgents 4, runTokens 60000, idemWindow 60, loopDetect, redactPii, approvalTier 'high', rateLimit 600, retention 400 (payload days), piiFields 'guestName, email, phone' (string)}`. The ledger-years, transcript-days and legal-hold values are not seeded.",
+    "docs": "SPEC §10 policies: run_token_budget, idem_window_min, pii_fields text[], retention jsonb (ledger years, payload days, transcript days), legal_hold. FR-96.",
+    "severity": "minor",
+    "recommendation": "Map to SPEC columns. pii_fields becomes ['guestName','email','phone']. Retention defaults for ledger years and transcript days need values; take them from the Retention tab notes or ask."
+   },
+   {
+    "topic": "Seed gaps vs SPEC tables",
+    "prototype": "No org time_zone, require_mfa, sso_enforced, currency or fallback_provider (the fallback is UI-only state). Provider routing values (\"EU data residency\", \"europe-west2\") are not among the connect-dialog options (EU data processing, UK only, Provider default). No priced_models table; prices are in sim.js PRICE, and Mistral and Azure have none. The live-lookup knowledge source has status `connected`, which is not in FR-51. API key prefixes such as `cdt_live_8f2a` are 13 chars.",
+    "docs": "SPEC §10 organisations, org_settings, provider_credentials.routing, priced_models. FR-51 statuses indexing/indexed/failed. SEC-04 says a 12-char prefix.",
+    "severity": "minor",
+    "recommendation": "Seed time_zone Europe/London, require_mfa true, currency GBP and fallback none. Seed priced_models from PRICE (notes §7.4) and confirm Mistral and Azure prices. Normalise routing values. Settle the tool-source status and the prefix length."
+   },
+   {
+    "topic": "Webhook URL format in seed",
+    "prototype": "`https://hooks.weirlabs.ai/in/{ws}/{slug}`",
+    "docs": "SPEC §8 uses `POST /hooks/{workspace}/{endpoint}` on the api host. §7.1 says Caddy routes `hooks.` to api.",
+    "severity": "minor",
+    "recommendation": "Generate URLs from the SPEC path. Seed only the slugs (pms-bookings, whatsapp, portal)."
+   },
+   {
+    "topic": "Gateway checks and hashing visible in shared data",
+    "prototype": "Recorded checks are Schema, Permission, Budget (agent only), Risk tier, Hop limit, Idempotency. There is no Authentication, Rate limit or Agent chain check, and Risk tier is extra. Ledger hash is cyrb53, 16 hex chars, with a 16-zero genesis and JSON.stringify for the payload.",
+    "docs": "FR-22 sets 8 checks in a fixed order, with skipped recorded as null. SPEC §6.5 uses sha256 over JCS with a 64-zero genesis.",
+    "severity": "decision",
+    "recommendation": "SPEC wins. Keep the prototype's check detail copy where it applies (e.g. \"{n} of {max}\" for hop, \"Duplicate of {id}\"). Covered in more depth by the gateway/sim review."
+   },
+   {
+    "topic": "Runs sidebar badge",
+    "prototype": "Runs nav item shows a soft count of running and waiting runs, next to the Approvals pending-count badge.",
+    "docs": "T4.2 mentions only the Approvals sidebar badge. SPEC does not mention a runs badge.",
+    "severity": "minor",
+    "recommendation": "Build both badges as in the prototype (live via SSE)."
+   },
+   {
+    "topic": "Notifications scope",
+    "prototype": "The bell shows only the current workspace's notifications (12 max). The red dot has no count. Producers are Approval needed, Guardrail blocked an event, and Run failed: {flow}.",
+    "docs": "FR-122 lists the kinds approval needed, run failed, guardrail block and SLA breach, plus a bell menu and mark all read. SPEC does not say whether org-level items appear across workspaces.",
+    "severity": "minor",
+    "recommendation": "Keep the per-workspace scope and the prototype copy (see notes §3.7). Admin SLA notifications go to the workspace of the approval."
+   }
+  ],
+  "prototypeOnly": [
+   "Live pill as a simulation on/off switch, the \"Pause live simulation\"/\"Resume live simulation\" palette action, and toasts \"Simulation paused\"/\"Simulation resumed\" (the production pill only shows stream status)",
+   "Client-side random traffic generator (genExternal), plus the boot-time replay of the last 65 minutes of fake history (seedHistory). Production T4.6 traffic generator is a separate script that goes through the real gateway",
+   "Forced failure of f_dispatch, the hop-9 loop demo event from \"Guest reply (staging copy)\", and the daily digest firing every 2.5 minutes",
+   "Agent decision outcome weights and per-node random failure rates and durations (NT.fail, NT.dur). FR-67 also forbids random failure in test runs",
+   "Auto-deciding pending approvals after 45 to 110 s by named members (FR-83: no auto-decision)",
+   "Notifications synthesised at boot from the last 3 pending approvals and last 2 blocked events",
+   "cyrb53 16-hex hashing with a 16-zero genesis hash. In-memory caps of 2500 events, 1200 runs, 9000 ledger entries and 60 notifications",
+   "Timer freezing while paused (shifting nextAt, waitFor.until, autoAt)",
+   "\"Copy manually\" fallback dialog (\"Your browser blocked clipboard access in this frame…\")",
+   "Pre-boot text \"Starting Weir and replaying the last hour of events…\"",
+   "Hard-coded \"Passkeys: 1 registered\" in the profile dialog, and the session/member lookup by email in memory",
+   "Organisation list showing all orgs in the dataset regardless of membership",
+   "localStorage persistence of theme and sidebar collapse (fine to keep as a client preference, but it is not a data store)"
+  ]
+ }
+]

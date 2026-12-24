@@ -1,0 +1,25 @@
+{
+  "uid": "weir_webhooks",
+  "type": "webhooks",
+  "config": {
+    "settings": {
+      "targetUrl": "https://hooks.weir.morganwest.me/v1/hooks/hubspot/app",
+      "maxConcurrentRequests": 10
+    },
+    "subscriptions": {
+      "crmObjects": [
+        {
+          "subscriptionType": "object.creation",
+          "objectType": "ticket",
+          "active": true
+        }
+      ],
+      "hubEvents": [
+        {
+          "subscriptionType": "conversation.newMessage",
+          "active": true
+        }
+      ]
+    }
+  }
+}

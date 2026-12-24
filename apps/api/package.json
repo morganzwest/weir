@@ -1,0 +1,43 @@
+{
+  "name": "@weir/app-api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Public API v1, webhooks, MCP, SSE, SCIM (Fastify)",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/main.ts",
+    "build": "node build.mjs",
+    "start": "node --enable-source-maps dist/main.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "openapi:export": "node --env-file-if-exists=../../.env --import tsx scripts/export-openapi.ts"
+  },
+  "devDependencies": {
+    "@weir/config": "workspace:*",
+    "@weirlabs/sdk": "workspace:*",
+    "@weir/testing": "workspace:*",
+    "@opentelemetry/sdk-trace": "3.1.2",
+    "@types/node": "catalog:",
+    "tsx": "^4.23.15",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@weir/auth": "workspace:*",
+    "@weir/core": "workspace:*",
+    "@weir/gateway": "workspace:*",
+    "@weir/schemas": "workspace:*",
+    "@weir/telemetry": "workspace:*",
+    "@fastify/sensible": "^6.0.8",
+    "@fastify/swagger": "^9.9.5",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@opentelemetry/api": "catalog:",
+    "fastify": "^5.12.8",
+    "fastify-type-provider-zod": "^7.0.0",
+    "zod": "catalog:"
+  }
+}

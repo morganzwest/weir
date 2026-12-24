@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@weir/ui/globals.css";
+
+/* Scan the shared UI package for class names too. */
+@source "../../../../packages/ui/src";

@@ -1,0 +1,525 @@
+export const meta = {
+  description: 'Give agents and flows your policies and handbooks to read. Upload files or connect a SharePoint site, test what agents retrieve, choose the embedding model, and see what Weir stores.',
+  updated: '2026-12-13',
+};
+
+This page explains how to give agents and flows your own documents to answer from, such as house rules, check-in policies, maintenance procedures and staff handbooks. It is for Owners, Admins and Builders who set up knowledge, and for anyone who wants to check what agents read.
+
+A **knowledge source** is a named set of documents in one workspace. You upload files to it, or connect a SharePoint site that Weir keeps in sync. Weir indexes the files inside your workspace. When an agent or a flow step needs information, it retrieves the most relevant passages. Every answer records which passages it used, so you can see later why an agent said what it said.
+
+Access is per source:
+
+- An agent reads only the sources it has been granted.
+- A flow step reads only the sources you select on it.
+
+## How knowledge works
+
+<Chain items={['upload files', 'extract text', 'split into chunks', 'embed', { label: 'retrieve for an agent', kind: 'agent' }]} />
+
+Weir prepares each file in four stages:
+
+1. **Extract.** A parser that runs inside Weir pulls out the file's text. It never fetches anything the file refers to: it doesn't load HTML scripts, styles, images or links, or PDF fonts.
+2. **Chunk.** Weir splits the text at headings first, then packs it into chunks of about 500 tokens. Each chunk repeats the last 60 or so tokens of the one before, so a sentence that crosses a boundary isn't lost. A chunk's title is its heading.
+3. **Embed.** An embedding model turns each chunk (its heading and text together) into a vector. By default this is **Weir (built in)**, a model that runs on Weir's own servers. It needs no API key, costs nothing, and your text never leaves Weir. To use a provider's model instead, see [Choosing the embedding model](#choosing-the-embedding-model).
+4. **Retrieve.** When an agent or a step asks a question, Weir searches the chunks in scope in two ways at once: by meaning (vector similarity in Postgres with pgvector) and by words (Postgres full-text search). It then merges the two rankings.
+
+## Supported files and limits
+
+Uploaded and SharePoint sources read these formats:
+
+| Format | Extensions | Notes |
+|---|---|---|
+| Plain text | `.txt` | UTF-8. |
+| Markdown | `.md`, `.markdown` | UTF-8. Its `#` headings drive the chunking. |
+| HTML | `.html`, `.htm` | UTF-8. Read as text; headings become chunk headings. |
+| PDF | `.pdf` | Needs a text layer. A scanned PDF without one yields no text and fails. |
+| Word | `.docx` | Word headings become chunk headings. The older `.doc` format isn't supported. |
+
+Weir decides the type from the file's extension, then checks it against the file's bytes. A PDF must start like a PDF, a Word file must be a valid package, and text must be UTF-8 with no null bytes. Weir ignores the type your browser reports.
+
+Each workspace has these limits:
+
+| Limit | Value |
+|---|---|
+| One file | 10 MB |
+| Files in one upload | 10 files, and 20 MB together |
+| File name | 200 characters |
+| Stored originals per workspace | 500 MB, uploaded and synced files together |
+| Sources per workspace | 200 |
+| Source name | 1 to 120 characters, unique in the workspace |
+| Extracted text per file | 2,000,000 characters |
+| Chunks per file | 4,000 |
+
+If you upload the same file twice into one source, Weir stores it once. SharePoint sources have extra limits; see [SharePoint limits](#sharepoint-limits).
+
+## Add a source
+
+To give agents documents to read, upload them as a source and grant the source to the agents that need it.
+
+### Before you begin
+
+- You need the Owner, Admin or Builder role. Every member can see the **Knowledge** page.
+- Group your files the way you want to grant them. A source is the unit of access: an agent granted "Copenhagen house rules" reads every file in that source and nothing else.
+- Optional: choose the embedding model. Search by meaning works straight away with Weir's built-in model, so you don't need to connect anything. To use another model, see [Choosing the embedding model](#choosing-the-embedding-model).
+
+### Upload files
+
+<Steps>
+<Step title="Upload the files">
+
+1. In **Knowledge**, click **Add source**.
+2. On the **Upload files** tab, in **Files**, select up to 10 files.
+3. In **Source name**, check the name. It starts as the first file's name. For example, enter `Late check-out policy`.
+4. Click **Add source**.
+
+Indexing starts straight away. To read documents from SharePoint instead, see [SharePoint sources](#sharepoint-sources).
+
+</Step>
+<Step title="Grant the source to agents">
+
+1. Open the agent and click the **Access and knowledge** tab.
+2. Under **Knowledge it can read**, select the source.
+
+To use the source in a flow, select it on a **Knowledge lookup** step instead. See [Use knowledge in flows](#use-knowledge-in-flows).
+
+</Step>
+<Step title="Check the result">
+
+1. On the **Knowledge** page, wait until the source shows **Indexed**. Progress updates live.
+2. In the **Test retrieval** card, ask a question the source should answer. See [Test retrieval](#test-retrieval).
+
+</Step>
+</Steps>
+
+## Test retrieval
+
+The **Test retrieval** card on the **Knowledge** page shows exactly which chunks an agent would get. Every member can use it. Test questions aren't stored, logged or written to the audit trail.
+
+To test retrieval:
+
+1. In **Question**, enter a question that guests actually ask.
+2. In **Search in**, select **All sources in workspace** or one source. To scope the card to one source from its row, click **Search this source** in the row's menu.
+3. Click **Retrieve**.
+
+The card shows the top 4 chunks by relevance, each with its score, heading, text and source. Check that the right passage comes first. If it doesn't, the usual fixes are:
+
+- Clearer headings. Each heading becomes a chunk title and counts more in word search.
+- One topic per section.
+
+For more on structuring documents, see [Writing policies agents can follow](/guides/writing-policies-agents-can-follow).
+
+When results were matched by words only, the card says why: either the provider that embedded the chunks isn't connected, or the sources were indexed with no embedding model. If the embedding provider fails, the card shows a message such as "OpenAI refused the API key. Check it in Settings, Providers." with a link to the settings.
+
+## Source and file status
+
+Each source row shows a status, progress while indexing, its chunk count, the agents that use it and when it was last updated. Expand a row to see its files and the status of each one.
+
+| Source status | Meaning |
+|---|---|
+| **Indexing** | Files are being extracted, chunked and embedded. Progress updates live. |
+| **Indexed** | At least one file is indexed and searchable. Files that failed are listed with their reason. |
+| **Failed** | No file in the source could be indexed. |
+| **Connected** | A [live source](#live-sources), which has no files to index. |
+
+A source can also show one of these badges:
+
+| Badge | Meaning |
+|---|---|
+| **Re-index needed** | The source was indexed with a different embedding model from the current one, or for keyword search only while a model is now available. |
+| **Keyword search** | The source is searched by words only because no embedding model is available. |
+| **Syncing** or **Sync failed** | SharePoint sources only. See [Sync status](#sync-status). |
+
+Files move through **queued** and **indexing**, then end as **indexed** or **failed**. For the reason a file failed, see [Troubleshooting](#troubleshooting).
+
+## Embedding models
+
+An embedding model turns text into vectors so that Weir can search by meaning. One model is in use for the whole organisation at a time, and every chunk records the model that embedded it.
+
+### Choosing the embedding model
+
+The **Embedding model** card on the **Knowledge** page shows the model in use. When the card is set to **Automatic**, Weir uses the first available model in this order:
+
+| Provider | Model | Dimensions |
+|---|---|---|
+| Weir (built in) | `multilingual-e5-small` | 384 |
+| OpenAI | `text-embedding-3-small` | 1,536 |
+| Azure OpenAI | Your deployment named `text-embedding-3-small` | 1,536 |
+| Google Gemini | `gemini-embedding-001` | 1,536 |
+| Mistral | `mistral-embed` | 1,024 |
+
+The built-in model is [intfloat/multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) (MIT licence). It understands English, Danish and about 100 other languages, so a guest can ask in their own words or language and still find the right passage. It's available on every Weir server unless the operator has turned it off. In that case, **Automatic** uses the first connected provider. Anthropic models can answer questions but don't provide embeddings.
+
+To choose a specific model:
+
+1. Connect the provider in **Settings > Model providers**.
+2. In **Knowledge**, on the **Embedding model** card, select the model in **Model**.
+
+You need the Owner or Admin role. Other members can see the card but can't change it.
+
+Changing the model doesn't re-index anything. Sources keep their current index, and a source whose chunks were embedded with a different model shows **Re-index needed**. Retrieval still works until you re-index: Weir embeds each question once per model in use and compares it only with chunks from the same model.
+
+If you choose a provider's model and that provider is later disconnected, Weir doesn't fall back to another model. New files are indexed for keyword search only until you reconnect the provider or select **Automatic**.
+
+### Keyword-only search
+
+Knowledge still works when Weir can't search by meaning. This happens in two cases:
+
+- **No embedding model is available.** For example, the built-in model is turned off on a self-hosted server and no provider is connected. Weir extracts and chunks files as usual, stores the chunks without vectors (with no embedding tokens and no cost), and marks the files **indexed**. The source shows a **Keyword search** badge.
+- **The provider that embedded the chunks is no longer connected.** Those chunks are matched by words only. A **Knowledge lookup** step logs a warning, and the **Test retrieval** card shows a note.
+
+In both cases retrieval returns `mode: keyword`. To restore search by meaning, reconnect the provider or re-index with a model that's available. Once a model is available, a keyword-only source shows **Re-index needed** ("Indexed for keyword search only. Re-index to search it by meaning too."). Weir never re-indexes on its own. Sources indexed before the built-in model arrived on 9 December 2026 also show **Re-index needed**.
+
+Keyword search works well for questions that use the same words as your documents. It works less well for paraphrased questions, such as "the cooker won't turn on" when the policy says "hob". Search by meaning handles those.
+
+Word matching uses Postgres's English text search: it stems words, drops common words and counts headings more than body text. Documents in other languages still work by meaning, but their word matching is weaker.
+
+## How agents retrieve and cite
+
+When an agent handles an event, such as a guest message from web chat, Weir does the following:
+
+1. Masks personal values in the message, then uses it as the search query over the agent's granted sources.
+2. Adds the top 4 chunks to the prompt as numbered passages.
+3. Instructs the model to answer only from that knowledge and the records it was given, and to cite passages as `[1]`, `[2]` and so on.
+4. Records the IDs of the chunks it used on the agent's turn and on the audit trail, for example `{agent} answered from knowledge ({chunk titles})`.
+
+Agent steps in flows do the same with the step's instruction and the event's message. On a run, the step's **Agent reasoning** tab lists the **Knowledge retrieved**, with each chunk's title, source and score.
+
+The chunk IDs stay on the record. A past decision therefore still shows which passages it relied on after a source changes or is removed. When a chunk has since been deleted, the run shows "This chunk is no longer in the knowledge base."
+
+Retrieval is best effort for agents. If it fails, the agent continues without knowledge instead of failing the guest's reply.
+
+### Scores
+
+Each result has a score from 0 to 1. Weir merges the meaning and word rankings with reciprocal rank fusion and scales the result so that a chunk ranked first by both scores 1. The console colours scores green above 0.7 and amber above 0.5. A score compares chunks within one search. It isn't the probability that an answer is right.
+
+## Use knowledge in flows
+
+The **Knowledge lookup** step retrieves chunks inside a flow without an agent. Set these fields on the step:
+
+| Field | Value |
+|---|---|
+| **Sources** | Up to 20 sources. |
+| **Query** | A template, such as `{{ event.data.message }}`. Up to 2,000 characters. |
+| **Chunks to return** | 1 to 20. The default is 3. |
+
+The step's output looks like this:
+
+```json title="Knowledge lookup output"
+{
+  "chunks": [
+    {
+      "id": "chk_01jf8q2k9m3v7x4c5b6n8p0r2t",
+      "sourceId": "ks_01jf8q1z0a2b3c4d5e6f7g8h9j",
+      "sourceName": "Check-in policy",
+      "documentTitle": "Early check-in",
+      "title": "Fees",
+      "text": "Early check-in from 12:00 is free when the apartment is ready…",
+      "score": 0.912
+    }
+  ],
+  "mode": "hybrid",
+  "sourceIds": ["ks_01jf8q1z0a2b3c4d5e6f7g8h9j"]
+}
+```
+
+`mode` is `hybrid` when Weir searched by meaning and words, and `keyword` when it searched by words only.
+
+A step with no sources, or whose query renders empty, completes with no chunks and a warning. The canvas also warns about a step with no sources. Step logs carry counts only, never the query or the chunk text. To pass the chunks to later steps, see [Canvas editor](/docs/canvas-editor).
+
+## Update and remove sources
+
+Uploaded sources don't sync: they hold the files you uploaded. SharePoint sources sync every hour; see [How the sync works](#how-the-sync-works). Adding, re-indexing and removing sources need the Owner, Admin or Builder role.
+
+### Re-index a source
+
+To process a source's stored files again, click **Re-index now** in the source's row menu. Re-index after you change the embedding model, to retry failed files, or after a parser improvement.
+
+Agents keep retrieving each file's old chunks until its new chunks replace them, so answers never go blank during a re-index. A re-index doesn't download anything from SharePoint. SharePoint files that Weir holds no copy of (files the app couldn't read, and empty, unreadable or oversized files) stay as they are.
+
+### Change a document
+
+You can't add or replace files in an existing uploaded source. To change a document's content:
+
+1. Add a source with the updated files.
+2. Grant the new source to the agents that need it.
+3. Remove the old source.
+
+In a SharePoint source, edit the file in SharePoint. The next sync indexes the new version.
+
+### Remove a source
+
+Removing a source deletes its files and its whole index, and takes it away from every agent that used it. This can't be undone.
+
+1. In the source's row menu, click **Remove**.
+2. Read the dialog, which names the agents that will lose access.
+3. Enter the source name to confirm, then click **Remove source**.
+
+Past decisions keep their recorded chunk IDs on the audit trail. For a SharePoint source, Weir also deletes the connection and its client secret. Nothing changes in SharePoint.
+
+### What the audit trail records
+
+Each change is recorded on the [audit trail](/docs/audit-trail) as `knowledge.added`, `knowledge.reindexed`, `knowledge.indexed`, `knowledge.failed` or `knowledge.removed`. An entry holds file names, sizes, counts, the embedding model, tokens and cost. It never holds file content, and its summary never names the person who uploaded the file. SharePoint sources add their own entries; see [SharePoint audit entries](#sharepoint-audit-entries).
+
+## SharePoint sources
+
+A SharePoint source reads documents from one SharePoint site and keeps them in sync. Every hour, Weir reads new and changed files, indexes them like uploads, and removes files that were deleted in SharePoint. Agents and flow steps use a SharePoint source like any other source.
+
+Weir signs in with an app that you register in your own Microsoft Entra tenant. You decide what the app can read, and you can take that access away at any time. Weir signs in as the app (the client credentials flow), never as a person, and only reads.
+
+SharePoint is the only plug-in in this release. Connecting, syncing, re-indexing and removing need the Owner, Admin or Builder role. Every member can see a source's sync.
+
+### What a SharePoint source reads
+
+A SharePoint source reads the following:
+
+- **One site**, found by its address. This is `https://<tenant>.sharepoint.com` for the root site, or a site under `/sites/<name>` or `/teams/<name>`. Weir ignores anything after the site name, such as a library or a page, so you can paste the address from your browser. Personal OneDrive sites aren't accepted.
+- **1 to 10 document libraries**, each read whole or from one folder and everything under it.
+- **Text, Markdown, HTML, PDF and Word files** up to 10 MB, the same formats as uploads, checked the same way. Weir skips other files, such as spreadsheets and slides.
+
+Choose libraries and folders the way you would group uploads. An agent granted the source reads every file in it that the app could read.
+
+### Register an app in Microsoft Entra
+
+A Microsoft Entra administrator in your organisation does this once.
+
+<Steps>
+<Step title="Register the app">
+
+1. In the Microsoft Entra admin center, open **App registrations** and register a new app. It needs no redirect URI.
+2. On the app's **Overview**, copy the **Application (client) ID** and the **Directory (tenant) ID**.
+
+</Step>
+<Step title="Give the app read access to the site">
+
+1. Under **API permissions**, add the Microsoft Graph application permission **Sites.Selected** (recommended) or **Sites.Read.All**.
+2. Grant admin consent.
+3. If you chose **Sites.Selected**, grant the app the **read** role on the site you want to connect, for example with Microsoft Graph's site permissions API or PnP PowerShell.
+
+With **Sites.Selected**, the app reads nothing until it has access to a site. **Sites.Read.All** lets the app read every site in your tenant.
+
+</Step>
+<Step title="Create a client secret">
+
+1. Under **Certificates & secrets**, create a client secret.
+2. Copy the secret's **Value**, not its **Secret ID**. Microsoft shows the value only once.
+3. Note when the secret expires. Weir can't sync after that date; see [Change or remove a connection](#change-or-remove-a-connection).
+
+</Step>
+</Steps>
+
+### Connect the site
+
+<Steps>
+<Step title="Find the site">
+
+1. In **Knowledge**, click **Add source**, then click the **Connect a plug-in** tab.
+2. Enter the **Site URL**, the **Directory (tenant) ID**, the **Application (client) ID** and the **Client secret**.
+3. Click **Find site**.
+
+Weir signs in as the app, finds the site and lists the document libraries the app can read. Nothing is saved yet.
+
+</Step>
+<Step title="Choose what the source reads">
+
+1. Check the **Source name**. It starts as "SharePoint:" followed by the site's name.
+2. Under **Libraries to read**, select up to 10 libraries.
+3. For each library, leave its folder field empty to read the whole library, or enter a folder path such as `Policies/Guests` without the library name. For a library called Documents, the field is **Folder in Documents**.
+
+To go back and find a different site, click **Change site**.
+
+</Step>
+<Step title="Connect and sync">
+
+Click **Connect and sync**. Weir checks that each folder exists, saves the connection with the client secret encrypted, and starts the first sync. The secret is never shown again.
+
+The source appears on the **Knowledge** page straight away. Its files appear as the first sync reads them.
+
+</Step>
+<Step title="Grant the source to agents">
+
+Grant the source on an agent's **Access and knowledge** tab, or select it on a **Knowledge lookup** step, as for any source.
+
+</Step>
+</Steps>
+
+If something is wrong, the form says what to fix next to the field it concerns. It never shows Microsoft's own error text.
+
+| Problem | The form says |
+|---|---|
+| A wrong client ID or secret, or an expired secret | Microsoft Entra refused the app's credentials. Check the tenant ID, client ID and secret (secrets expire). |
+| An unknown directory | Microsoft Entra does not know this directory (tenant) ID. |
+| The app has no access to the site | The app cannot read this site. Grant it Sites.Selected access to the site, or Sites.Read.All, with admin consent. |
+| A wrong address | No SharePoint site was found at this address. |
+| A library that has gone since you found the site | One of the chosen libraries is no longer on the site. Find the site again. |
+| A folder that doesn't exist | No folder Policies/Guests was found in that library. |
+| Microsoft is limiting requests | Microsoft asked Weir to slow down. Try again in a minute. |
+| Microsoft can't be reached | Microsoft could not be reached. Try again in a minute. |
+
+### How the sync works
+
+A SharePoint source syncs like this:
+
+- **The first sync** reads every file the source covers. Weir reads a large library in batches and saves its progress after each one, so a restart carries on where it stopped.
+- **Every hour** after that, Weir asks Microsoft Graph only for what changed since the last sync (a delta query).
+- **Once a day**, Weir reads every file again and removes any it no longer finds. It also does this after a folder was moved or deleted, and when Microsoft no longer accepts the saved position. This catches anything a quicker sync could miss.
+- **New and changed files** are downloaded and indexed in place. Agents keep retrieving a changed file's previous chunks until the new ones replace them. Weir doesn't download a file again if its version is unchanged, or index it again if its content is the same.
+- **Deleted files** are removed from Weir with their chunks.
+- **When Microsoft asks Weir to slow down** (HTTP `429`, or `503` with a `Retry-After` header), the sync waits as long as Microsoft asks, up to an hour, then carries on. The source shows **Syncing** meanwhile.
+
+To start a sync at once, click **Sync now** in the source's row menu. The console says "Sync started", or "A sync is already waiting to start." A source never runs two syncs at the same time, however they were started.
+
+Weir calls only `login.microsoftonline.com` (to sign in) and `graph.microsoft.com`. To download a file, Microsoft Graph sends Weir to a link on the site's own `sharepoint.com` host. Weir follows that one link over HTTPS, without its access token.
+
+### Sync status
+
+Next to the source's status, the **Knowledge** page shows **Syncing** while a sync runs and **Sync failed** when the last one failed. Expand the row to see these details:
+
+| Field | Shows |
+|---|---|
+| **Site** | The site's name, linked to SharePoint. |
+| **Reads** | The libraries and folders, such as `Documents` or `Documents/Policies/Guests`. |
+| **Last synced** | When the last sync finished, or "Not synced yet". |
+| **Next sync** | When the next scheduled sync is due, **Syncing** while one runs, or **Stopped**. |
+| **Last sync** | What the last sync changed, such as "3 added, 1 updated, 2 removed" or "No files changed". It also counts files the app can't read and files a limit kept out. |
+
+Under the details, each file is listed with its library and name, such as `Documents/House rules.pdf`, and its own status.
+
+When a sync fails, the row says why. Some failures need a person to fix them. For those, Weir stops the scheduled syncs ("Scheduled syncs are stopped until you sync again.") instead of calling Microsoft again with an app that no longer works. To restart, fix the cause, then click **Sync now**, which also restarts the schedule.
+
+| Why it failed | What to do | Scheduled syncs |
+|---|---|---|
+| Microsoft Entra refused the app's credentials. The client secret may have expired. | Connect the site again with a new secret. See [Change or remove a connection](#change-or-remove-a-connection). | Stopped |
+| The app can no longer read the site. | Check the app's **Sites.Selected** grant or **Sites.Read.All** consent, then click **Sync now**. | Stopped |
+| The site no longer exists. | Remove the source, or connect the new site. | Stopped |
+| A library the source reads no longer exists. | Connect the site again as a new source, then remove this one. | Stopped |
+| A library has more than 5,000 folders under the chosen folder. | Remove the source and connect a smaller folder or the whole library. | Stopped |
+| Microsoft could not be reached. | Nothing. Weir tries again at the next hourly sync. | Continue |
+
+A failed sync leaves what is already indexed in place. Agents keep reading the files from the last successful sync until you fix the cause or remove the source.
+
+### Mirrored permissions
+
+SharePoint decides who may read each file, and Weir respects that in two ways:
+
+- **Agents see only files the app could read.** Each file records whether the app could download it when Weir last read it. A file the app may not read is listed as "The app could not read this file, so agents never see it." Weir keeps no copy of its content and no chunks, so agents never retrieve it. Weir tries the file again on the daily full read, in case access was given. If a changed file can no longer be read, Weir deletes its stored copy and its chunks.
+- **Weir keeps permission entries as IDs only.** For each file, Weir stores up to 100 of SharePoint's permission entries: the roles, the kind of grantee (a user, group, app, SharePoint group or user, or a sharing link), its Microsoft Entra or SharePoint ID, a sharing link's scope, and whether the entry is inherited. It never stores the names or email addresses of the people and groups listed. Weir refreshes the entries when Microsoft reports a sharing change and on the daily full read.
+
+<Callout title="The app's access is the boundary" tone="warning">
+Weir doesn't check a file's permission entries against the guest or member an agent is answering. An agent granted the source can retrieve every file the app could read. Control what agents may read with the app's access to the site and the libraries and folders the source reads, and keep files with personal data out of them.
+</Callout>
+
+### SharePoint limits
+
+A SharePoint source has these limits:
+
+| Limit | Value |
+|---|---|
+| Libraries or folders per source | 1 to 10 |
+| Files per source | 2,000. Further new files aren't synced. |
+| One file | 10 MB. Larger files are listed but not read. |
+| Stored files per workspace | 500 MB, shared with uploaded files |
+| Folders under a chosen folder | 5,000 per library |
+| Sync | Every hour, and every file again once a day |
+
+**Last sync** counts the files a limit kept out, for example "2 files were not synced: larger than 10 MB, or over the limit of 2000 files or the workspace's 500 MB." Weir tries them again on later syncs.
+
+### Change or remove a connection
+
+After you connect a SharePoint source, you can't change its site, app, libraries, folders or client secret. When the secret expires, syncs fail and stop.
+
+To carry on after a secret expires:
+
+1. Connect the site again as a new source, with a new secret and a new name.
+2. Grant the new source to the agents that need it.
+3. Remove the old source.
+
+Removing a SharePoint source deletes its stored files, its chunks, the connection and the encrypted client secret, and takes the source away from every agent that used it. The dialog says "The connection and its client secret are deleted too. Nothing changes in SharePoint." If nothing else uses the app, also delete its secret, or the app, in Microsoft Entra.
+
+### SharePoint audit entries
+
+SharePoint sources write these entries to the audit trail:
+
+| Entry | Written when |
+|---|---|
+| `knowledge.added` | The site is connected. Holds its address and the libraries and folders it reads. |
+| `knowledge.sync_requested` | Someone clicks **Sync now**. |
+| `knowledge.synced` | A sync changed files (with the counts), failed for a new reason (with the reason and whether scheduled syncs continue), or worked again after a failure. |
+| `knowledge.removed` | The source is removed. Notes that its connection was deleted. |
+
+Hourly syncs that change nothing write no entry. The client secret, access tokens, and the names, titles and text of files never reach the ledger or the logs.
+
+## Live sources
+
+A **live source** looks up a record in a connected system when an agent runs, instead of holding files. For example, it finds the guest's reservation by the reservation ID in the event. Weir adds the record to the agent's prompt as read-only context, with personal values masked. The record is never a tool the model can call.
+
+Live sources show **Connected** and offer **Test connection**, which checks the configuration without reading any record. You can't create live sources from the console in this release.
+
+## Stored data and privacy
+
+Weir stores the following for knowledge:
+
+- **Originals.** Uploaded files are stored in your workspace inside Weir's database, with the same tenant isolation as the rest of your data. Weir keeps them so that a re-index never needs a new upload. They count towards the 500 MB limit.
+- **Chunks and vectors.** Each chunk's text, heading and token estimate, plus its vector and the model that made it. Keyword-only chunks have no vector.
+- **Per file.** Name, title, size, checksum, type, status, failure reason, chunk count, and the embedding tokens and cost.
+- **SharePoint sources.** Copies of the files the app could read, stored like uploads. For the connection: the directory and client IDs, the client secret (encrypted; see [Security and SSO](/docs/security-and-sso#secrets-and-encryption)), the site's ID, name and address, the libraries and folders it reads, and how far the sync has got. Per file: its library and name, its SharePoint version, and the [mirrored permissions](#mirrored-permissions) as IDs.
+- **Not stored.** Test retrieval questions, and the text of agent queries in logs.
+
+Text leaves Weir only in these cases:
+
+- **Indexing.** With the built-in model, nothing leaves Weir: the model runs on Weir's own servers with no internet access. With a provider's model, Weir sends chunk text to that provider with your key. With keyword-only indexing, nothing is sent.
+- **Searching.** Weir embeds the question the same way: on Weir's servers with the built-in model, or with the provider whose model indexed the chunks.
+- **Answering.** Retrieved chunk text goes into the prompt sent to the agent's model provider. Masking applies to personal values from the event, not to the text of your documents.
+- **Syncing.** Weir signs in to Microsoft Entra with your app's credentials and reads from Microsoft Graph. It never changes anything in SharePoint.
+
+Treat knowledge as material you're content to share with your model providers.
+
+<Callout title="Keep personal data out of knowledge" tone="warning">
+Don't upload or sync documents that contain guests' or staff's personal data: data subject requests don't search knowledge files. If you uploaded such a document by mistake, remove the source, which hard-deletes its files and chunks. If it came from SharePoint, delete it there (the next sync removes it from Weir) or remove the source. See [Data and privacy](/docs/data-and-privacy).
+</Callout>
+
+## Troubleshooting
+
+### A file is refused when you upload it
+
+Weir checks each file before it stores anything. The dialog names the file and the problem:
+
+| Message | What to do |
+|---|---|
+| `{file}` is not a supported file type. Use txt, md, html, pdf or docx. | Export the file in a supported format. |
+| `{file}` does not match its file type. | The file isn't what its extension says. Export it again. |
+| `{file}` is empty. | Add a file with content. |
+| `{file}` is larger than 10 MB. | Split the file. |
+| `{file}` is not readable text (use UTF-8). | Save the file as UTF-8. |
+| These files are more than 20 MB together. Add them as two sources. | Split the upload. |
+| This workspace has reached its 500 MB of uploaded knowledge. Remove a source to make room. | Remove a source you no longer need. |
+
+### A file fails to index
+
+A failed file shows one of these reasons:
+
+| Reason | What to do |
+|---|---|
+| This file could not be read. | The file is damaged or isn't what its extension says. Export it again. |
+| No text was found in this file. | Usually a scanned PDF. Export it with a text layer, or as Word or text. |
+| This file has more text than one document can hold. Split it into smaller files. | Split the file and add the parts. |
+| The embedding provider did not answer. Re-index to try again. | The provider failed after retries. Re-index when it's available. |
+| The embedding provider refused the API key. Check it in Settings, Providers, then re-index. | Fix or replace the key in **Settings > Model providers**, then re-index the sources that failed. |
+| The embedding provider says the account is over its limit. Raise the limit with the provider, then re-index. | Raise the quota with the provider, then re-index. |
+| No model provider with embeddings is connected. | Shown only on files that failed before keyword-only indexing existed. Re-index them. |
+| The app could not read this file, so agents never see it. | SharePoint only. If agents should read the file, give the Microsoft Entra app access to it. See [Mirrored permissions](#mirrored-permissions). |
+| This file is larger than 10 MB, so it was not synced. | SharePoint only. Split the file in SharePoint. |
+
+Unreadable, empty and oversized files fail at once. Weir retries temporary provider errors (rate limits, outages and timeouts) before it marks a file failed. A refused key or an exhausted quota fails the file straight away.
+
+When a source's last pass failed because the provider refused the key, the **Knowledge** page shows a banner that names the provider, such as "OpenAI refused the API key", with a link to the provider settings. The banner stays until you re-index the sources that failed.
+
+For SharePoint sync failures, see [Sync status](#sync-status).
+
+## What's next
+
+<Cards>
+<Card href="/docs/agents" title="Agents" icon="robot">Grant knowledge to an agent and choose its model.</Card>
+<Card href="/docs/canvas-editor" title="Canvas editor" icon="branch">Add a Knowledge lookup step to a flow.</Card>
+<Card href="/guides/writing-policies-agents-can-follow" title="Writing policies agents can follow" icon="book">Structure documents so retrieval finds the right passage.</Card>
+<Card href="/docs/audit-trail" title="Audit trail" icon="search">See which passages a decision used.</Card>
+</Cards>

@@ -1,0 +1,8 @@
+{
+  "extends": "@weir/config/tsconfig/node.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["src", "scripts", "vitest.config.ts"]
+}

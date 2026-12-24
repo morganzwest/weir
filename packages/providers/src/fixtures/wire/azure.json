@@ -1,0 +1,562 @@
+{
+  "provider": "azure",
+  "adapterOptions": {
+    "endpoint": "https://weir-example.openai.azure.com"
+  },
+  "cases": [
+    {
+      "name": "text",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5",
+      "request": {
+        "method": "POST",
+        "url": "https://weir-example.openai.azure.com/openai/deployments/gpt-5/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "$KEY"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are the guest assistant for Quayside Apartments. Answer briefly."
+            },
+            {
+              "role": "user",
+              "content": "What time is check-in?"
+            }
+          ],
+          "max_completion_tokens": 512
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "apim-request-id": "7c1f2b0a-5d3e-4c8f-9a61-2e4b7d0c9f13"
+        },
+        "body": {
+          "id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT",
+          "object": "chat.completion",
+          "created": 1764936000,
+          "model": "gpt-5-2025-08-07",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "Check-in is from 15:00. Early check-in from 08:00 carries a £25 fee.",
+                "refusal": null,
+                "annotations": []
+              },
+              "finish_reason": "stop",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 29,
+            "completion_tokens": 120,
+            "total_tokens": 149
+          },
+          "prompt_filter_results": [
+            {
+              "prompt_index": 0,
+              "content_filter_results": {
+                "hate": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "self_harm": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "sexual": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "violence": {
+                  "filtered": false,
+                  "severity": "safe"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "text": "Check-in is from 15:00. Early check-in from 08:00 carries a £25 fee.",
+        "usage": {
+          "in": 29,
+          "out": 120
+        },
+        "finish": "stop",
+        "costMicroPence": 98900
+      }
+    },
+    {
+      "name": "toolCall",
+      "call": "complete",
+      "input": "toolCall",
+      "model": "gpt-5",
+      "request": {
+        "method": "POST",
+        "url": "https://weir-example.openai.azure.com/openai/deployments/gpt-5/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "$KEY"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are the guest assistant for Quayside Apartments. Answer briefly."
+            },
+            {
+              "role": "user",
+              "content": "Hi, I land early. Can I check in at 10:00?"
+            },
+            {
+              "role": "assistant",
+              "content": "I can ask housekeeping. What is your booking reference?"
+            },
+            {
+              "role": "user",
+              "content": "It is NQG-1042."
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "booking_early_checkin_request",
+                "description": "Ask housekeeping to approve an early check-in.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "bookingRef": {
+                      "type": "string"
+                    },
+                    "arrivalTime": {
+                      "type": "string",
+                      "pattern": "^[0-9]{2}:[0-9]{2}$"
+                    }
+                  },
+                  "required": ["bookingRef", "arrivalTime"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          ],
+          "max_completion_tokens": 512
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT",
+          "object": "chat.completion",
+          "created": 1764936000,
+          "model": "gpt-5-2025-08-07",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "refusal": null,
+                "tool_calls": [
+                  {
+                    "id": "call_8Fq2nXbZ0mT5kQ1yW3rLp7Vd",
+                    "type": "function",
+                    "function": {
+                      "name": "booking_early_checkin_request",
+                      "arguments": "{\"bookingRef\":\"NQG-1042\",\"arrivalTime\":\"10:00\"}"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": "tool_calls",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 118,
+            "completion_tokens": 80,
+            "total_tokens": 198
+          },
+          "prompt_filter_results": [
+            {
+              "prompt_index": 0,
+              "content_filter_results": {
+                "hate": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "self_harm": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "sexual": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "violence": {
+                  "filtered": false,
+                  "severity": "safe"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "toolCalls": [
+          {
+            "name": "booking.early_checkin.request",
+            "args": {
+              "bookingRef": "NQG-1042",
+              "arrivalTime": "10:00"
+            }
+          }
+        ],
+        "usage": {
+          "in": 118,
+          "out": 80
+        },
+        "finish": "tool_calls",
+        "costMicroPence": 75800
+      }
+    },
+    {
+      "name": "json",
+      "call": "complete",
+      "input": "json",
+      "model": "gpt-5",
+      "request": {
+        "method": "POST",
+        "url": "https://weir-example.openai.azure.com/openai/deployments/gpt-5/chat/completions?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "$KEY"
+        },
+        "body": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "Decide whether to approve the refund under the refund policy."
+            },
+            {
+              "role": "user",
+              "content": "Refund request: £80 for a broken kettle."
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "output",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": ["approve", "reject", "escalate"]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": ["decision", "reason"]
+              },
+              "strict": false
+            }
+          },
+          "max_completion_tokens": 256
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT",
+          "object": "chat.completion",
+          "created": 1764936000,
+          "model": "gpt-5-2025-08-07",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"decision\":\"approve\",\"reason\":\"A faulty appliance under £100 is within policy.\"}",
+                "refusal": null
+              },
+              "finish_reason": "stop",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 74,
+            "completion_tokens": 180,
+            "total_tokens": 254
+          },
+          "prompt_filter_results": [
+            {
+              "prompt_index": 0,
+              "content_filter_results": {
+                "hate": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "self_harm": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "sexual": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "violence": {
+                  "filtered": false,
+                  "severity": "safe"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "text": "{\"decision\":\"approve\",\"reason\":\"A faulty appliance under £100 is within policy.\"}",
+        "json": {
+          "decision": "approve",
+          "reason": "A faulty appliance under £100 is within policy."
+        },
+        "usage": {
+          "in": 74,
+          "out": 180
+        },
+        "finish": "stop",
+        "costMicroPence": 151400
+      }
+    },
+    {
+      "name": "embed",
+      "call": "embed",
+      "model": "text-embedding-3-small",
+      "dimensions": 4,
+      "request": {
+        "method": "POST",
+        "url": "https://weir-example.openai.azure.com/openai/deployments/text-embedding-3-small/embeddings?api-version=2024-10-21",
+        "headers": {
+          "content-type": "application/json",
+          "api-key": "$KEY"
+        },
+        "body": {
+          "input": ["Check-in is from 15:00.", "Late check-out until 13:00 is £20."],
+          "encoding_format": "float",
+          "dimensions": 4
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "embedding",
+              "index": 0,
+              "embedding": [0.0123, -0.0456, 0.0789, -0.0012]
+            },
+            {
+              "object": "embedding",
+              "index": 1,
+              "embedding": [-0.0311, 0.0042, 0.0657, 0.0198]
+            }
+          ],
+          "model": "text-embedding-3-small",
+          "usage": {
+            "prompt_tokens": 19,
+            "total_tokens": 19
+          }
+        }
+      },
+      "expect": {
+        "vectors": [[0.0123, -0.0456, 0.0789, -0.0012], [-0.0311, 0.0042, 0.0657, 0.0198]],
+        "usage": {
+          "in": 19,
+          "estimated": false
+        },
+        "costMicroPence": 31
+      }
+    },
+    {
+      "name": "filtered",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT",
+          "object": "chat.completion",
+          "created": 1764936000,
+          "model": "gpt-5-2025-08-07",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": null
+              },
+              "finish_reason": "content_filter",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 29,
+            "completion_tokens": 0,
+            "total_tokens": 29
+          },
+          "prompt_filter_results": [
+            {
+              "prompt_index": 0,
+              "content_filter_results": {
+                "hate": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "self_harm": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "sexual": {
+                  "filtered": false,
+                  "severity": "safe"
+                },
+                "violence": {
+                  "filtered": false,
+                  "severity": "safe"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "usage": {
+          "in": 29,
+          "out": 0
+        },
+        "finish": "content_filter",
+        "costMicroPence": 2900
+      }
+    },
+    {
+      "name": "rateLimited",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5",
+      "response": {
+        "status": 429,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "6"
+        },
+        "body": {
+          "error": {
+            "code": "429",
+            "message": "Requests to the ChatCompletions_Create Operation under Azure OpenAI API version 2024-10-21 have exceeded token rate limit of your current AIServices S0 pricing tier. Please retry after 6 seconds."
+          }
+        }
+      },
+      "expectError": {
+        "kind": "rate_limit",
+        "retryable": true,
+        "status": 429,
+        "retryAfterMs": 6000
+      }
+    },
+    {
+      "name": "contentFilter",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5",
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "message": "The response was filtered due to the prompt triggering Azure OpenAI's content management policy.",
+            "type": null,
+            "param": "prompt",
+            "code": "content_filter",
+            "status": 400
+          }
+        }
+      },
+      "expectError": {
+        "kind": "invalid_request",
+        "retryable": false,
+        "status": 400
+      }
+    },
+    {
+      "name": "auth",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5",
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "401",
+            "message": "Access denied due to invalid subscription key or wrong API endpoint."
+          }
+        }
+      },
+      "expectError": {
+        "kind": "auth",
+        "retryable": false,
+        "status": 401
+      }
+    },
+    {
+      "name": "deploymentMissing",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5",
+      "response": {
+        "status": 404,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": "DeploymentNotFound",
+            "message": "The API deployment for this resource does not exist."
+          }
+        }
+      },
+      "expectError": {
+        "kind": "invalid_request",
+        "retryable": false,
+        "status": 404
+      }
+    }
+  ]
+}

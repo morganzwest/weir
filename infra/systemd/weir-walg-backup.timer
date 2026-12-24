@@ -1,0 +1,13 @@
+# Starts weir-walg-backup.service every night at 02:15 UTC (NFR-05, T0.6).
+# Persistent=true runs a missed backup at boot if the host was down at 02:15.
+[Unit]
+Description=Nightly Weir Postgres base backup
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+Unit=weir-walg-backup.service
+
+[Install]
+WantedBy=timers.target

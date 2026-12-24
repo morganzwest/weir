@@ -1,0 +1,111 @@
+# Weir edge proxy (SPEC §7.1, BUILD_PLAN §3.5 and T0.6).
+#
+# TLS from Let's Encrypt for the domain itself and four hosts under WEIR_DOMAIN (e.g. staging.example.com):
+#   <domain>        marketing website and docs (D-328)
+#   app.<domain>    web console
+#   api.<domain>    public API v1, SSE stream
+#   hooks.<domain>  inbound webhooks (api, path unchanged)
+#   mcp.<domain>    MCP Streamable HTTP (api, path unchanged)
+# Caddy reaches only web, api and website (network `edge`, docs/adr/0001-egress.md).
+# Reload after editing: docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+{
+	email {$ACME_EMAIL}
+	# One certificate authority, the one the CAA record names (Terraform acme_ca_domain): no silent
+	# fallback to another CA. ACME_CA may point at the Let's Encrypt staging directory for a dry run
+	# of a new domain (docs/runbooks/cut-over.md, D-182); unset means Let's Encrypt production.
+	acme_ca {$ACME_CA:https://acme-v02.api.letsencrypt.org/directory}
+	# Admin API stays on localhost inside the container (used by `caddy reload`).
+	admin localhost:2019
+	# No trusted_proxies: Caddy is the first hop, so it overwrites client-sent X-Forwarded-* headers.
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+# The api and hooks hosts answer JSON only (T8.4, D-175): a response rendered as a page by mistake
+# can run nothing, load nothing and be framed by nobody.
+(json_only_csp) {
+	header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+}
+
+(access_log) {
+	# Caddy omits Authorization and Cookie values from access logs by default.
+	log {
+		output stdout
+		format json
+	}
+}
+
+(api_upstream) {
+	# SSE (BUILD_PLAN §3.5): flush every write immediately so events and heartbeats are not buffered.
+	@stream path /v1/stream /v1/stream/*
+	reverse_proxy @stream api:3001 {
+		flush_interval -1
+	}
+	reverse_proxy api:3001
+}
+
+# The marketing website and its docs (D-215, D-328): static pages, no database, no API calls.
+{$WEIR_DOMAIN} {
+	import security_headers
+	import access_log
+	header X-Frame-Options "DENY"
+	encode zstd gzip
+	reverse_proxy website:3010
+}
+
+app.{$WEIR_DOMAIN} {
+	import security_headers
+	import access_log
+	# The console sets its own Content-Security-Policy with nonces (SEC-07).
+	header X-Frame-Options "DENY"
+	# The console's live stream (T1.7, D-90): same origin, so the session cookie goes with it and
+	# no CORS is needed; straight to the api, unbuffered and uncompressed.
+	@console_stream path /v1/stream
+	handle @console_stream {
+		reverse_proxy api:3001 {
+			flush_interval -1
+		}
+	}
+	# Ledger verification streams its progress line by line (T1.9, D-92): unbuffered and
+	# uncompressed, or the progress bar would only move at the end.
+	@ledger_verify path_regexp ledger_verify ^/[^/]+/ws_[0-9a-z]{26}/ledger/verify$
+	handle @ledger_verify {
+		reverse_proxy web:3000 {
+			flush_interval -1
+		}
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+}
+
+api.{$WEIR_DOMAIN} {
+	import security_headers
+	import access_log
+	import json_only_csp
+	import api_upstream
+}
+
+hooks.{$WEIR_DOMAIN} {
+	import security_headers
+	import access_log
+	import json_only_csp
+	reverse_proxy api:3001
+}
+
+mcp.{$WEIR_DOMAIN} {
+	import security_headers
+	import access_log
+	# Streamable HTTP may answer with an SSE stream; never buffer it.
+	reverse_proxy api:3001 {
+		flush_interval -1
+	}
+}

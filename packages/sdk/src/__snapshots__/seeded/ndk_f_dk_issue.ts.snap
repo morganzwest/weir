@@ -1,0 +1,38 @@
+import { flow, contract } from "@weirlabs/sdk";
+
+// Maintenance triage (DK) · v1
+// Copenhagen fault handling.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Maintenance triage (DK)",
+  trigger: contract("guest.issue.report", { contractId: "ctr_01kbqz3t5ee8j9w0r5w1y2z304" }),
+  retries: 3,
+  timeout: "60m",
+  concurrency: 10,
+  idempotencyKey: (event) => event.id,
+}, ({ event, step }) => {
+  const classifySeverity = step.agent("Classify severity", {
+    id: "n2",
+    agentId: "ag_01kbqz3t5ee8j9w0r5w1y2z305",
+    instruction: "Classify as urgent, standard or cosmetic.",
+    decisions: ["urgent", "standard", "cosmetic"],
+  });
+  step.record("Create work order", {
+    id: "n3",
+    connector: "work_orders",
+    op: "create",
+    object: "work_order",
+    fields: {
+      description: event.data.description,
+      reservationId: event.data.reservationId,
+      severity: classifySeverity.decision,
+      unit: event.data.unit,
+    },
+  });
+  step.message("Notify caretaker", {
+    id: "n4",
+    channel: "sms",
+    to: "Caretaker rota",
+    template: `New ${classifySeverity.decision} fault in ${event.data.unit}`,
+  });
+});

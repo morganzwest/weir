@@ -1,0 +1,198 @@
+/*
+ * Weir design tokens (CONVENTIONS §10.1, D-206), layered on top of the shadcn/ui variables in
+ * globals.css. Weir light on :root, Weir dark on .dark (shadcn's class strategy). Values are the
+ * approved console mockup's (.mockups/weir-brand/Console-mockup.dc.html) where it has them; the
+ * rest are tuned to the brand palette (Carbon #16181D, Fog #E8EAED, Lime #C6F432, Olive #5C7A00,
+ * Steel #545A68, Ember #FF7A59). styles/contrast.test.ts holds every text pair to 4.5:1 and every
+ * UI pair to 3:1, in both themes.
+ *
+ * Semantic status tokens: each has a foreground (`--success`) and a tinted background
+ * (`--success-bg`). Status is never conveyed by colour alone: badges add an icon and a word.
+ *   --agent     anything an agent did or owns (the mockup's agent blues)
+ *   --success   completed, accepted, verified
+ *   --warning   waiting, retrying, medium risk
+ *   --danger    failed, blocked, high risk
+ *   --info      running, informative alerts
+ *   --approval  approvals waiting for a person (Ember); --ember is the solid badge fill
+ *   --live      the live dot (Lime on dark, Olive on light)
+ *
+ * Node category tokens (flow canvas, palette chips, timelines): `--node-<category>` is the fill
+ * and `--node-<category>-fg` the text/icon colour. The agent node keeps the blue of the agent
+ * and info pairs; the other categories are a palette of their own.
+ *
+ * Code tokens (CodeView, JsonView and the code step editor): `--code-<token>`.
+ */
+
+:root {
+  --agent: #2a4bd7;
+  --agent-bg: #e3e8fb;
+  --success: #3f5500;
+  --success-bg: #e9f5c4;
+  --warning: #8a4b00;
+  --warning-bg: #fcebcb;
+  --danger: #a3123f;
+  --danger-bg: #fbe1ec;
+  --info: #2a4bd7;
+  --info-bg: #e3e8fb;
+  --approval: #a8381c;
+  --approval-bg: #ffe6de;
+  --ember: #ff7a59;
+  --ember-foreground: #16181d;
+  --live: #5c7a00;
+  --neutral-bg: #e8eaed;
+  --grid-dot: #c4c8cf;
+  --selection: #c6f432;
+  --selection-foreground: #16181d;
+  /* The current page in the sidebar: a solid Carbon block with a Lime icon. */
+  --nav-current: #16181d;
+  --nav-current-foreground: #e8eaed;
+  --nav-current-icon: #c6f432;
+  /* D-354: a 2 px bar inside the current page's block; it only shows in dark, where the block is
+     close to the panel colour. */
+  --nav-current-bar: #16181d;
+  /* D-354: the section rail is Carbon in both themes, the brand's spine. The current section is
+     a Lime tile (Lime at 16% over Carbon, flattened) with a Lime icon. */
+  --rail: #16181d;
+  --rail-foreground: #e8eaed;
+  --rail-muted: #9aa1ae;
+  --rail-hover: #2a2e35;
+  --rail-current: #323b20;
+  --rail-current-icon: #c6f432;
+  --rail-border: #16181d;
+  /* Focus on the rail is Lime in both themes: Olive does not show on Carbon. */
+  --rail-ring: #c6f432;
+  /* The logo: Carbon ink with an Olive dot on light, Fog ink with a Lime dot on dark. */
+  --logo-ink: #16181d;
+  --logo-dot: #5c7a00;
+
+  --node-trigger: #e8eaed;
+  --node-trigger-fg: #16181d;
+  --node-action: #e9f5c4;
+  --node-action-fg: #3f5500;
+  --node-code: #fcebcb;
+  --node-code-fg: #8a4b00;
+  --node-agent: #e3e8fb;
+  --node-agent-fg: #2a4bd7;
+  --node-control: #eee6fb;
+  --node-control-fg: #6a35b8;
+  --node-human: #ffe6de;
+  --node-human-fg: #a8381c;
+  --node-emit: #dcf2ef;
+  --node-emit-fg: #0f625d;
+
+  --code-keyword: #6a35b8;
+  --code-string: #3f5500;
+  --code-number: #8a4b00;
+  --code-literal: #a3123f;
+  --code-key: #2a4bd7;
+  --code-call: #0f625d;
+  --code-comment: #545a68;
+}
+
+.dark {
+  --agent: #9db1ff;
+  --agent-bg: #232b4d;
+  --success: #d4fa5a;
+  --success-bg: #2a3313;
+  --warning: #f5c451;
+  --warning-bg: #3a2e14;
+  --danger: #ff8fbf;
+  --danger-bg: #3a1b2a;
+  --info: #9db1ff;
+  --info-bg: #232b4d;
+  --approval: #ff9c82;
+  --approval-bg: #3a231d;
+  --ember: #ff7a59;
+  --ember-foreground: #16181d;
+  --live: #c6f432;
+  --neutral-bg: #2a2e35;
+  --grid-dot: #2c3038;
+  --selection: #c6f432;
+  --selection-foreground: #16181d;
+  --nav-current: #33373f;
+  --nav-current-foreground: #e8eaed;
+  --nav-current-icon: #c6f432;
+  --nav-current-bar: #c6f432;
+  --rail-border: #2c3038;
+  --logo-ink: #e8eaed;
+  --logo-dot: #c6f432;
+
+  --node-trigger: #2a2e35;
+  --node-trigger-fg: #e8eaed;
+  --node-action: #2a3313;
+  --node-action-fg: #d4fa5a;
+  --node-code: #3a2e14;
+  --node-code-fg: #f5c451;
+  --node-agent: #232b4d;
+  --node-agent-fg: #9db1ff;
+  --node-control: #2e2340;
+  --node-control-fg: #c8a6ff;
+  --node-human: #3a231d;
+  --node-human-fg: #ff9c82;
+  --node-emit: #15332f;
+  --node-emit-fg: #6ee0d2;
+
+  --code-keyword: #c8a6ff;
+  --code-string: #d4fa5a;
+  --code-number: #f5c451;
+  --code-literal: #ff8fbf;
+  --code-key: #9db1ff;
+  --code-call: #6ee0d2;
+  --code-comment: #9aa1ae;
+}
+
+/* Tailwind utilities: bg-agent, text-success, bg-warning-bg, bg-node-agent, text-code-key … */
+@theme inline {
+  --color-agent: var(--agent);
+  --color-agent-bg: var(--agent-bg);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --color-approval: var(--approval);
+  --color-approval-bg: var(--approval-bg);
+  --color-ember: var(--ember);
+  --color-ember-foreground: var(--ember-foreground);
+  --color-live: var(--live);
+  --color-neutral-bg: var(--neutral-bg);
+  --color-grid-dot: var(--grid-dot);
+  --color-nav-current: var(--nav-current);
+  --color-nav-current-foreground: var(--nav-current-foreground);
+  --color-nav-current-icon: var(--nav-current-icon);
+  --color-nav-current-bar: var(--nav-current-bar);
+  --color-rail: var(--rail);
+  --color-rail-foreground: var(--rail-foreground);
+  --color-rail-muted: var(--rail-muted);
+  --color-rail-hover: var(--rail-hover);
+  --color-rail-current: var(--rail-current);
+  --color-rail-current-icon: var(--rail-current-icon);
+  --color-rail-border: var(--rail-border);
+  --color-rail-ring: var(--rail-ring);
+
+  --color-node-trigger: var(--node-trigger);
+  --color-node-trigger-fg: var(--node-trigger-fg);
+  --color-node-action: var(--node-action);
+  --color-node-action-fg: var(--node-action-fg);
+  --color-node-code: var(--node-code);
+  --color-node-code-fg: var(--node-code-fg);
+  --color-node-agent: var(--node-agent);
+  --color-node-agent-fg: var(--node-agent-fg);
+  --color-node-control: var(--node-control);
+  --color-node-control-fg: var(--node-control-fg);
+  --color-node-human: var(--node-human);
+  --color-node-human-fg: var(--node-human-fg);
+  --color-node-emit: var(--node-emit);
+  --color-node-emit-fg: var(--node-emit-fg);
+
+  --color-code-keyword: var(--code-keyword);
+  --color-code-string: var(--code-string);
+  --color-code-number: var(--code-number);
+  --color-code-literal: var(--code-literal);
+  --color-code-key: var(--code-key);
+  --color-code-call: var(--code-call);
+  --color-code-comment: var(--code-comment);
+}

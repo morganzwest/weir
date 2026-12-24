@@ -1,0 +1,221 @@
+export const meta = {
+  title: 'Call contracts from Claude',
+  summary:
+    'Connect Claude Desktop or Claude Code to your workspace through the Weir MCP server, so Claude can request actions through contracts you choose, with every call checked, approved and recorded.',
+  category: 'Developers',
+  level: 'Beginner',
+  minutes: 12,
+};
+
+## Prepare a contract to call
+
+In this guide, you connect Claude to your Weir workspace, ask it to request an action, approve the request, and follow it on the audit trail.
+
+Every Weir workspace has its own MCP server. Each active contract appears to an MCP client as a tool. When Claude calls a tool, Weir publishes the contract's event through the same gateway checks as any other call. Claude can only request what the contract allows, and the flow behind the contract decides whether a person has to approve.
+
+Before you begin, make sure you have:
+
+- The Owner or Admin role in the workspace. You need it to create an API key or to allow Claude to sign in.
+- Claude Desktop or Claude Code.
+- Node.js, if you connect Claude Desktop with an API key. The configuration runs `npx`.
+- A contract with a published flow that includes a **Human approval** step, so you can watch the approval happen.
+
+With the default guardrails, a flow triggered by a high-risk contract must have a **Human approval** step before any step that changes something. A high-risk contract is a good choice for this guide.
+
+<Checklist items={['You are an Owner or Admin of the workspace', 'Claude Desktop or Claude Code is installed', 'A contract has a published flow with a Human approval step']} />
+
+## Create a key for Claude
+
+An API key lets you limit Claude to the contracts you pick. To skip the key and sign in with Weir instead, go to the next step.
+
+To create the key:
+
+1. In **Developers > API keys**, click **Create key**.
+2. In **Name**, enter where the key will live, for example "Claude Desktop, operations lead laptop".
+3. Under **Scopes**, select **Call contracts (MCP and API)** (`contracts:call`).
+4. Clear **Send events** (`events:write`), which is selected by default, so the key has only `contracts:call`.
+5. Under **Contracts this key can call**, select **Only these**, then select the contracts Claude should see. A key with **All active contracts** also sees every contract created later.
+6. In **Expires**, select an expiry, such as **In 90 days**.
+7. Click **Create key**.
+8. Copy the key. It starts with `cdt_` and is shown only once.
+
+To test the key:
+
+1. Open **Developers > MCP server**. It shows this workspace's **Endpoint**, which looks like `https://mcp.weir.morganwest.me/v1/mcp/ws_…`, the **Transport** (Streamable HTTP) and the **Auth**.
+2. Click the endpoint to copy it.
+3. Click **Test handshake**.
+4. In **API key**, enter the key.
+5. Click **Run test**.
+
+"Handshake OK" means the key works, and the message says how many tools the key can see. The key is used once for the test and is not stored.
+
+<Checklist items={['An API key with only contracts:call and only the contracts Claude needs', 'The workspace MCP endpoint copied', 'Test handshake shows Handshake OK']} />
+
+## Connect Claude to your workspace
+
+The **MCP server** tab has ready-made configuration for each client on its **Client configuration** card. In the examples in this step, replace the example URL with the endpoint you copied.
+
+### Claude Desktop
+
+Claude Desktop's configuration file starts local servers, so it reaches Weir through `mcp-remote`. That bridge forwards the requests and adds the key as a header.
+
+Add this to `claude_desktop_config.json`, replace `<your API key>` with the key, then restart Claude Desktop:
+
+```json title="claude_desktop_config.json"
+{
+  "mcpServers": {
+    "weir": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb",
+        "--header",
+        "Authorization:${WEIR_AUTH}"
+      ],
+      "env": {
+        "WEIR_AUTH": "Bearer <your API key>"
+      }
+    }
+  }
+}
+```
+
+### Claude Code
+
+Set the key in your shell, then add the server from your project folder. Replace `cdt_…` with your key:
+
+```bash
+export WEIR_KEY="cdt_…"
+claude mcp add --transport http weir https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb \
+  --header "Authorization: Bearer $WEIR_KEY"
+```
+
+### Other MCP clients
+
+Any client that speaks Streamable HTTP and can send headers can use the same server. For example, this `.mcp.json` file reads the key from `WEIR_KEY`:
+
+```json title=".mcp.json"
+{
+  "mcpServers": {
+    "weir": {
+      "type": "http",
+      "url": "https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb",
+      "headers": { "Authorization": "Bearer ${WEIR_KEY}" }
+    }
+  }
+}
+```
+
+<Callout title="Treat the key like a password" tone="warning">
+Anyone with the key can call the contracts it allows. Keep it out of shared repositories and screenshots. Revoke it in **Developers > API keys** when the laptop or the person changes. A key works only with its own workspace's endpoint; on another workspace's endpoint it gets `403` with "This API key belongs to another workspace. Use the MCP URL shown in that workspace."
+</Callout>
+
+### Or sign in with Weir
+
+Instead of a key, you can give Claude only the endpoint URL and sign in with Weir in your browser. The **Client configuration** card shows this on its **Sign in with Weir** tab.
+
+A client that signs in with Weir sees every active contract in the workspace you select, while a key can be limited to the contracts you pick. Use a key when Claude should reach only some contracts.
+
+To connect with sign-in:
+
+1. Add the server to Claude:
+   - **Claude Desktop:** in **Settings**, then **Connectors**, add a custom connector with the endpoint URL.
+   - **Claude Code:** run `claude mcp add --transport http weir https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb`, then run `/mcp` and select **Authenticate**.
+2. In the Weir page that Claude opens in your browser, check that the client's name and the host it returns to are what you expect.
+3. Select the organisation and the workspace.
+4. Click **Allow**.
+
+Claude then acts as you, in that workspace only. It appears under **Authorised clients** in **Developers > OAuth clients**, where you can revoke it. For details, see [Sign in with Weir (OAuth)](/docs/mcp-server#sign-in-with-weir-oauth).
+
+<Checklist items={['Claude lists the weir server as connected', 'The Weir tools appear in the client', 'The key is not in any file you share']} />
+
+## Ask Claude to request an action
+
+Each tool is named after its contract with the dots replaced by underscores, so `guest.checkout.late_request` becomes `guest_checkout_late_request`. The tool's description is the contract's title and description, plus what a call does. Its input schema is the contract's JSON Schema, so Claude knows which fields to fill and which values an enum allows. Low-risk contracts are marked read-only and high-risk ones destructive, which clients can use to warn you.
+
+Ask in plain words, with the details the contract needs:
+
+```text
+Request a late check-out until 13:00 for reservation HH-24811 in London.
+```
+
+Claude picks the tool and fills in the arguments. Claude Desktop and Claude Code ask you before they run it. Check the arguments, then allow the call. Weir answers at once:
+
+```json
+{
+  "status": "accepted",
+  "eventId": "evt_01jf8q2k9xw3v5c7d1e6g4h2ee",
+  "correlationId": "cor_01jf8q2k9xw3v5c7d1e6g4h2mz",
+  "runs": [{ "id": "run_01jf8q2k9xw3v5c7d1e6g4h2ff" }]
+}
+```
+
+`accepted` means the gateway let the request in and the flow has started. It does not mean the check-out is granted. The run now waits at its approval step, and the tool result never includes the outcome of the run. If Claude says the request was approved, it is guessing. The next step shows where to find the answer.
+
+If a check refuses the call, the tool returns an error with the reason. For example, a call without a required field returns:
+
+```text
+The gateway blocked this call: Schema validation failed: reservationId is required
+```
+
+Weir stores and records the blocked event too, so you can see it on the **Events** page. Claude can usually fix a schema problem itself by asking you for the missing detail.
+
+<Callout title="Each call is a new request">
+The MCP server has no idempotency key in this version, so asking Claude to "try again" after an accepted call sends a second request. If the same request should never run twice, set the flow's idempotency setting to something like `{{ event.data.reservationId }}:late-checkout`. Weir then drops a duplicate within the workspace's idempotency window.
+</Callout>
+
+<Checklist items={['Claude called the tool and you saw the arguments first', 'The result shows status accepted and a run ID', 'You tried a call with a missing field and saw the gateway refuse it']} />
+
+## Follow the approval and the audit trail
+
+Open the console in the same workspace. You decide the approval first, then trace the request on the **Events** page and the **Audit ledger**.
+
+To decide the approval:
+
+1. Click **Approvals** in the side panel, under **Operate**. The run's approval is in the inbox, with the context from the request and what happens if it is approved or rejected.
+2. Open the approval and approve it. The run resumes at once.
+
+Anyone whose role the approval step asks for can decide it. Rejecting needs a comment.
+
+To check the event:
+
+1. On the **Events** page, open the event.
+2. Check the source: it is the key, labelled `API key cdt_…`.
+3. Check how the gateway treated the MCP call. Authentication and Permission pass as "MCP client token". Schema shows which contract version it validated against. Rate limit counts this key separately from your other sources.
+4. Click the **Causation trace** tab to see the run the event started.
+
+If Claude signed in with Weir instead, the source is labelled with the client's name and yours. Authentication passes as "MCP client authorised by a person through OAuth", and Permission as "MCP client authorised through OAuth, contracts:call".
+
+To follow the record on the ledger, open the **Audit ledger** and search for the correlation ID from the tool result. The chain reads like this:
+
+| Entry | Summary |
+|---|---|
+| `event.received` | guest.checkout.late_request accepted from an MCP client |
+| `run.started` | The flow's run began |
+| `approval.requested` | The run asked for a decision |
+| `approval.granted` | The approval step was approved, with the person who decided it as the actor |
+| `run.completed` | The flow finished |
+
+The ledger summary names only the kind of source. The `event.received` entry's actor holds the key's label. Every entry is hash-chained to the one before it. So this record of what Claude asked for, who approved it and what happened cannot be edited later without the change showing up when the ledger is verified.
+
+The contract's own page also lists the call on its **Recent calls** tab. Its **Access** tab shows which API keys may call the contract, so you can see at a glance what Claude can reach.
+
+<Checklist items={['The approval appeared in the inbox and you decided it', 'The event shows the key as its source', 'The ledger shows the call, the approval and the outcome under one correlation ID']} />
+
+## Clean up
+
+If you connected Claude only to try this guide, remove its access:
+
+- **For an API key:** in **Developers > API keys**, revoke the key.
+- **For sign-in with Weir:** in **Developers > OAuth clients**, click **Revoke** on Claude's row, then click **Revoke access**.
+
+Then remove the `weir` server from Claude's configuration.
+
+**What's next**
+
+<Cards>
+<Card href="/docs/mcp-server" title="MCP server" icon="plug">Endpoint, tools, results and limits in full.</Card>
+<Card href="/docs/approvals" title="Approvals" icon="check">How approval steps and the inbox work.</Card>
+<Card href="/guides/contracts-in-typescript" title="Contracts in TypeScript" icon="code">Call the same contracts from your own code.</Card>
+</Cards>

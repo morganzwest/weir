@@ -1,0 +1,4 @@
+{
+  "extends": "@weir/config/tsconfig/node.json",
+  "include": ["src", "scripts", "vitest.config.ts"]
+}

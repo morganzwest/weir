@@ -1,0 +1,33 @@
+import { flow, cron } from "@weirlabs/sdk";
+
+// Daily occupancy digest · v1
+// Every morning: query occupancy, summarise, email the team.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Daily occupancy digest",
+  trigger: cron("0 7 * * *", { name: "schedule.daily_digest", stepName: "Schedule: 07:00 daily" }),
+  retries: 2,
+  timeout: "15m",
+  concurrency: 1,
+  idempotencyKey: (event) => event.data.firedAt,
+}, ({ event, step }) => {
+  step.record("Query occupancy", {
+    id: "n2",
+    connector: "pms",
+    op: "get",
+    object: "occupancy",
+    key: event.data.firedAt,
+  });
+  const summariseForTheTeam = step.agent("Summarise for the team", {
+    id: "n3",
+    agentId: "ag_01kbqz3t5ee8j9w0r5w1y2z306",
+    instruction: "Five bullet digest.",
+    decisions: ["written"],
+  });
+  step.message("Email the team", {
+    id: "n4",
+    channel: "email",
+    to: "ops-cph@nqg.example",
+    template: summariseForTheTeam.text,
+  });
+});

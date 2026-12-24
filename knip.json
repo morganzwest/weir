@@ -1,0 +1,57 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": [
+    "docs/**",
+    "infra/migrate/build.mjs",
+    "infra/demo/**",
+    "infra/load/**",
+    "infra/compose/sso-test/**",
+    "infra/observability/**",
+    "infra/scripts/tests/**"
+  ],
+  "workspaces": {
+    "apps/*": {
+      "entry": ["src/main.ts"],
+      "project": ["src/**/*.{ts,tsx,css}"]
+    },
+    "apps/console": {
+      "entry": ["src/main.ts"],
+      "project": ["src/**/*.{ts,tsx,css}"],
+      "ignoreDependencies": [
+        "@fontsource-variable/bricolage-grotesque",
+        "@fontsource-variable/hanken-grotesk",
+        "@fontsource/space-mono"
+      ]
+    },
+    "apps/website": {
+      "entry": [
+        "src/app/**/{page,layout,route,not-found}.tsx",
+        "src/app/**/route.ts",
+        "scripts/*.mjs",
+        "content/api/examples.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "scripts/*.mjs", "content/**/*.ts"]
+    },
+    "packages/*": {
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "packages/engine": {
+      "entry": [
+        "src/test/crash-worker.ts",
+        "src/test/e2e-failed-run.ts",
+        "src/test/e2e-emit-chain.ts",
+        "src/test/e2e-agent-run.ts",
+        "src/test/e2e-approval-run.ts"
+      ],
+      "ignoreDependencies": ["tsx"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/cli": {
+      "entry": ["src/bin.ts", "scripts/*.mjs"],
+      "project": ["src/**/*.ts", "scripts/*.mjs"]
+    },
+    "packages/config": {
+      "project": ["src/**/*.ts", "vitest/**/*.{mjs,mts}", "esbuild/**/*.{mjs,mts}"]
+    }
+  }
+}

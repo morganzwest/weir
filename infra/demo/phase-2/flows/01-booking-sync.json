@@ -1,0 +1,118 @@
+{
+  "name": "Demo: booking sync",
+  "description": "Phase 2 demo: looks up the reservation, prices the stay in code through a connection, books it with the channel manager over HTTPS, raises a work order, confirms on the guest's conversation and tells the follow-up flow.",
+  "note": "Phase 2 demo flow",
+  "definition": {
+    "schemaVersion": 1,
+    "trigger": { "kind": "event", "name": "demo.booking.received" },
+    "settings": {
+      "retries": 3,
+      "timeoutMinutes": 30,
+      "concurrency": 5,
+      "idempotency": "{{ event.id }}"
+    },
+    "nodes": [
+      {
+        "id": "n1",
+        "type": "trigger",
+        "name": "Event: demo.booking.received",
+        "x": 400,
+        "y": 40,
+        "cfg": { "kind": "event", "name": "demo.booking.received" }
+      },
+      {
+        "id": "n2",
+        "type": "record",
+        "name": "Look up reservation",
+        "x": 400,
+        "y": 180,
+        "cfg": {
+          "connector": "pms",
+          "op": "get",
+          "object": "reservation",
+          "key": "{{ event.data.reservationId }}"
+        }
+      },
+      {
+        "id": "n3",
+        "type": "code",
+        "name": "Price the stay",
+        "x": 400,
+        "y": 320,
+        "cfg": {
+          "source": "export default async ({ steps }) => {\n  const reservation = steps[\"Look up reservation\"];\n  const res = await weir.fetch(\"$DEMO_STUB_CONNECTION_ID\", { method: \"GET\", path: \"/v1/rates\", query: { unit: reservation.unit } });\n  if (res.status !== 200) throw new Error(\"Rates answered \" + res.status);\n  const nightlyRate = res.body.nightlyRate;\n  console.log(\"Priced \" + reservation.nights + \" nights\");\n  return { unit: reservation.unit, nights: reservation.nights, nightlyRate, total: nightlyRate * reservation.nights };\n};\n",
+          "timeoutMs": 5000,
+          "connectionIds": ["$DEMO_STUB_CONNECTION_ID"]
+        }
+      },
+      {
+        "id": "n4",
+        "type": "http",
+        "name": "Book with channel manager",
+        "x": 400,
+        "y": 460,
+        "cfg": {
+          "method": "POST",
+          "url": "$DEMO_STUB_BASE_URL/v1/bookings?fail={{ event.data.failFirst }}&delayMs={{ event.data.delayMs }}",
+          "connectionId": "$DEMO_STUB_CONNECTION_ID",
+          "headers": { "Content-Type": "application/json" },
+          "body": "{\n  \"reservationId\": \"{{ event.data.reservationId }}\",\n  \"unit\": \"{{ steps[\"Price the stay\"].unit }}\",\n  \"total\": {{ steps[\"Price the stay\"].total }}\n}"
+        }
+      },
+      {
+        "id": "n5",
+        "type": "record",
+        "name": "Raise turnover work order",
+        "x": 400,
+        "y": 600,
+        "cfg": {
+          "connector": "work_orders",
+          "op": "create",
+          "object": "work_order",
+          "key": "",
+          "fields": {
+            "reservationId": "{{ event.data.reservationId }}",
+            "unit": "{{ steps[\"Price the stay\"].unit }}",
+            "category": "turnover",
+            "bookingRef": "{{ steps[\"Book with channel manager\"].body.bookingRef }}"
+          }
+        }
+      },
+      {
+        "id": "n6",
+        "type": "message",
+        "name": "Confirm on the conversation",
+        "x": 400,
+        "y": 740,
+        "cfg": {
+          "channel": "conversation",
+          "to": "{{ event.data.conversationId }}",
+          "template": "Your stay in {{ steps[\"Price the stay\"].unit }} is booked. Reference {{ steps[\"Book with channel manager\"].body.bookingRef }}."
+        }
+      },
+      {
+        "id": "n7",
+        "type": "emit",
+        "name": "Tell the follow-up flow",
+        "x": 400,
+        "y": 880,
+        "cfg": {
+          "event": "demo.booking.synced",
+          "data": {
+            "reservationId": "{{ event.data.reservationId }}",
+            "bookingRef": "{{ steps[\"Book with channel manager\"].body.bookingRef }}",
+            "workOrderId": "{{ steps[\"Raise turnover work order\"].workOrderId }}"
+          }
+        }
+      }
+    ],
+    "edges": [
+      { "id": "n1-n2-out", "from": "n1", "to": "n2", "port": "out" },
+      { "id": "n2-n3-out", "from": "n2", "to": "n3", "port": "out" },
+      { "id": "n3-n4-out", "from": "n3", "to": "n4", "port": "out" },
+      { "id": "n4-n5-out", "from": "n4", "to": "n5", "port": "out" },
+      { "id": "n5-n6-out", "from": "n5", "to": "n6", "port": "out" },
+      { "id": "n6-n7-out", "from": "n6", "to": "n7", "port": "out" }
+    ]
+  }
+}

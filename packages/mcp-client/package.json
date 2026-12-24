@@ -1,0 +1,26 @@
+{
+  "name": "@weir/mcp-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Outbound MCP connectors: SSRF-guarded Streamable HTTP client, tool to contract mapping (T7.10)",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@weir/config": "workspace:*",
+    "@weir/testing": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@weir/schemas": "workspace:*",
+    "zod": "catalog:"
+  }
+}

@@ -1,0 +1,486 @@
+{
+  "provider": "openai",
+  "cases": [
+    {
+      "name": "text",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5-mini",
+      "request": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "headers": {
+          "content-type": "application/json",
+          "authorization": "Bearer $KEY"
+        },
+        "body": {
+          "model": "gpt-5-mini",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are the guest assistant for Quayside Apartments. Answer briefly."
+            },
+            {
+              "role": "user",
+              "content": "What time is check-in?"
+            }
+          ],
+          "max_completion_tokens": 512
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "x-request-id": "req_5a1c0e7b9d2f4e60"
+        },
+        "body": {
+          "id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT",
+          "object": "chat.completion",
+          "created": 1764936000,
+          "model": "gpt-5-mini-2025-08-07",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "Check-in is from 15:00. Early check-in from 08:00 carries a £25 fee.",
+                "refusal": null,
+                "annotations": []
+              },
+              "finish_reason": "stop",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 29,
+            "completion_tokens": 150,
+            "total_tokens": 179
+          },
+          "service_tier": "default",
+          "system_fingerprint": null
+        }
+      },
+      "expect": {
+        "text": "Check-in is from 15:00. Early check-in from 08:00 carries a £25 fee.",
+        "usage": {
+          "in": 29,
+          "out": 150
+        },
+        "finish": "stop",
+        "costMicroPence": 24580
+      }
+    },
+    {
+      "name": "toolCall",
+      "call": "complete",
+      "input": "toolCall",
+      "model": "gpt-5-mini",
+      "request": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "headers": {
+          "content-type": "application/json",
+          "authorization": "Bearer $KEY"
+        },
+        "body": {
+          "model": "gpt-5-mini",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are the guest assistant for Quayside Apartments. Answer briefly."
+            },
+            {
+              "role": "user",
+              "content": "Hi, I land early. Can I check in at 10:00?"
+            },
+            {
+              "role": "assistant",
+              "content": "I can ask housekeeping. What is your booking reference?"
+            },
+            {
+              "role": "user",
+              "content": "It is NQG-1042."
+            }
+          ],
+          "tools": [
+            {
+              "type": "function",
+              "function": {
+                "name": "booking_early_checkin_request",
+                "description": "Ask housekeeping to approve an early check-in.",
+                "parameters": {
+                  "type": "object",
+                  "properties": {
+                    "bookingRef": {
+                      "type": "string"
+                    },
+                    "arrivalTime": {
+                      "type": "string",
+                      "pattern": "^[0-9]{2}:[0-9]{2}$"
+                    }
+                  },
+                  "required": ["bookingRef", "arrivalTime"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          ],
+          "max_completion_tokens": 512
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT",
+          "object": "chat.completion",
+          "created": 1764936000,
+          "model": "gpt-5-mini-2025-08-07",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "refusal": null,
+                "annotations": [],
+                "tool_calls": [
+                  {
+                    "id": "call_8Fq2nXbZ0mT5kQ1yW3rLp7Vd",
+                    "type": "function",
+                    "function": {
+                      "name": "booking_early_checkin_request",
+                      "arguments": "{\"bookingRef\":\"NQG-1042\",\"arrivalTime\":\"10:00\"}"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": "tool_calls",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 118,
+            "completion_tokens": 90,
+            "total_tokens": 208
+          }
+        }
+      },
+      "expect": {
+        "toolCalls": [
+          {
+            "name": "booking.early_checkin.request",
+            "args": {
+              "bookingRef": "NQG-1042",
+              "arrivalTime": "10:00"
+            }
+          }
+        ],
+        "usage": {
+          "in": 118,
+          "out": 90
+        },
+        "finish": "tool_calls",
+        "costMicroPence": 16760
+      }
+    },
+    {
+      "name": "json",
+      "call": "complete",
+      "input": "json",
+      "model": "gpt-5-mini",
+      "request": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "headers": {
+          "content-type": "application/json",
+          "authorization": "Bearer $KEY"
+        },
+        "body": {
+          "model": "gpt-5-mini",
+          "messages": [
+            {
+              "role": "system",
+              "content": "Decide whether to approve the refund under the refund policy."
+            },
+            {
+              "role": "user",
+              "content": "Refund request: £80 for a broken kettle."
+            }
+          ],
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+              "name": "output",
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": ["approve", "reject", "escalate"]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": ["decision", "reason"]
+              },
+              "strict": false
+            }
+          },
+          "max_completion_tokens": 256
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT",
+          "object": "chat.completion",
+          "created": 1764936000,
+          "model": "gpt-5-mini-2025-08-07",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"decision\":\"approve\",\"reason\":\"A faulty appliance under £100 is within policy.\"}",
+                "refusal": null,
+                "annotations": []
+              },
+              "finish_reason": "stop",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 74,
+            "completion_tokens": 210,
+            "total_tokens": 284
+          }
+        }
+      },
+      "expect": {
+        "text": "{\"decision\":\"approve\",\"reason\":\"A faulty appliance under £100 is within policy.\"}",
+        "json": {
+          "decision": "approve",
+          "reason": "A faulty appliance under £100 is within policy."
+        },
+        "usage": {
+          "in": 74,
+          "out": 210
+        },
+        "finish": "stop",
+        "costMicroPence": 35080
+      }
+    },
+    {
+      "name": "embed",
+      "call": "embed",
+      "model": "text-embedding-3-small",
+      "dimensions": 4,
+      "request": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "headers": {
+          "content-type": "application/json",
+          "authorization": "Bearer $KEY"
+        },
+        "body": {
+          "model": "text-embedding-3-small",
+          "input": ["Check-in is from 15:00.", "Late check-out until 13:00 is £20."],
+          "encoding_format": "float",
+          "dimensions": 4
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "object": "embedding",
+              "index": 1,
+              "embedding": [-0.0311, 0.0042, 0.0657, 0.0198]
+            },
+            {
+              "object": "embedding",
+              "index": 0,
+              "embedding": [0.0123, -0.0456, 0.0789, -0.0012]
+            }
+          ],
+          "model": "text-embedding-3-small",
+          "usage": {
+            "prompt_tokens": 19,
+            "total_tokens": 19
+          }
+        }
+      },
+      "expect": {
+        "vectors": [[0.0123, -0.0456, 0.0789, -0.0012], [-0.0311, 0.0042, 0.0657, 0.0198]],
+        "usage": {
+          "in": 19,
+          "estimated": false
+        },
+        "costMicroPence": 31
+      }
+    },
+    {
+      "name": "rateLimited",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5-mini",
+      "response": {
+        "status": 429,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "2"
+        },
+        "body": {
+          "error": {
+            "message": "Rate limit reached for gpt-5-mini on tokens per min (TPM).",
+            "type": "tokens",
+            "param": null,
+            "code": "rate_limit_exceeded"
+          }
+        }
+      },
+      "expectError": {
+        "kind": "rate_limit",
+        "retryable": true,
+        "status": 429,
+        "retryAfterMs": 2000
+      }
+    },
+    {
+      "name": "insufficientQuota",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5-mini",
+      "response": {
+        "status": 429,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "message": "You exceeded your current quota, please check your plan and billing details.",
+            "type": "insufficient_quota",
+            "param": null,
+            "code": "insufficient_quota"
+          }
+        }
+      },
+      "expectError": {
+        "kind": "rate_limit",
+        "retryable": false,
+        "status": 429
+      }
+    },
+    {
+      "name": "auth",
+      "call": "complete",
+      "input": "text",
+      "model": "gpt-5-mini",
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "message": "Incorrect API key provided: sk-fixt**********cdef.",
+            "type": "invalid_request_error",
+            "param": null,
+            "code": "invalid_api_key"
+          }
+        }
+      },
+      "expectError": {
+        "kind": "auth",
+        "retryable": false,
+        "status": 401
+      }
+    },
+    {
+      "name": "serverError",
+      "call": "embed",
+      "model": "text-embedding-3-small",
+      "dimensions": 4,
+      "response": {
+        "status": 500,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "message": "The server had an error while processing your request.",
+            "type": "server_error",
+            "param": null,
+            "code": null
+          }
+        }
+      },
+      "expectError": {
+        "kind": "overloaded",
+        "retryable": true,
+        "status": 500
+      }
+    },
+    {
+      "name": "malformedArguments",
+      "call": "complete",
+      "input": "toolCall",
+      "model": "gpt-5-mini",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT",
+          "object": "chat.completion",
+          "created": 1764936000,
+          "model": "gpt-5-mini-2025-08-07",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_8Fq2nXbZ0mT5kQ1yW3rLp7Vd",
+                    "type": "function",
+                    "function": {
+                      "name": "booking_early_checkin_request",
+                      "arguments": "{\"bookingRef\":\"NQG-10"
+                    }
+                  }
+                ]
+              },
+              "finish_reason": "length",
+              "logprobs": null
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 118,
+            "completion_tokens": 12,
+            "total_tokens": 130
+          }
+        }
+      },
+      "expectError": {
+        "kind": "unknown",
+        "retryable": true
+      }
+    }
+  ]
+}

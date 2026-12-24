@@ -1,0 +1,505 @@
+{
+  "provider": "google",
+  "cases": [
+    {
+      "name": "text",
+      "call": "complete",
+      "input": "text",
+      "model": "gemini-2.5-flash",
+      "request": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "$KEY"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "What time is check-in?"
+                }
+              ]
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are the guest assistant for Quayside Apartments. Answer briefly."
+              }
+            ]
+          },
+          "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": 512
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "Check-in is from 15:00. Early check-in from 08:00 carries a £25 fee."
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 22,
+            "candidatesTokenCount": 9,
+            "totalTokenCount": 72,
+            "thoughtsTokenCount": 41
+          },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "mVQyaZ6aNbOxz7IPlpTq4Ac"
+        }
+      },
+      "expect": {
+        "text": "Check-in is from 15:00. Early check-in from 08:00 carries a £25 fee.",
+        "usage": {
+          "in": 22,
+          "out": 50
+        },
+        "finish": "stop",
+        "costMicroPence": 10528
+      }
+    },
+    {
+      "name": "toolCall",
+      "call": "complete",
+      "input": "toolCall",
+      "model": "gemini-2.5-flash",
+      "request": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "$KEY"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Hi, I land early. Can I check in at 10:00?"
+                }
+              ]
+            },
+            {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "I can ask housekeeping. What is your booking reference?"
+                }
+              ]
+            },
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "It is NQG-1042."
+                }
+              ]
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "You are the guest assistant for Quayside Apartments. Answer briefly."
+              }
+            ]
+          },
+          "tools": [
+            {
+              "functionDeclarations": [
+                {
+                  "name": "booking_early_checkin_request",
+                  "description": "Ask housekeeping to approve an early check-in.",
+                  "parametersJsonSchema": {
+                    "type": "object",
+                    "properties": {
+                      "bookingRef": {
+                        "type": "string"
+                      },
+                      "arrivalTime": {
+                        "type": "string",
+                        "pattern": "^[0-9]{2}:[0-9]{2}$"
+                      }
+                    },
+                    "required": ["bookingRef", "arrivalTime"],
+                    "additionalProperties": false
+                  }
+                }
+              ]
+            }
+          ],
+          "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": 512
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "functionCall": {
+                      "name": "booking_early_checkin_request",
+                      "args": {
+                        "bookingRef": "NQG-1042",
+                        "arrivalTime": "10:00"
+                      }
+                    },
+                    "thoughtSignature": "CiQBVKhc7xQ0"
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 96,
+            "candidatesTokenCount": 18,
+            "totalTokenCount": 144,
+            "thoughtsTokenCount": 30
+          },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "mVQyaZ6aNbOxz7IPlpTq4Ac"
+        }
+      },
+      "expect": {
+        "toolCalls": [
+          {
+            "name": "booking.early_checkin.request",
+            "args": {
+              "bookingRef": "NQG-1042",
+              "arrivalTime": "10:00"
+            }
+          }
+        ],
+        "usage": {
+          "in": 96,
+          "out": 48
+        },
+        "finish": "tool_calls",
+        "costMicroPence": 11904
+      }
+    },
+    {
+      "name": "json",
+      "call": "complete",
+      "input": "json",
+      "model": "gemini-2.5-flash",
+      "request": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "$KEY"
+        },
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "Refund request: £80 for a broken kettle."
+                }
+              ]
+            }
+          ],
+          "systemInstruction": {
+            "parts": [
+              {
+                "text": "Decide whether to approve the refund under the refund policy."
+              }
+            ]
+          },
+          "generationConfig": {
+            "temperature": 0,
+            "maxOutputTokens": 256,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": {
+              "type": "object",
+              "properties": {
+                "decision": {
+                  "type": "string",
+                  "enum": ["approve", "reject", "escalate"]
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": ["decision", "reason"]
+            }
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  {
+                    "text": "{\"decision\":\"approve\",\"reason\":\"A faulty appliance under £100 is within policy.\"}"
+                  }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 40,
+            "candidatesTokenCount": 22,
+            "totalTokenCount": 62
+          },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "mVQyaZ6aNbOxz7IPlpTq4Ac"
+        }
+      },
+      "expect": {
+        "text": "{\"decision\":\"approve\",\"reason\":\"A faulty appliance under £100 is within policy.\"}",
+        "json": {
+          "decision": "approve",
+          "reason": "A faulty appliance under £100 is within policy."
+        },
+        "usage": {
+          "in": 40,
+          "out": 22
+        },
+        "finish": "stop",
+        "costMicroPence": 5360
+      }
+    },
+    {
+      "name": "embed",
+      "call": "embed",
+      "model": "gemini-embedding-001",
+      "dimensions": 4,
+      "request": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents",
+        "headers": {
+          "content-type": "application/json",
+          "x-goog-api-key": "$KEY"
+        },
+        "body": {
+          "requests": [
+            {
+              "model": "models/gemini-embedding-001",
+              "content": {
+                "parts": [
+                  {
+                    "text": "Check-in is from 15:00."
+                  }
+                ]
+              },
+              "outputDimensionality": 4
+            },
+            {
+              "model": "models/gemini-embedding-001",
+              "content": {
+                "parts": [
+                  {
+                    "text": "Late check-out until 13:00 is £20."
+                  }
+                ]
+              },
+              "outputDimensionality": 4
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "embeddings": [
+            {
+              "values": [0.0123, -0.0456, 0.0789, -0.0012]
+            },
+            {
+              "values": [-0.0311, 0.0042, 0.0657, 0.0198]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "vectors": [[0.0123, -0.0456, 0.0789, -0.0012], [-0.0311, 0.0042, 0.0657, 0.0198]],
+        "usage": {
+          "in": 15,
+          "estimated": true
+        },
+        "costMicroPence": 180
+      }
+    },
+    {
+      "name": "promptBlocked",
+      "call": "complete",
+      "input": "text",
+      "model": "gemini-2.5-flash",
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "promptFeedback": {
+            "blockReason": "SAFETY"
+          },
+          "usageMetadata": {
+            "promptTokenCount": 12,
+            "totalTokenCount": 12
+          },
+          "modelVersion": "gemini-2.5-flash"
+        }
+      },
+      "expect": {
+        "usage": {
+          "in": 12,
+          "out": 0
+        },
+        "finish": "content_filter",
+        "costMicroPence": 288
+      }
+    },
+    {
+      "name": "rateLimited",
+      "call": "complete",
+      "input": "text",
+      "model": "gemini-2.5-flash",
+      "response": {
+        "status": 429,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": 429,
+            "message": "Resource has been exhausted (e.g. check quota).",
+            "status": "RESOURCE_EXHAUSTED"
+          }
+        }
+      },
+      "expectError": {
+        "kind": "rate_limit",
+        "retryable": true,
+        "status": 429
+      }
+    },
+    {
+      "name": "auth",
+      "call": "complete",
+      "input": "text",
+      "model": "gemini-2.5-flash",
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": 400,
+            "message": "API key not valid. Please pass a valid API key.",
+            "status": "INVALID_ARGUMENT",
+            "details": [
+              {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                "reason": "API_KEY_INVALID",
+                "domain": "googleapis.com",
+                "metadata": {
+                  "service": "generativelanguage.googleapis.com"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "expectError": {
+        "kind": "auth",
+        "retryable": false,
+        "status": 400
+      }
+    },
+    {
+      "name": "overloaded",
+      "call": "complete",
+      "input": "text",
+      "model": "gemini-2.5-flash",
+      "response": {
+        "status": 503,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": 503,
+            "message": "The model is overloaded. Please try again later.",
+            "status": "UNAVAILABLE"
+          }
+        }
+      },
+      "expectError": {
+        "kind": "overloaded",
+        "retryable": true,
+        "status": 503
+      }
+    },
+    {
+      "name": "deadline",
+      "call": "embed",
+      "model": "gemini-embedding-001",
+      "dimensions": 4,
+      "response": {
+        "status": 504,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "error": {
+            "code": 504,
+            "message": "Deadline expired before operation could complete.",
+            "status": "DEADLINE_EXCEEDED"
+          }
+        }
+      },
+      "expectError": {
+        "kind": "timeout",
+        "retryable": true,
+        "status": 504
+      }
+    }
+  ]
+}

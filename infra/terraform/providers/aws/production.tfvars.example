@@ -1,0 +1,51 @@
+# Production (T8.7, docs/runbooks/cut-over.md). Copy to production.tfvars (git-ignored), fill in,
+# and use its own state key (backend.hcl: key = "weir/production/terraform.tfstate"):
+#   cd infra/terraform/providers/aws
+#   terraform init -reconfigure -backend-config=backend.production.hcl
+#   terraform plan -var-file=production.tfvars -out=production.plan
+# The environment name is also the GitHub environment allowed to deploy through OIDC
+# (github.tf) and the SSM prefix (/weir/production/...).
+environment       = "production"
+aws_region        = "eu-west-2"
+availability_zone = "eu-west-2a"
+
+# The production domain. Caddy serves app., api., hooks. and mcp. below stack_domain, so with
+#   hosted_zone_name = "weirlabs.ai" and stack_domain = "weirlabs.ai"
+# the console is https://app.weirlabs.ai. With stack_domain = hosted_zone_name the CAA record sits
+# on the zone apex: remove any CAA record the apex already has or merge it by hand (see the runbook).
+hosted_zone_name = "weirlabs.ai"
+stack_domain     = "weirlabs.ai"
+
+# true: the zone is a public Route 53 hosted zone and Terraform creates the A and CAA records.
+# false: the zone is elsewhere (Cloudflare, Gandi, ...); add `terraform output dns_records` there.
+manage_dns = true
+
+# Caddy uses Let's Encrypt only (Caddyfile acme_ca); the CAA record allows exactly that CA.
+acme_ca_domain = "letsencrypt.org"
+
+# Reference host sizing (BUILD_PLAN §3.7). Defaults shown; raise them here, not in variables.tf.
+instance_type          = "m7i.xlarge"
+root_volume_size_gb    = 40
+data_volume_size_gb    = 200
+termination_protection = true
+
+# Daily EBS snapshots of the data volume, kept apart from the 02:15 WAL-G base backup.
+snapshot_time_utc        = "03:30"
+snapshot_retention_count = 14
+
+# GitHub repository allowed to deploy through OIDC (environment "production" only; give that
+# environment required reviewers in GitHub).
+github_repository = "morganzwest/weir"
+# The staging stack in the same account already created the provider: set false there.
+create_github_oidc_provider = false
+
+# Production deploys go through SSM: no inbound SSH.
+# deploy_ssh_public_key = ""
+# ssh_ingress_cidrs     = []
+
+# Monthly restore drill (NFR-05, T8.5, docs/runbooks/restore.md section 3). The release gate runs it
+# once against production before customers are invited (cut-over runbook, phase 7). The image is the
+# weir-postgres image and tag the host runs: IMAGE_PREFIX/weir-postgres:POSTGRES_TAG, the
+# gated 16-<sha> (ECR images log in through the drill role; others must be public or mirrored).
+restore_drill_enabled        = true
+restore_drill_postgres_image = "<IMAGE_PREFIX>/weir-postgres:16-<sha>"

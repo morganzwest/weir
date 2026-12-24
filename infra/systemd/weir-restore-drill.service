@@ -1,0 +1,28 @@
+# Monthly restore drill (NFR-05, T8.5, D-174) for hosts without the AWS scheduled drill instance
+# (ADR 0002: Hetzner, bare metal, any VM). Restores the latest WAL-G base backup plus WAL into a fresh
+# container and volume, runs smoke checks and records the RTO; it never writes to the backup storage.
+# Best on a separate small drill host; on the production host it runs at idle priority and keeps the
+# restored server under DRILL_PG_MEMORY (default 2g), so check the host has the disk for one more copy.
+#
+# Install (operator, root; see docs/runbooks/restore.md):
+#   install -m 0755 infra/scripts/restore-drill.sh /usr/local/lib/weir/restore-drill.sh
+#   install -m 0600 <your env file> /etc/weir/restore-drill.env   (DRILL_IMAGE, WALG_*, AWS_*)
+#   install -m 0644 infra/systemd/weir-restore-drill.{service,timer} /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now weir-restore-drill.timer
+# Run by hand: systemctl start weir-restore-drill.service; logs: journalctl -u weir-restore-drill
+# Result: /var/lib/weir/restore-drill/drill-*.json and a "restore_drill_result {...}" journal line.
+[Unit]
+Description=Weir monthly restore drill (WAL-G base backup plus WAL to a fresh container)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/weir/restore-drill.env
+Environment=DRILL_RESULTS_DIR=/var/lib/weir/restore-drill
+StateDirectory=weir/restore-drill
+ExecStart=/usr/bin/bash /usr/local/lib/weir/restore-drill.sh
+TimeoutStartSec=4h
+Nice=15
+IOSchedulingClass=idle

@@ -1,0 +1,197 @@
+# Unit tests for weir.rules.yml (T8.1): `promtool test rules weir.rules.test.yml`, run by
+# infra/observability/validate.mjs inside the grafana/otel-lgtm image (which ships promtool).
+# Each alert is shown to fire on a breach and to stay quiet just under its threshold or delay.
+
+rule_files:
+  - weir.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: queue backlog
+    interval: 1m
+    input_series:
+      - series: 'pgboss_queue_jobs{deployment_environment="production", messaging_destination_name="run.advance", pgboss_job_state="ready"}'
+        values: "600x30"
+      - series: 'pgboss_queue_jobs{deployment_environment="production", messaging_destination_name="agent.turn", pgboss_job_state="ready"}'
+        values: "499x30"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: QueueBacklogHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: QueueBacklogHigh
+        exp_alerts:
+          - exp_labels:
+              {
+                severity: warning,
+                deployment_environment: production,
+                messaging_destination_name: run.advance,
+              }
+            exp_annotations:
+              summary: Queue run.advance has 600 jobs ready and waiting
+              description: More than 500 jobs have been ready but not picked up for 10 minutes. Workers are behind, stuck or down.
+              runbook_url: docs/runbooks/observability.md#queuebackloghigh
+      - eval_time: 15m
+        alertname: QueueBacklogCritical
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: EngineMetricsMissing
+        exp_alerts: []
+
+  - name: engine metrics missing
+    interval: 1m
+    input_series:
+      - series: 'pgboss_queue_jobs{messaging_destination_name="run.advance", pgboss_job_state="ready"}'
+        values: "1x10 _x30"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: EngineMetricsMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: EngineMetricsMissing
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: The engine has sent no queue metrics for 15 minutes
+              description: Either every engine container is down or its telemetry no longer reaches the backend.
+              runbook_url: docs/runbooks/observability.md#enginemetricsmissing
+
+  - name: api error rate
+    interval: 1m
+    input_series:
+      - series: 'weir_span_calls_total{deployment_environment="production", service_name="weir-api", span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}'
+        values: "0+6x30"
+      - series: 'weir_span_calls_total{deployment_environment="production", service_name="weir-api", span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_OK"}'
+        values: "0+60x30"
+      - series: 'weir_span_calls_total{deployment_environment="staging", service_name="weir-api", span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}'
+        values: "0+1x30"
+      - series: 'weir_span_calls_total{deployment_environment="staging", service_name="weir-api", span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_OK"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ApiErrorRateHigh
+        exp_alerts:
+          - exp_labels: { severity: critical, deployment_environment: production }
+            exp_annotations:
+              summary: 9.091% of API requests fail with a server error
+              description: More than 5% of API requests have returned 5xx for 5 minutes (at more than 6 requests a minute).
+              runbook_url: docs/runbooks/observability.md#apierrorratehigh
+
+  - name: provider error rate
+    interval: 1m
+    input_series:
+      - series: 'weir_provider_duration_ms_count{deployment_environment="production", provider="openai", outcome="rate_limit"}'
+        values: "0+3x40"
+      - series: 'weir_provider_duration_ms_count{deployment_environment="production", provider="openai", outcome="ok"}'
+        values: "0+6x40"
+      - series: 'weir_provider_duration_ms_count{deployment_environment="production", provider="anthropic", outcome="ok"}'
+        values: "0+20x40"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ProviderErrorRateHigh
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ProviderErrorRateHigh
+        exp_alerts:
+          - exp_labels: { severity: warning, deployment_environment: production, provider: openai }
+            exp_annotations:
+              summary: 33.33% of openai model calls fail
+              description: More than 20% of calls to this model provider have failed for 10 minutes. Agents fall back or retry, so turns are slower and dearer.
+              runbook_url: docs/runbooks/observability.md#providererrorratehigh
+
+  - name: failed runs spike
+    interval: 1m
+    input_series:
+      - series: 'weir_runs_finished_total{deployment_environment="production", status="completed"}'
+        values: "0+100x1500"
+      - series: 'weir_runs_finished_total{deployment_environment="production", status="failed"}'
+        values: "0+1x1440 1440+30x60"
+    alert_rule_test:
+      - eval_time: 1430m
+        alertname: FailedRunsSpike
+        exp_alerts: []
+      - eval_time: 1460m
+        alertname: FailedRunsSpike
+        exp_alerts:
+          - exp_labels: { severity: warning, deployment_environment: production }
+            exp_annotations:
+              summary: 23.08% of runs failed in the last 15 minutes
+              description: At least 5 runs failed in 15 minutes and the failure share is over three times the day's share (and over 10%).
+              runbook_url: docs/runbooks/observability.md#failedrunsspike
+
+  - name: disk usage
+    interval: 1m
+    input_series:
+      - series: 'system_filesystem_utilization{deployment_environment="production", mountpoint="/hostfs/pgdata", device="/dev/nvme1n1", mode="rw", type="ext4"}'
+        values: "0.85x30"
+      - series: 'system_filesystem_utilization{deployment_environment="production", mountpoint="/", device="overlay", mode="rw", type="overlay"}'
+        values: "0.79x30"
+      - series: 'system_filesystem_utilization{deployment_environment="production", mountpoint="/dev/shm", device="shm", mode="rw", type="tmpfs"}'
+        values: "0.99x30"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DiskUsageHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: DiskUsageHigh
+        exp_alerts:
+          - exp_labels:
+              { severity: warning, deployment_environment: production, mountpoint: /hostfs/pgdata }
+            exp_annotations:
+              summary: Disk /hostfs/pgdata is 85% full
+              description: The root volume (/) or the Postgres data volume (/hostfs/pgdata) is over 80% full.
+              runbook_url: docs/runbooks/observability.md#diskusagehigh
+      - eval_time: 15m
+        alertname: DiskUsageCritical
+        exp_alerts: []
+
+  - name: postgres connections
+    interval: 1m
+    input_series:
+      - series: 'postgresql_backends{deployment_environment="production", postgresql_database_name="weir"}'
+        values: "130x20"
+      - series: 'postgresql_connection_max{deployment_environment="production"}'
+        values: "150x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PostgresConnectionsNearLimit
+        exp_alerts:
+          - exp_labels: { severity: warning, deployment_environment: production }
+            exp_annotations:
+              summary: Postgres is using 86.67% of max_connections
+              description: New connections will be refused when the limit is reached.
+              runbook_url: docs/runbooks/observability.md#postgresconnectionsnearlimit
+      - eval_time: 15m
+        alertname: PostgresMetricsMissing
+        exp_alerts: []
+
+  - name: backup age
+    interval: 1h
+    input_series:
+      # One successful backup reported at t=0, then nothing.
+      - series: 'weir_backup_last_success_timestamp_seconds{deployment_environment="production"}'
+        values: "0 _x40"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: BackupTooOld
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BackupTooOld
+        exp_alerts:
+          - exp_labels: { severity: critical, deployment_environment: production }
+            exp_annotations:
+              summary: The last successful base backup is 1d 3h 0m 0s old
+              description: The nightly WAL-G base backup has not succeeded for more than 26 hours (NFR-05).
+              runbook_url: docs/runbooks/observability.md#backuptooold
+      - eval_time: 27h
+        alertname: BackupNeverReported
+        exp_alerts: []
+      - eval_time: 32h
+        alertname: BackupNeverReported
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: No successful base backup has been reported for 30 hours
+              description: Either backups are failing, the timer is not running, or backup.sh cannot reach the collector.
+              runbook_url: docs/runbooks/observability.md#backuptooold

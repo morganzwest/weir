@@ -1,0 +1,23 @@
+#!/bin/sh
+# SSH forced command of the CI deploy user (ADR 0002), installed as /usr/local/bin/weir-deploy-ssh
+# by bootstrap.sh and referenced from that user's authorized_keys (`restrict,command=...`).
+# Whatever the client asks for, the only thing this key can do is:
+#   ssh weir-deploy@<host> deploy <tag> < bundle.tar.gz
+# The bundle stays on stdin and is handed to weir-deploy-bundle, the user's only sudo rule.
+
+set -eu
+set -f
+
+# shellcheck disable=SC2086 # split the requested command into words; globbing is off (set -f)
+set -- ${SSH_ORIGINAL_COMMAND:-}
+
+if [ "$#" -ne 2 ] || [ "$1" != "deploy" ]; then
+  echo "usage: ssh <user>@<host> deploy <tag> < bundle.tar.gz" >&2
+  exit 64
+fi
+if ! printf '%s\n' "$2" | grep -Eqx '[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}'; then
+  echo "invalid tag" >&2
+  exit 64
+fi
+
+exec sudo -n /usr/local/sbin/weir-deploy-bundle "$2"

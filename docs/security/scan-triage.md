@@ -1,0 +1,47 @@
+# Dependency and image scan triage
+
+- **Task:** BUILD_PLAN T8.4 · **Requirement:** SEC-11 (no critical vulnerabilities at release)
+- **Scanned:** 2026-12-06, branch `phase-8`. `pnpm audit` (all workspace packages, production and development) and Trivy (`aquasec/trivy:latest` in Docker, `--scanners vuln --severity HIGH,CRITICAL`) on the images built from this tree: `weir-console`, `weir-api`, `weir-engine`, `weir-sandbox`, `weir-postgres`.
+- **CI gate (unchanged):** `pnpm audit --audit-level critical` and Trivy `severity: CRITICAL, ignore-unfixed: true` per image, exceptions only in `.github/.trivyignore.yaml` with a statement and an expiry (`.github/workflows/ci.yml`).
+- **Re-run:** `pnpm audit`; `docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --scanners vuln --severity HIGH,CRITICAL <image>`. Update this file whenever an entry changes status.
+
+Status values: **Fixed** (changed in this task), **Not applicable** (the vulnerable code is not reachable in Weir; reason given), **Accepted until** (a date by which it must be fixed or re-reviewed), **Upstream** (no fixed version exists; re-checked on every CI run because `ignore-unfixed` lets it pass only while no fix exists).
+
+## 1. `pnpm audit`
+
+Result: 0 critical, 0 high, 5 moderate, 0 low. All five are in development-only tooling; none is in a production image (the images are built with `pnpm deploy --prod`, without the one dev tool that once leaked into them).
+
+| Advisory | Package and path | Severity | Status |
+|---|---|---|---|
+| GHSA-67mh-4wv8-2f99 esbuild dev server answers cross-origin requests | `esbuild@0.18.20` via `drizzle-kit > @esbuild-kit/esm-loader > @esbuild-kit/core-utils` | Moderate | Not applicable: Weir never runs esbuild's `serve`; drizzle-kit runs only on developer machines for `db:generate`. Removed from the api and engine images (Fixed). Re-check when drizzle-kit drops `@esbuild-kit` (1.0) |
+| minimatch ReDoS via globparts amplification | `minimatch` via `testcontainers > archiver > archiver-utils > glob` | Moderate | Not applicable: test-only (`packages/testing`), patterns are fixed in our code. Accepted until 2027-03-01 or a testcontainers release with archiver 8 |
+| minimatch `escape()` mismatch | same path | Moderate | Not applicable: test-only, `escape()` not used. Accepted until 2027-03-01 |
+| glob AbortSignal cancellation bypass | `glob` via `testcontainers > archiver` | Moderate | Not applicable: test-only, no AbortSignal passed. Accepted until 2027-03-01 |
+| glob absolute `ignore` bypass with braces in `cwd` | `glob` via `testcontainers > archiver` | Moderate | Not applicable: test-only, no `ignore` patterns. Accepted until 2027-03-01 |
+
+Overrides to newer major versions of glob and minimatch were considered and rejected: archiver-utils calls the glob 10 API, and forcing glob 13 risks breaking Testcontainers' build-context upload for a finding that cannot be reached.
+
+## 2. Images: before this task
+
+| Image | Finding | Severity (count) | Status |
+|---|---|---|---|
+| api, engine | Go stdlib in `node_modules/esbuild/bin/esbuild` (Go 1.20.7) and `node_modules/drizzle-kit/node_modules/esbuild` (Go 1.23.12): CVE-2024-24790, CVE-2025-68121 and others | CRITICAL (2 to 3 per binary), HIGH (25 to 29 per binary) | **Fixed**: better-auth's optional `drizzle-kit` peer was deployed with its esbuild and tsx; nothing loads them at runtime, so `apps/api/Dockerfile` and `apps/engine/Dockerfile` delete `drizzle-kit`, `@esbuild-kit`, `esbuild`, `@esbuild` and `tsx` from the deployed `node_modules`. Rebuilt and rescanned: no Go binaries left; the api starts and listens, the engine loads every module and stops only at its config check (no database in the smoke test) |
+| web, api, engine, sandbox | `libssl3 3.0.18-1~deb12u2` in `gcr.io/distroless/nodejs22-debian12`: CVE-2026-31789 | CRITICAL (1) | Not applicable: 32-bit platforms only; already in `.github/.trivyignore.yaml` until 2027-02-01 |
+| web, api, engine, sandbox | `libssl3`: CVE-2026-28387, -28388, -28389, -28390, -45447, -84782 | HIGH (6) | Not applicable: Node.js statically links its own OpenSSL (3.5.9 in Node 22, `process.versions.openssl`; `ldd node` shows no libssl), so the system `libssl3` is never loaded by any Weir process. Rebuilding with `--pull` on 2026-12-06 still gives `debian 12.13` with 3.0.18, so the fix awaits a distroless release; CI picks it up on the next build because bases are not pinned by digest |
+| sandbox | esbuild 0.28 (needed at runtime to compile code steps) | none | Clean: current Go toolchain |
+| postgres | `gosu` Go stdlib (Go 1.24.6): CVE-2025-68121 and 25 HIGH | CRITICAL (1), HIGH (25) | Not applicable: gosu only drops privileges in the entrypoint and does no networking or TLS; CVE-2025-68121 already in `.trivyignore.yaml` until 2027-02-01. Fixed when the official postgres image rebuilds gosu |
+| postgres | `libsqlite3-0` (1 CRITICAL, 5 HIGH), `libxml2` (1 CRITICAL, 6 HIGH), `zlib1g` (1 CRITICAL, no fix) and Kerberos, util-linux, systemd, perl, ncurses (HIGH, no fix) | CRITICAL (3), HIGH (~60) | Upstream: no fixed Debian 12 package yet, so CI passes them under `ignore-unfixed`. Not reachable in practice: Postgres is not built with libxml or sqlite in any code path Weir uses (no `xml` columns or functions, no extensions using sqlite); Postgres listens only on the compose network, and only password (SCRAM) authentication is configured, so the Kerberos libraries are never used |
+| postgres | `libpam*`, `libzstd1`, `zstd`, `zlib1g` (one CVE) with Debian fixes | HIGH | Upstream image: fixed when `pgvector/pgvector:0.8.7-pg16-bookworm` is rebuilt; re-checked by CI. Accepted until 2027-02-01, after which `infra/postgres/Dockerfile` adds `apt-get upgrade` for the listed packages if the base is still stale |
+| postgres | `wal-g` binary reported as `v0.0.0-…+dirty` with a fix in "1.1" | HIGH (1) | Not applicable: false match. The image installs the pinned WAL-G v3.0.10 release (checksum-verified); Trivy cannot read its module version |
+
+## 3. Images: after this task
+
+| Image | CRITICAL (with a fix, not ignored) | HIGH | Notes |
+|---|---|---|---|
+| web | 0 | 6 (libssl3, not applicable) | |
+| api | 0 | 6 (libssl3, not applicable) | Go binaries removed |
+| engine | 0 | 6 (libssl3, not applicable) | Go binaries removed |
+| sandbox | 0 | 6 (libssl3, not applicable) | |
+| postgres | 0 | upstream Debian packages | see §2 |
+
+No CRITICAL finding with an available fix remains, so the CI gate passes and SEC-11 holds.

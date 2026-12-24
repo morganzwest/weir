@@ -1,0 +1,418 @@
+{
+  "provider": "anthropic",
+  "cases": [
+    {
+      "name": "text",
+      "call": "complete",
+      "input": "text",
+      "model": "claude-sonnet-5-5",
+      "request": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "$KEY",
+          "anthropic-version": "2023-06-01"
+        },
+        "body": {
+          "model": "claude-sonnet-5-5",
+          "max_tokens": 512,
+          "system": [
+            {
+              "type": "text",
+              "text": "You are the guest assistant for Quayside Apartments. Answer briefly.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What time is check-in?",
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_018EeWyXxfu5pfWkrYcMdjWG"
+        },
+        "body": {
+          "id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-sonnet-5-5",
+          "content": [
+            {
+              "type": "text",
+              "text": "Check-in is from 15:00. Early check-in from 08:00 carries a £25 fee."
+            }
+          ],
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 31,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 27
+          }
+        }
+      },
+      "expect": {
+        "text": "Check-in is from 15:00. Early check-in from 08:00 carries a £25 fee.",
+        "usage": {
+          "in": 31,
+          "out": 27
+        },
+        "finish": "stop",
+        "costMicroPence": 39840
+      }
+    },
+    {
+      "name": "toolCall",
+      "call": "complete",
+      "input": "toolCall",
+      "model": "claude-sonnet-5-5",
+      "request": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "$KEY",
+          "anthropic-version": "2023-06-01"
+        },
+        "body": {
+          "model": "claude-sonnet-5-5",
+          "max_tokens": 512,
+          "system": [
+            {
+              "type": "text",
+              "text": "You are the guest assistant for Quayside Apartments. Answer briefly.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": "Hi, I land early. Can I check in at 10:00?"
+            },
+            {
+              "role": "assistant",
+              "content": "I can ask housekeeping. What is your booking reference?"
+            },
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It is NQG-1042.",
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "name": "booking_early_checkin_request",
+              "description": "Ask housekeeping to approve an early check-in.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "bookingRef": {
+                    "type": "string"
+                  },
+                  "arrivalTime": {
+                    "type": "string",
+                    "pattern": "^[0-9]{2}:[0-9]{2}$"
+                  }
+                },
+                "required": ["bookingRef", "arrivalTime"],
+                "additionalProperties": false
+              },
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-sonnet-5-5",
+          "content": [
+            {
+              "type": "text",
+              "text": "I will ask housekeeping now."
+            },
+            {
+              "type": "tool_use",
+              "id": "toolu_01A09q90qw90lq917835lq9",
+              "name": "booking_early_checkin_request",
+              "input": {
+                "bookingRef": "NQG-1042",
+                "arrivalTime": "10:00"
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 312,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 100,
+            "output_tokens": 64
+          }
+        }
+      },
+      "expect": {
+        "text": "I will ask housekeeping now.",
+        "toolCalls": [
+          {
+            "name": "booking.early_checkin.request",
+            "args": {
+              "bookingRef": "NQG-1042",
+              "arrivalTime": "10:00"
+            }
+          }
+        ],
+        "usage": {
+          "in": 412,
+          "out": 64,
+          "cacheRead": 100
+        },
+        "finish": "tool_calls",
+        "costMicroPence": 154080
+      }
+    },
+    {
+      "name": "json",
+      "call": "complete",
+      "input": "json",
+      "model": "claude-sonnet-5-5",
+      "request": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "headers": {
+          "content-type": "application/json",
+          "x-api-key": "$KEY",
+          "anthropic-version": "2023-06-01"
+        },
+        "body": {
+          "model": "claude-sonnet-5-5",
+          "max_tokens": 256,
+          "system": [
+            {
+              "type": "text",
+              "text": "Decide whether to approve the refund under the refund policy.\n\nGive your final answer by calling the weir_output tool. Do not answer in plain text.",
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Refund request: £80 for a broken kettle.",
+                  "cache_control": {
+                    "type": "ephemeral"
+                  }
+                }
+              ]
+            }
+          ],
+          "tools": [
+            {
+              "name": "weir_output",
+              "description": "Return your final answer by calling this tool with arguments that follow its schema.",
+              "input_schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": ["approve", "reject", "escalate"]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": ["decision", "reason"]
+              },
+              "cache_control": {
+                "type": "ephemeral"
+              }
+            }
+          ],
+          "tool_choice": {
+            "type": "auto"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-sonnet-5-5",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "toolu_01T1x1fJ34qAmk2tNTrN7Up6",
+              "name": "weir_output",
+              "input": {
+                "decision": "approve",
+                "reason": "A faulty appliance under £100 is within policy."
+              }
+            }
+          ],
+          "stop_reason": "tool_use",
+          "stop_sequence": null,
+          "usage": {
+            "input_tokens": 402,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "output_tokens": 58
+          }
+        }
+      },
+      "expect": {
+        "json": {
+          "decision": "approve",
+          "reason": "A faulty appliance under £100 is within policy."
+        },
+        "usage": {
+          "in": 402,
+          "out": 58
+        },
+        "finish": "stop",
+        "costMicroPence": 166080
+      }
+    },
+    {
+      "name": "rateLimited",
+      "call": "complete",
+      "input": "text",
+      "model": "claude-sonnet-5-5",
+      "response": {
+        "status": 429,
+        "headers": {
+          "content-type": "application/json",
+          "retry-after": "17"
+        },
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "rate_limit_error",
+            "message": "Number of request tokens has exceeded your per-minute rate limit."
+          }
+        }
+      },
+      "expectError": {
+        "kind": "rate_limit",
+        "retryable": true,
+        "status": 429,
+        "retryAfterMs": 17000
+      }
+    },
+    {
+      "name": "overloaded",
+      "call": "complete",
+      "input": "text",
+      "model": "claude-sonnet-5-5",
+      "response": {
+        "status": 529,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "overloaded_error",
+            "message": "Overloaded"
+          }
+        }
+      },
+      "expectError": {
+        "kind": "overloaded",
+        "retryable": true,
+        "status": 529
+      }
+    },
+    {
+      "name": "auth",
+      "call": "complete",
+      "input": "text",
+      "model": "claude-sonnet-5-5",
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "authentication_error",
+            "message": "invalid x-api-key"
+          }
+        }
+      },
+      "expectError": {
+        "kind": "auth",
+        "retryable": false,
+        "status": 401
+      }
+    },
+    {
+      "name": "badRequest",
+      "call": "complete",
+      "input": "toolCall",
+      "model": "claude-sonnet-5-5",
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "type": "error",
+          "error": {
+            "type": "invalid_request_error",
+            "message": "tools.0.input_schema: JSON schema is invalid."
+          }
+        }
+      },
+      "expectError": {
+        "kind": "invalid_request",
+        "retryable": false,
+        "status": 400
+      }
+    }
+  ]
+}

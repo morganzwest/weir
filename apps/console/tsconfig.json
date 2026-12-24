@@ -1,0 +1,32 @@
+{
+  "extends": "@weir/config/tsconfig/react.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    "next.config.ts",
+    "src",
+    "playwright.config.ts",
+    "playwright.demo.config.ts",
+    "playwright.gate.config.ts",
+    "playwright.production.config.ts",
+    "e2e",
+    "e2e-gate",
+    "demo",
+    "vitest.config.ts",
+    "vitest.integration.config.ts",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts"
+  ],
+  "exclude": ["node_modules"]
+}

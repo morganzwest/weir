@@ -1,0 +1,261 @@
+export const meta = {
+  title: 'Writing policies agents can follow',
+  summary: 'Turn a written operating policy into knowledge and clauses an agent retrieves, applies and cites correctly, then test it and keep it current.',
+  category: 'Operations',
+  level: 'Intermediate',
+  minutes: 15,
+};
+
+## Write the policy for retrieval
+
+This guide shows operations leads and builders how to turn a written policy into knowledge that a Weir agent finds, applies and cites correctly. You write an early check-in policy, add it as a knowledge source, grant it to an agent, test the agent's decisions, and set up a way to keep the policy current.
+
+### Before you begin
+
+- You need the Builder, Admin or Owner role in the workspace.
+- You need an agent to use the policy. To create one, see [Agents](/docs/agents).
+- Optional: to test decisions inside a flow, you need a flow with an **Agent step**. To build one, see [Build a flow on the canvas](/guides/build-a-flow-on-the-canvas).
+
+### How an agent reads a policy
+
+An agent never reads your whole policy. When it handles a message or a flow step, Weir retrieves the four passages most relevant to the question and gives only those to the model, numbered. The rest of the document plays no part in that decision.
+
+So the goal isn't to upload the handbook. The goal is to write each clause so that it's found on its own and makes sense on its own.
+
+### How Weir splits a document
+
+Weir splits each document into passages called chunks:
+
+- Weir splits the document into sections at its headings: Markdown `#` to `######`, Word heading styles, and HTML headings.
+- A section of up to about 500 tokens (roughly 2,000 characters) becomes one chunk. Weir splits longer sections by paragraph, then by sentence, with a short overlap between pieces.
+- Each chunk keeps its heading as its title, and Weir searches the title along with the text. A heading such as "Early check-in fees" helps the right chunk win. A heading such as "Section 4.2" doesn't.
+- Plain text files and PDFs have no headings that Weir can see, so each chunk takes the document name as its title. Prefer Markdown, or Word with real heading styles.
+
+### Rules for clauses that work
+
+Follow these rules when you write each clause:
+
+1. **Put one rule under each heading.** If one heading covers early check-in, late checkout and luggage storage, a question about luggage pulls in two clauses it doesn't need.
+2. **Make each clause stand alone.** Repeat the subject in the clause ("Early check-in before 12:00 is free when..."). Don't write "As above, this applies when...", because the agent doesn't see the text before the clause.
+3. **Write numbers, times and limits explicitly.** "Up to two hours before the standard time" is better than "a short while before".
+4. **Say what happens when the rule doesn't decide.** "Anything else goes to the duty manager" gives the agent a safe answer.
+5. **Use the words that guests and staff use.** Retrieval matches both meaning and words. If guests say "arrive early", include that phrase near "early check-in".
+6. **Keep personal data out.** Every conversation that retrieves a policy shares it.
+
+The following policy follows these rules:
+
+```text title="early-check-in-policy.md"
+# Early check-in
+
+## Early check-in: standard time and what counts as early
+Standard check-in is 15:00. A request to arrive, check in or collect keys
+before 15:00 is an early check-in request.
+
+## Early check-in before 12:00
+Check-in before 12:00 is only possible when the apartment was empty the
+night before and housekeeping has marked it ready. It always needs the
+duty manager's approval.
+
+## Early check-in from 12:00: free when ready
+From 12:00, early check-in is free when the apartment is marked ready.
+No approval is needed.
+
+## Early check-in from 12:00: fee when not ready
+From 12:00, if the apartment is not ready, the guest can check in once
+it is ready for a fee of GBP 30, or wait until 15:00 at no charge.
+
+## Early check-in: anything else
+Requests outside these clauses, group bookings and repeated requests go
+to the duty manager.
+```
+
+The policy has five clauses. Each heading names its subject and condition, and each clause is short enough to be one chunk.
+
+<Checklist items={['One rule per heading, with a heading that names the rule', 'Each clause makes sense on its own', 'Times, amounts and limits written as numbers', 'A clause that says where unclear cases go', 'No personal data in the document']} />
+
+## Add the policy as a knowledge source
+
+Upload the policy to the workspace so that agents can retrieve it.
+
+1. In **Knowledge**, click **Add source**. The **Add a knowledge source** dialog opens on the **Upload files** tab.
+2. In **Source name**, enter a name that says what the source is and which version it is, for example `Early check-in policy 2026-12`. Names must be unique in the workspace.
+3. Select your files. You can add text, Markdown, HTML, PDF or Word files: up to 10 files, 10 MB each and 20 MB together. Weir can't read scanned PDFs without a text layer.
+4. Click **Add source**.
+
+The source shows as indexing, then indexed. To see each file, and the reason if a file failed, expand the source's row.
+
+If your policies live in SharePoint, use the **Connect a plug-in** tab in step 1 instead, and Weir keeps the source in sync. The rest of this guide works the same way. For details, see [SharePoint sources](/docs/knowledge-sources#sharepoint-sources).
+
+### Search by meaning and by keyword
+
+Weir searches knowledge by meaning and by keyword. Search by meaning needs an embedding model. By default, Weir uses **Weir (built in)**, a model that runs on Weir's own servers, needs no API key and costs nothing.
+
+To use OpenAI, Azure OpenAI, Google Gemini or Mistral instead, an Owner or Admin connects the provider in **Settings > Model providers** and selects its model on the **Embedding model** card on the Knowledge page. Anthropic doesn't provide embeddings.
+
+If no embedding model is available (for example, on a self-hosted server with the built-in model turned off and no provider connected), Weir still indexes sources, for keyword search only:
+
+- The source shows a **Keyword search** badge, and Weir finds it by its words alone. Rule 5, using the guest's own words, matters even more in this case.
+- When an embedding model becomes available, the source shows **Re-index needed**. Weir doesn't re-index on its own. When you're ready, click **Re-index now** in the source's menu.
+
+If an embedding provider fails, the file's row says why and what to do, for example "The embedding provider refused the API key. Check it in Settings, Providers, then re-index." While a refused key affects your sources, a banner at the top of the Knowledge page names the provider.
+
+### Check what an agent would retrieve
+
+Before any agent sees the policy, test retrieval on the Knowledge page:
+
+1. On the **Test retrieval** card, in **Question**, enter what a guest would actually say, for example `We land at 9, can we get in before lunch?`
+2. In **Search in**, select your source. You can also click **Search this source** in the source's menu.
+3. Click **Retrieve**.
+
+The card shows the top chunks by relevance. Each chunk has its heading, its text and a score badge: green above 0.7, amber above 0.5, and grey below. If the sources have no embeddings, the result says that the chunks were matched by words only.
+
+Try five or six real phrasings. If the wrong clause wins, fix the document. The fix is almost always a clearer heading, a clause split in two, or the guest's own words added to the clause.
+
+<Callout title="Agents retrieve only from sources they are granted" tone="info">
+Test retrieval searches the sources you select. An agent retrieves only from the sources it has been granted, never from the rest of the workspace.
+</Callout>
+
+<Checklist items={['Source indexed, with every file listed as indexed', 'Test retrieval returns the right clause first for real phrasings', 'Weak or wrong matches fixed in the document, not ignored']} />
+
+## Give the agent clear instructions
+
+Knowledge says what the rules are. The agent's instructions say how to use them. Keep the two apart: the rules belong in the policy, where you can update and cite them, and the system prompt says who the agent is and how it behaves.
+
+### Grant the knowledge
+
+To let the agent read the policy:
+
+1. In **Agents**, click the agent.
+2. Click the **Access and knowledge** tab.
+3. Under **Knowledge it can read**, select the policy source.
+4. Click **Save access**.
+
+Weir records the change on the ledger as `agent.permissions`.
+
+### Write the system prompt
+
+On the **Configuration** tab, the **System prompt** is the agent's standing brief. Weir adds its own rules after your prompt, so you don't need to repeat them. In conversations, those rules tell the agent to answer only from the knowledge and records it's given, and never to state a fact (a time, a date, a price or a promise) that isn't in the knowledge, records, event details or an update from the team.
+
+Use the prompt for what only you know. For example:
+
+```text title="System prompt"
+You handle early check-in requests for the operations team.
+Apply the early check-in policy exactly as written. Quote times and fees
+as they appear in the policy, never round or estimate them.
+If the policy does not clearly cover the request, do not guess: treat it
+as a case for the duty manager.
+Be brief and polite. Never promise a time the team has not confirmed.
+```
+
+Keep the agent's voice out of the prompt. Tone, length, reply language, spelling, words to use and avoid, and example replies have their own settings under **How it replies** on the same tab, or in a shared voice that several agents use. Weir adds them after its own rules, so they never loosen those rules. To hear a change before you save it, click **How this sounds** for a sample reply. For details, see [How it replies](/docs/agents#how-it-replies).
+
+### Write the step instruction
+
+When the agent works inside a flow as an **Agent step**, it must answer with one of the step's **Allowed decisions** and a reason. This is where a policy becomes something a flow can branch on.
+
+In the step's inspector, set the following fields:
+
+- **Instruction for this step**: `Decide the early check-in request using the early check-in policy. Cite the clause you applied in your reason.`
+- **Allowed decisions**: `approve_free, approve_with_fee, needs_review`
+
+Map each decision to a clause. If a decision has no clause behind it, the agent has nothing to cite for it. In this example, `needs_review` maps to the "anything else" clause and gives the agent an honest way out.
+
+<Callout title="Instructions can't widen what the agent may do" tone="warning">
+An agent can only make things happen by calling contracts it has been granted, and every call passes the gateway's schema and permission checks. A policy that says "offer a refund" does nothing unless the agent holds a refund contract. Write policies for what the agent's contracts allow, and grant contracts deliberately.
+</Callout>
+
+<Checklist items={['Policy source selected under Knowledge it can read and saved', 'System prompt describes role and behaviour, not the rules themselves', 'Each allowed decision maps to a clause in the policy', 'A safe decision exists for unclear cases']} />
+
+## Test decisions and citations
+
+Test the agent the way it will be used, and check what it read against the policy.
+
+### Test an agent step in a flow
+
+In an agent step, the reason cites knowledge as `[1]`, `[2]` and so on. To check those citations:
+
+1. In the flow builder, click **Test run**.
+2. Enter a payload, for example `{"reservationId": "HH-24811", "requestedTime": "12:30"}`, and start the run.
+3. Open the run and click the agent step.
+4. Click the **Agent reasoning** tab. It shows the **Decision**, the **Reason** with its citations, the model used, and **Knowledge retrieved**: the chunks the agent was given, with their scores, in the order it saw them.
+5. Check that each cited number points at the clause that really decides this case, and that the decision matches what a person would decide.
+
+### Test a conversation
+
+Replies to guests don't carry citation markers. Instead, the conversation log shows which passages each reply read.
+
+If the agent listens to `guest.message.received`, it has a **Playground** tab. To test a conversation:
+
+1. On the agent's **Playground** tab, under **Acting as guest**, select a sample guest or **Custom guest**.
+2. Send a message as the guest.
+3. In the log, find "Retrieved n chunks" with the chunk titles and scores. To see the passages themselves, click **Show what it read**.
+4. Check the reply, and any contract call with the gateway's verdict.
+
+<Callout title="Playground messages are real" tone="warning">
+Playground messages go on the real event bus, so any flows they trigger run for real.
+</Callout>
+
+### Keep a test set
+
+Write down eight to twelve requests with the answer you expect, and run them after every policy change. For example:
+
+| Request | Expected decision | Clause |
+|---|---|---|
+| 12:30, apartment ready | `approve_free` | Early check-in from 12:00: free when ready |
+| 13:00, not ready | `approve_with_fee` | Early check-in from 12:00: fee when not ready |
+| 10:00 | `needs_review` | Early check-in before 12:00 |
+| Group of four apartments | `needs_review` | Early check-in: anything else |
+
+To make the conversation cases repeatable, save them as tests on the agent's **Tests** tab. For details, see [Agent tests](/docs/agents#agent-tests).
+
+### What the agent can't see
+
+With **Redact personal data in prompts** turned on in **Guardrails** (the default), Weir masks the values of the fields listed in **Fields treated as personal data** before text reaches the model provider. By default, these are names, emails and phone numbers. The agent sees placeholders such as `[guestName]`, so don't write policies that depend on a guest's name.
+
+If you also turn on **Detect personal data in free text**, Weir masks names, street addresses, postcodes and dates that look like dates of birth (full dates in the years 1900 to 2010) in knowledge too, because it masks knowledge chunks like any other text. In rules an agent must reason about, write roles ("the duty manager"), not people's names.
+
+<Checklist items={['Every test request gets the expected decision', 'Each step reason cites the clause that actually decides it', 'Unclear requests land on the safe decision', 'Test set saved for the next change']} />
+
+## Keep the policy current
+
+When a policy changes and the agent's knowledge doesn't, the agent makes wrong decisions. This is the most common cause of wrong decisions, so treat knowledge like any other controlled document.
+
+### Update an uploaded policy
+
+**Re-index now** processes the same uploaded files again. It doesn't fetch new text. To change the words of an uploaded policy:
+
+1. In **Knowledge**, add the new version as a new source, for example `Early check-in policy 2027-01`.
+2. Run your test set against the new source, with **Test retrieval** and a test run.
+3. On the agent's **Access and knowledge** tab, select the new source and clear the old one.
+4. Click **Save access**.
+5. In **Knowledge**, remove the old source from its row's menu. Weir asks you to type the source name and tells you which agents lose access.
+
+Past decisions keep their record. The ledger and the run page record which chunks each decision used. After you remove a source, those references show as removed rather than disappearing.
+
+### Update a SharePoint policy
+
+A policy in a SharePoint source changes in place. When you edit it in SharePoint, the next hourly sync indexes the new version. To pick it up at once, click **Sync now** on the source.
+
+Agents switch to the new text as soon as Weir indexes it. Test the new version first, for example by uploading it as a separate source and running your test set against that source.
+
+### Review on a schedule
+
+Agree a review rhythm with the policy owner:
+
+- **Weekly at first:** review a sample of agent steps on the **Runs** page (open **Agent reasoning**) and turns on the agent's **Activity** tab. Look for step reasons that cite the wrong clause or no clause, and replies that read the wrong passages.
+- **On every policy change:** run the test set before you switch agents to the new source.
+- **When the embedding model changes:** sources keep their current index and show **Re-index needed** until you re-index them. Re-index every source so that Weir searches every chunk the same way.
+- **For audit:** each conversation turn writes `agent.turn` to the ledger. When the agent answers from knowledge, the entry's summary lists the titles of the chunks it used. Each agent step writes `agent.decision` with the IDs of the chunks it was given. Clear headings make these entries readable to an auditor who can't open the documents.
+
+<Checklist items={['Policy versions named and added as new sources', 'Agents switched only after the test set passes', 'Old versions removed so agents cannot retrieve them', 'A review rhythm agreed with the policy owner']} />
+
+### What's next
+
+- To learn more about formats, limits, embedding models and retrieval, see [Knowledge sources](/docs/knowledge-sources).
+- To configure agent access, budgets, tests and the Playground, see [Agents](/docs/agents).
+- To decide which tasks agents handle and how to roll them out safely, see [Governing agents in operations](/guides/governing-agents-in-operations).
+
+<Cards>
+<Card href="/docs/knowledge-sources" title="Knowledge sources" icon="book">Formats, limits, embedding models and retrieval.</Card>
+<Card href="/docs/agents" title="Agents" icon="robot">Configuration, access, budgets and the Playground.</Card>
+</Cards>

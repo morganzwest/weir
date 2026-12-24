@@ -1,0 +1,52 @@
+# Phase 2 demo overlay (infra/demo/phase-2/README.md): layered on docker-compose.apps.yml with
+#   node infra/scripts/compose-dev.mjs up --demo
+# Relative paths resolve from infra/compose (the first compose file's directory).
+#
+# Adds the HTTPS stub as stub.weir.test on the compose network, lets the engine reach it on its
+# private address (D-110 allow-list) and trust the demo CA. Nothing else changes.
+
+services:
+  stub:
+    image: node:22-alpine
+    init: true
+    restart: unless-stopped
+    user: "node"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    command: ["node", "/stub/server.mjs"]
+    environment:
+      STUB_CERT_DIR: /certs
+      STUB_PORT: "8443"
+    volumes:
+      - ../demo/phase-2/stub:/stub:ro
+      - ../demo/phase-2/.certs:/certs:ro
+    networks:
+      default:
+        aliases: [stub.weir.test]
+    # The demo runner reads the stub's request log from the host.
+    ports:
+      - "127.0.0.1:${DEMO_STUB_HOST_PORT:-8443}:8443"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('https').get({host:'127.0.0.1',port:8443,path:'/health',rejectUnauthorized:false},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  engine:
+    environment:
+      WEIR_EGRESS_PRIVATE_HOSTS: stub.weir.test
+      NODE_EXTRA_CA_CERTS: /run/demo/ca.crt
+    volumes:
+      - ../demo/phase-2/.certs/ca.crt:/run/demo/ca.crt:ro
+    depends_on:
+      stub:
+        condition: service_healthy

@@ -1,0 +1,234 @@
+{
+  "_source": "Hand-built from each provider's API reference: the list-models request (method, URL, auth headers) and documented success and error response bodies. Used by key-test.test.ts.",
+  "anthropic": {
+    "request": {
+      "method": "GET",
+      "url": "https://api.anthropic.com/v1/models?limit=1",
+      "headers": {
+        "x-api-key": "$KEY",
+        "anthropic-version": "2023-06-01"
+      }
+    },
+    "ok": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "type": "model",
+            "id": "claude-sonnet-5-5",
+            "display_name": "Claude Sonnet 5.5",
+            "created_at": "2026-09-29T00:00:00Z"
+          }
+        ],
+        "has_more": true,
+        "first_id": "claude-sonnet-5-5",
+        "last_id": "claude-sonnet-5-5"
+      }
+    },
+    "unauthorised": {
+      "status": 401,
+      "body": {
+        "type": "error",
+        "error": {
+          "type": "authentication_error",
+          "message": "invalid x-api-key"
+        },
+        "request_id": "req_011CFixture"
+      }
+    },
+    "overloaded": {
+      "status": 529,
+      "body": {
+        "type": "error",
+        "error": {
+          "type": "overloaded_error",
+          "message": "Overloaded"
+        }
+      }
+    }
+  },
+  "openai": {
+    "request": {
+      "method": "GET",
+      "url": "https://api.openai.com/v1/models",
+      "headers": {
+        "authorization": "Bearer $KEY"
+      }
+    },
+    "ok": {
+      "status": 200,
+      "body": {
+        "object": "list",
+        "data": [
+          {
+            "id": "gpt-5",
+            "object": "model",
+            "created": 1754000000,
+            "owned_by": "system"
+          }
+        ]
+      }
+    },
+    "unauthorised": {
+      "status": 401,
+      "body": {
+        "error": {
+          "message": "Incorrect API key provided: sk-proj-****wxyz. You can find your API key at https://platform.openai.com/account/api-keys.",
+          "type": "invalid_request_error",
+          "param": null,
+          "code": "invalid_api_key"
+        }
+      }
+    },
+    "rateLimited": {
+      "status": 429,
+      "body": {
+        "error": {
+          "message": "Rate limit reached for requests",
+          "type": "requests",
+          "param": null,
+          "code": "rate_limit_exceeded"
+        }
+      }
+    }
+  },
+  "google": {
+    "request": {
+      "method": "GET",
+      "url": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+      "headers": {
+        "x-goog-api-key": "$KEY"
+      }
+    },
+    "ok": {
+      "status": 200,
+      "body": {
+        "models": [
+          {
+            "name": "models/gemini-2.5-pro",
+            "version": "2.5",
+            "displayName": "Gemini 2.5 Pro",
+            "inputTokenLimit": 1048576,
+            "outputTokenLimit": 65536,
+            "supportedGenerationMethods": ["generateContent", "countTokens"]
+          }
+        ],
+        "nextPageToken": "Ch5tb2RlbHMvZ2VtaW5pLTIuNS1mbGFzaA=="
+      }
+    },
+    "unauthorised": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": 400,
+          "message": "API key not valid. Please pass a valid API key.",
+          "status": "INVALID_ARGUMENT",
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              "reason": "API_KEY_INVALID",
+              "domain": "googleapis.com",
+              "metadata": {
+                "service": "generativelanguage.googleapis.com"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "badRequest": {
+      "status": 400,
+      "body": {
+        "error": {
+          "code": 400,
+          "message": "Invalid page size.",
+          "status": "INVALID_ARGUMENT"
+        }
+      }
+    }
+  },
+  "mistral": {
+    "request": {
+      "method": "GET",
+      "url": "https://api.mistral.ai/v1/models",
+      "headers": {
+        "authorization": "Bearer $KEY"
+      }
+    },
+    "ok": {
+      "status": 200,
+      "body": {
+        "object": "list",
+        "data": [
+          {
+            "id": "mistral-large-latest",
+            "object": "model",
+            "created": 1754000000,
+            "owned_by": "mistralai",
+            "capabilities": {
+              "completion_chat": true,
+              "function_calling": true
+            }
+          }
+        ]
+      }
+    },
+    "unauthorised": {
+      "status": 401,
+      "body": {
+        "message": "Unauthorized",
+        "request_id": "4b1f0c3e7d2a4f6b"
+      }
+    }
+  },
+  "azure": {
+    "endpoint": "https://contoso-eu.openai.azure.com",
+    "request": {
+      "method": "GET",
+      "url": "https://contoso-eu.openai.azure.com/openai/models?api-version=2024-10-21",
+      "headers": {
+        "api-key": "$KEY"
+      }
+    },
+    "ok": {
+      "status": 200,
+      "body": {
+        "data": [
+          {
+            "id": "gpt-5",
+            "status": "succeeded",
+            "capabilities": {
+              "chat_completion": true,
+              "completion": false,
+              "embeddings": false,
+              "fine_tune": false,
+              "inference": true
+            },
+            "lifecycle_status": "generally-available",
+            "object": "model",
+            "created_at": 1754000000
+          }
+        ],
+        "object": "list"
+      }
+    },
+    "unauthorised": {
+      "status": 401,
+      "body": {
+        "error": {
+          "code": "401",
+          "message": "Access denied due to invalid subscription key or wrong API endpoint. Make sure to provide a valid key for an active subscription and use a correct regional API endpoint for your resource."
+        }
+      }
+    },
+    "unavailable": {
+      "status": 503,
+      "body": {
+        "error": {
+          "code": "ServiceUnavailable",
+          "message": "The service is temporarily unavailable."
+        }
+      }
+    }
+  }
+}

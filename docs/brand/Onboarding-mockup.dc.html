@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Weir onboarding</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&amp;family=Hanken+Grotesk:wght@400..700&amp;family=Space+Mono:wght@400;700&amp;display=swap">
+<style>
+body{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit;text-decoration:none}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #C6F432;outline-offset:2px}
+.mono{font-family:'Space Mono',ui-monospace,monospace}
+.h{font-family:'Bricolage Grotesque',system-ui,sans-serif;letter-spacing:-0.03em}
+.opt:hover{border-color:#545A68!important}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;display:flex;flex-direction:column;background:#16181D;color:#E8EAED;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px">
+
+  <div style="display:flex;align-items:center;gap:12px;padding:14px 24px;border-bottom:1px solid #2C3038">
+    <span style="display:inline-flex;align-items:baseline;gap:7px"><svg width="26" height="16" viewBox="3.5 13.5 39.5 24.5" fill="none" aria-hidden="true" style="display:block"><circle cx="8" cy="29" r="4.5" fill="#E8EAED"></circle><rect x="17" y="16" width="7.5" height="22" rx="3.75" fill="#E8EAED"></rect><circle cx="35.5" cy="21" r="7.5" fill="#C6F432"></circle></svg><span class="h" style="font-weight:800;font-size:22px;line-height:1">weir</span></span>
+    <span style="color:#9AA1AE;margin-left:8px">NQG Hotels</span>
+    <span style="flex:1"></span>
+    <span style="font-size:12px;color:#9AA1AE">Prototype screens:</span>
+    <sc-for list="{{screens}}" as="s" hint-placeholder-count="3">
+      <button type="button" onClick="{{s.pick}}" aria-pressed="{{s.on}}" style="border:1px solid {{s.border}};background:{{s.bg}};color:{{s.fg}};border-radius:999px;padding:5px 12px;font-size:12px;font-weight:600">{{s.label}}</button>
+    </sc-for>
+  </div>
+
+  <sc-if value="{{isWelcome}}" hint-placeholder-val="{{ false }}">
+    <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:40px">
+      <div style="width:760px;display:flex;flex-direction:column;gap:24px">
+        <div>
+          <div class="mono" style="font-size:12px;color:#C6F432;letter-spacing:.08em">WELCOME TO WEIR</div>
+          <h1 class="h" style="margin:10px 0 8px;font-size:44px;font-weight:700;line-height:1.05">Let's get your first agent working</h1>
+          <p style="margin:0;color:#9AA1AE;font-size:16px;line-height:1.5;max-width:620px">Six short steps take you from a model key to an agent that answers a guest and starts a flow, with every action checked and recorded. It takes about 10 minutes, and you can stop at any point.</p>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+          <button type="button" class="opt" onClick="{{startGuided}}" style="text-align:left;background:#1E2127;border:2px solid #C6F432;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:11px;font-weight:700;color:#16181D;background:#C6F432;border-radius:999px;padding:2px 8px;align-self:flex-start">Recommended</span>
+            <span class="h" style="font-size:19px;font-weight:700">Guided setup</span>
+            <span style="color:#9AA1AE;line-height:1.45">Connect a model, add knowledge, create a contract, an agent and a flow, then try it.</span>
+          </button>
+          <button type="button" class="opt" onClick="{{startSample}}" style="text-align:left;background:#1E2127;border:1px solid #2C3038;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:11px;font-weight:700;color:#E8EAED;background:#2A2E35;border-radius:999px;padding:2px 8px;align-self:flex-start">2 minutes</span>
+            <span class="h" style="font-size:19px;font-weight:700">Start with a sample</span>
+            <span style="color:#9AA1AE;line-height:1.45">Load the hospitality kit: an agent, 3 contracts, 4 flows and sample knowledge. You only add a model key.</span>
+          </button>
+          <button type="button" class="opt" onClick="{{skipAll}}" style="text-align:left;background:#1E2127;border:1px solid #2C3038;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px">
+            <span style="font-size:11px;font-weight:700;color:#E8EAED;background:#2A2E35;border-radius:999px;padding:2px 8px;align-self:flex-start">Explore</span>
+            <span class="h" style="font-size:19px;font-weight:700">Skip for now</span>
+            <span style="color:#9AA1AE;line-height:1.45">Go straight to the console. The setup guide stays on Overview until you hide it.</span>
+          </button>
+        </div>
+        <p style="margin:0;color:#9AA1AE;font-size:13px">You can reopen setup at any time from Help, or from the guide on Overview.</p>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isWizard}}" hint-placeholder-val="{{ true }}">
+    <div style="flex:1;display:flex;min-height:0">
+      <nav aria-label="Setup steps" style="width:300px;flex:none;border-right:1px solid #2C3038;padding:28px 20px;display:flex;flex-direction:column;gap:6px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span class="h" style="font-size:18px;font-weight:700">Set up Weir</span><span class="mono" style="font-size:12px;color:#9AA1AE">{{doneCount}} of 6</span></div>
+        <div style="height:6px;background:#2A2E35;border-radius:999px;overflow:hidden;margin-bottom:14px"><div style="height:6px;width:{{pct}};background:#C6F432;border-radius:999px"></div></div>
+        <sc-for list="{{steps}}" as="st" hint-placeholder-count="6">
+          <button type="button" onClick="{{st.go}}" aria-current="{{st.cur}}" style="display:flex;gap:12px;align-items:flex-start;text-align:left;border:0;border-radius:10px;padding:10px;background:{{st.bg}}">
+            <span style="width:24px;height:24px;flex:none;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:{{st.dotBg}};color:{{st.dotFg}};border:1px solid {{st.dotBorder}}">{{st.mark}}</span>
+            <span style="display:flex;flex-direction:column;gap:2px"><span style="font-weight:600">{{st.title}}</span><span style="font-size:12px;color:#9AA1AE">{{st.state}}</span></span>
+          </button>
+        </sc-for>
+        <span style="flex:1"></span>
+        <div style="font-size:12px;color:#9AA1AE;line-height:1.5;border-top:1px solid #2C3038;padding-top:14px">Optional later: invite your team, connect an MCP server such as your PMS, add a webhook.</div>
+      </nav>
+      <main style="flex:1;min-width:0;display:flex;flex-direction:column">
+        <div style="display:flex;align-items:center;padding:20px 40px 0">
+          <span class="mono" style="font-size:12px;color:#9AA1AE">STEP {{stepNo}} OF 6</span>
+          <span style="flex:1"></span>
+          <button type="button" onClick="{{exitSetup}}" style="border:0;background:transparent;color:#9AA1AE;padding:8px 10px;border-radius:8px">Exit setup</button>
+        </div>
+        <div style="flex:1;padding:8px 40px 0;display:flex;flex-direction:column;gap:18px;max-width:820px;overflow:hidden">
+          <div>
+            <h2 class="h" style="margin:0;font-size:32px;font-weight:700">{{cur.title}}</h2>
+            <p style="margin:8px 0 0;color:#9AA1AE;font-size:15px;line-height:1.5;max-width:640px">{{cur.why}}</p>
+          </div>
+
+          <sc-if value="{{s1}}" hint-placeholder-val="{{ false }}">
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+              <sc-for list="{{providers}}" as="p" hint-placeholder-count="5">
+                <button type="button" style="text-align:left;background:#1E2127;border:{{p.border}};border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px"><span style="font-weight:600">{{p.name}}</span><span style="font-size:12px;color:#9AA1AE">{{p.note}}</span></button>
+              </sc-for>
+            </div>
+            <label style="display:flex;flex-direction:column;gap:6px"><span style="font-weight:600">OpenAI API key</span><input type="password" value="sk-proj-••••••••••••7777" style="background:#1E2127;border:1px solid #2C3038;border-radius:10px;padding:10px 12px"></label>
+            <div style="display:flex;gap:10px;align-items:center"><span style="display:inline-flex;gap:6px;align-items:center;color:#D4FA5A;background:#2A3313;border-radius:999px;padding:4px 10px;font-size:13px;font-weight:600">✓ Connected</span><span style="color:#9AA1AE;font-size:13px">Key checked just now. Stored encrypted; only the last 4 characters are shown.</span></div>
+            <div style="font-size:13px;color:#9AA1AE;background:#1C1F25;border:1px solid #2C3038;border-radius:10px;padding:10px 12px">Knowledge search needs OpenAI, Google or Mistral for embeddings. Anthropic is great for agents but has no embedding model.</div>
+          </sc-if>
+
+          <sc-if value="{{s2}}" hint-placeholder-val="{{ false }}">
+            <div style="border:1.5px dashed #545A68;border-radius:14px;padding:26px;text-align:center;color:#9AA1AE">Drop PDFs, Word or Markdown files here, or <span style="color:#C6F432;font-weight:600">browse</span><div style="font-size:12px;margin-top:6px">Up to 50 MB each. You can also add a web page by URL.</div></div>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <sc-for list="{{files}}" as="f" hint-placeholder-count="3">
+                <div style="display:flex;align-items:center;gap:12px;background:#1E2127;border:1px solid #2C3038;border-radius:10px;padding:10px 12px"><span style="flex:1;font-weight:500">{{f.name}}</span><span style="font-size:12px;color:{{f.fg}};background:{{f.bg}};border-radius:999px;padding:2px 10px;font-weight:600">{{f.state}}</span></div>
+              </sc-for>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{s3}}" hint-placeholder-val="{{ false }}">
+            <div style="font-size:13px;color:#9AA1AE">Start from a template. A contract is a typed action an agent is allowed to request; nothing happens outside one.</div>
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+              <sc-for list="{{templates}}" as="c" hint-placeholder-count="3">
+                <button type="button" style="text-align:left;background:#1E2127;border:{{c.border}};border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span class="mono" style="font-size:12px;color:#C6F432">{{c.name}}</span><span style="font-size:13px;color:#9AA1AE">{{c.desc}}</span></button>
+              </sc-for>
+            </div>
+            <div style="background:#1E2127;border:1px solid #2C3038;border-radius:12px;padding:14px"><div style="font-weight:600;margin-bottom:8px">Fields</div><div class="mono" style="font-size:12.5px;line-height:1.9;color:#CDD1D8">bookingRef · text · required<br>requestedTime · time · required<br>guestNote · text · optional</div><div style="margin-top:10px;display:flex;gap:8px;font-size:13px"><span style="color:#FF9C82;background:#3A231D;border-radius:999px;padding:2px 10px">Risk: medium</span><span style="color:#9AA1AE">Needs a person's approval before anything is charged</span></div></div>
+          </sc-if>
+
+          <sc-if value="{{s4}}" hint-placeholder-val="{{ false }}">
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+              <label style="display:flex;flex-direction:column;gap:6px"><span style="font-weight:600">Name</span><input value="Guest Experience" style="background:#1E2127;border:1px solid #2C3038;border-radius:10px;padding:10px 12px"></label>
+              <label style="display:flex;flex-direction:column;gap:6px"><span style="font-weight:600">Model</span><input value="Claude Sonnet 5.5" style="background:#1E2127;border:1px solid #2C3038;border-radius:10px;padding:10px 12px"></label>
+            </div>
+            <label style="display:flex;flex-direction:column;gap:6px"><span style="font-weight:600">Instructions</span><textarea rows="3" style="background:#1E2127;border:1px solid #2C3038;border-radius:10px;padding:10px 12px;resize:none">You answer guests of NQG Hotels. Use the house policies. When a guest asks to arrive early, request an early check-in.</textarea></label>
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
+              <div style="background:#1E2127;border:1px solid #2C3038;border-radius:12px;padding:12px 14px"><div style="font-weight:600;margin-bottom:6px">Can request</div><div style="display:flex;gap:8px;align-items:center"><span style="color:#16181D;background:#C6F432;border-radius:4px;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700">✓</span><span class="mono" style="font-size:12.5px">guest.checkin.early_request</span></div></div>
+              <div style="background:#1E2127;border:1px solid #2C3038;border-radius:12px;padding:12px 14px"><div style="font-weight:600;margin-bottom:6px">Can read</div><div style="display:flex;gap:8px;align-items:center"><span style="color:#16181D;background:#C6F432;border-radius:4px;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700">✓</span><span>House policies (3 documents)</span></div></div>
+            </div>
+            <div style="font-size:13px;color:#9AA1AE">Daily budget £20. Change it any time under Guardrails.</div>
+          </sc-if>
+
+          <sc-if value="{{s5}}" hint-placeholder-val="{{ false }}">
+            <div style="font-size:13px;color:#9AA1AE">This flow runs every time the contract is requested. We built it from the template; adjust it now or later on the canvas.</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <sc-for list="{{flow}}" as="n" hint-placeholder-count="5">
+                <span style="display:inline-flex;align-items:center;gap:10px"><span style="background:#1E2127;border:1px solid {{n.border}};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:130px"><span style="font-size:11px;color:{{n.kc}}">{{n.kind}}</span><span style="font-weight:600">{{n.name}}</span></span><span style="color:#545A68">{{n.arrow}}</span></span>
+              </sc-for>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center"><span style="display:inline-flex;gap:6px;align-items:center;color:#D4FA5A;background:#2A3313;border-radius:999px;padding:4px 10px;font-size:13px;font-weight:600">✓ Valid</span><span style="color:#9AA1AE;font-size:13px">Publishing makes it live. Test runs never touch real systems.</span></div>
+          </sc-if>
+
+          <sc-if value="{{s6}}" hint-placeholder-val="{{ false }}">
+            <div style="display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px">
+              <div style="background:#1E2127;border:1px solid #2C3038;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px">
+                <div style="align-self:flex-end;background:#2A2E35;border-radius:12px 12px 2px 12px;padding:9px 12px;max-width:80%">Hi, could I check in at 11 tomorrow? Booking QX-4471.</div>
+                <div style="align-self:flex-start;background:#232B4D;color:#E8EAED;border-radius:12px 12px 12px 2px;padding:9px 12px;max-width:85%"><span style="font-size:11px;color:#9DB1FF;display:block;margin-bottom:2px">✦ Guest Experience</span>I've asked the front desk for an 11:00 check-in. You'll hear back within 15 minutes.</div>
+                <input aria-label="Message the agent" placeholder="Type as a guest" style="background:#16181D;border:1px solid #2C3038;border-radius:10px;padding:9px 12px">
+              </div>
+              <div style="background:#1E2127;border:1px solid #2C3038;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:9px;font-size:13px">
+                <div style="font-weight:600;font-size:14px">What happened</div>
+                <div><span style="color:#9DB1FF">✦ Agent</span> requested <span class="mono">guest.checkin.early_request</span></div>
+                <div><span style="color:#D4FA5A">✓ Gateway</span> schema, permission and budget checks passed</div>
+                <div><span style="color:#9DB1FF">● Flow</span> Early check-in started, step 2 of 4</div>
+                <div><span style="color:#FF9C82">◷ Approval</span> waiting for the duty manager</div>
+                <div style="color:#9AA1AE">Everything above is in the ledger.</div>
+              </div>
+            </div>
+          </sc-if>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;padding:18px 40px;border-top:1px solid #2C3038">
+          <button type="button" onClick="{{back}}" style="border:1px solid #2C3038;background:transparent;border-radius:10px;padding:10px 16px">Back</button>
+          <span style="flex:1"></span>
+          <button type="button" onClick="{{later}}" style="border:0;background:transparent;color:#9AA1AE;border-radius:10px;padding:10px 14px">Do this later</button>
+          <button type="button" onClick="{{next}}" style="border:0;background:#C6F432;color:#16181D;border-radius:10px;padding:10px 18px;font-weight:700">{{cur.cta}}</button>
+        </div>
+      </main>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{isHome}}" hint-placeholder-val="{{ false }}">
+    <div style="flex:1;padding:28px 40px;display:flex;flex-direction:column;gap:18px">
+      <div><div style="font-size:12px;color:#9AA1AE">Operations</div><h1 class="h" style="margin:4px 0 0;font-size:30px;font-weight:700">Overview</h1></div>
+      <sc-if value="{{guideOpen}}" hint-placeholder-val="{{ true }}">
+        <section aria-label="Setup guide" style="background:#1E2127;border:1px solid #2C3038;border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;align-items:center;gap:14px">
+            <div style="flex:1"><div class="h" style="font-size:20px;font-weight:700">Finish setting up Weir</div><div style="color:#9AA1AE;margin-top:2px">{{doneCount}} of 6 done. Next: {{nextTitle}}.</div></div>
+            <button type="button" onClick="{{resume}}" style="border:0;background:#C6F432;color:#16181D;border-radius:10px;padding:10px 16px;font-weight:700">Continue setup</button>
+            <button type="button" onClick="{{hideGuide}}" style="border:1px solid #2C3038;background:transparent;border-radius:10px;padding:10px 14px">Hide guide</button>
+          </div>
+          <div style="height:6px;background:#2A2E35;border-radius:999px;overflow:hidden"><div style="height:6px;width:{{pct}};background:#C6F432;border-radius:999px"></div></div>
+          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+            <sc-for list="{{steps}}" as="st" hint-placeholder-count="6">
+              <button type="button" onClick="{{st.go}}" style="display:flex;gap:10px;align-items:center;text-align:left;background:#16181D;border:1px solid #2C3038;border-radius:10px;padding:10px 12px">
+                <span style="width:22px;height:22px;flex:none;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:{{st.dotBg}};color:{{st.dotFg}};border:1px solid {{st.dotBorder}}">{{st.mark}}</span>
+                <span style="flex:1;font-weight:600">{{st.title}}</span><span style="font-size:12px;color:#9AA1AE">{{st.state}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </section>
+      </sc-if>
+      <sc-if value="{{guideHidden}}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex;gap:10px;align-items:center;background:#1C1F25;border:1px solid #2C3038;border-radius:10px;padding:10px 14px;color:#9AA1AE">Setup guide hidden. Reopen it from Help › Setup guide.<span style="flex:1"></span><button type="button" onClick="{{showGuide}}" style="border:0;background:transparent;color:#C6F432;font-weight:600">Undo</button></div>
+      </sc-if>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+        <sc-for list="{{kpis}}" as="k" hint-placeholder-count="4">
+          <div style="background:#1E2127;border:1px solid #2C3038;border-radius:14px;padding:14px 16px"><div style="font-size:12px;color:#9AA1AE">{{k.l}}</div><div class="h" style="font-size:26px;font-weight:700;margin-top:4px">{{k.v}}</div><div style="font-size:12px;color:#9AA1AE;margin-top:2px">{{k.n}}</div></div>
+        </sc-for>
+      </div>
+      <div style="flex:1;background:#1E2127;border:1px dashed #2C3038;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#9AA1AE">Activity appears here once your first flow runs.</div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { screen: 'welcome', step: 0, done: [false, false, false, false, false, false], skipped: [false, false, false, false, false, false], guide: true }; }
+  renderVals() {
+    const st = this.state;
+    const set = (o) => this.setState(o);
+    const S = [
+      { title: 'Connect a model', why: 'Agents think with a model you choose. Add a key for at least one provider; you can add more later.', cta: 'Continue' },
+      { title: 'Add knowledge', why: 'Give agents your policies, rate cards and FAQs so answers come from your documents, with sources.', cta: 'Continue' },
+      { title: 'Create a contract', why: 'Contracts are the only actions an agent can take. Each one is typed, checked and can require a person to approve it.', cta: 'Create contract' },
+      { title: 'Create your first agent', why: 'An agent has a model, instructions, the knowledge it can read and the contracts it can request.', cta: 'Create agent' },
+      { title: 'Turn on a flow', why: 'A flow is what happens after a contract is requested: checks, approvals, messages and updates to your systems.', cta: 'Publish flow' },
+      { title: 'Try it', why: 'Talk to your agent as a guest would and watch the request travel through the gateway, the flow and the ledger.', cta: 'Finish setup' },
+    ];
+    const step = st.step;
+    const markDone = (i, key) => { const a = st[key].slice(); a[i] = true; return a; };
+    const goNext = (key) => { const nd = markDone(step, key); if (step >= 5) set({ [key]: nd, screen: 'home' }); else set({ [key]: nd, step: step + 1 }); };
+    const doneCount = st.done.filter(Boolean).length;
+    const steps = S.map((s, i) => { const done = st.done[i], skip = st.skipped[i] && !done, cur = st.screen === 'wizard' && i === step;
+      return { title: s.title, cur: cur ? 'step' : 'false', go: () => set({ screen: 'wizard', step: i }), bg: cur ? '#22252C' : 'transparent',
+        mark: done ? '✓' : String(i + 1), dotBg: done ? '#C6F432' : 'transparent', dotFg: done ? '#16181D' : cur ? '#C6F432' : '#9AA1AE', dotBorder: done ? '#C6F432' : cur ? '#C6F432' : '#545A68',
+        state: done ? 'Done' : skip ? 'Skipped for now' : cur ? 'In progress' : i === 0 || st.done[i - 1] ? 'Ready' : 'About 2 minutes' }; });
+    const firstOpen = st.done.findIndex((d) => !d);
+    const scr = [['welcome', 'Welcome'], ['wizard', 'Guided setup'], ['home', 'Overview checklist']].map(([k, label]) => ({ label, on: st.screen === k ? 'true' : 'false', bg: st.screen === k ? '#C6F432' : 'transparent', fg: st.screen === k ? '#16181D' : '#E8EAED', border: st.screen === k ? '#C6F432' : '#2C3038', pick: () => set({ screen: k }) }));
+    const providers = [['Anthropic', 'Claude models for agents', false], ['OpenAI', 'Agents and knowledge search', true], ['Google', 'Gemini, with embeddings', false], ['Mistral', 'EU hosted, with embeddings', false], ['Azure OpenAI', 'Your own Azure endpoint', false]].map(([name, note, on]) => ({ name, note, border: on ? '2px solid #C6F432' : '1px solid #2C3038' }));
+    const files = [['House policies 2026.pdf', 'Indexed', '#D4FA5A', '#2A3313'], ['Early check-in rules.docx', 'Indexed', '#D4FA5A', '#2A3313'], ['Room types and rates.md', 'Indexing 64%', '#9DB1FF', '#232B4D']].map(([name, state, fg, bg]) => ({ name, state, fg, bg }));
+    const templates = [['guest.checkin.early_request', 'A guest asks to arrive before check-in time', true], ['maintenance.fault.report', 'Log a fault with room, type and urgency', false], ['booking.refund.request', 'Ask for a refund with amount and reason', false]].map(([name, desc, on]) => ({ name, desc, border: on ? '2px solid #C6F432' : '1px solid #2C3038' }));
+    const F = [['Trigger', 'early_request', '#9AA1AE'], ['HTTP', 'Check availability', '#9AA1AE'], ['Approval', 'Duty manager', '#FF9C82'], ['Message', 'Reply to guest', '#9AA1AE']];
+    const flow = F.map(([kind, name, kc], i) => ({ kind, name, kc, border: kind === 'Approval' ? '#FF7A59' : '#2C3038', arrow: i < F.length - 1 ? '→' : '' }));
+    const kpis = [['Runs today', '0', 'No flows live yet'], ['Agents', String(st.done[3] ? 1 : 0), 'Guest Experience'], ['Approvals waiting', '0', 'All clear'], ['Spend today', '£0.00', 'Budget £20']].map(([l, v, n]) => ({ l, v, n }));
+    return {
+      screens: scr, isWelcome: st.screen === 'welcome', isWizard: st.screen === 'wizard', isHome: st.screen === 'home',
+      steps, doneCount, pct: Math.round((doneCount / 6) * 100) + '%', stepNo: step + 1, cur: S[step],
+      s1: step === 0, s2: step === 1, s3: step === 2, s4: step === 3, s5: step === 4, s6: step === 5,
+      providers, files, templates, flow, kpis,
+      nextTitle: firstOpen === -1 ? 'nothing, you are all set' : S[firstOpen].title.toLowerCase(),
+      guideOpen: st.guide, guideHidden: !st.guide,
+      startGuided: () => set({ screen: 'wizard', step: 0 }), startSample: () => set({ screen: 'wizard', step: 0, done: [false, true, true, true, true, false] }),
+      skipAll: () => set({ screen: 'home' }), exitSetup: () => set({ screen: 'home' }),
+      next: () => goNext('done'), later: () => goNext('skipped'), back: () => set({ step: Math.max(0, step - 1) }),
+      resume: () => set({ screen: 'wizard', step: firstOpen === -1 ? 5 : firstOpen }), hideGuide: () => set({ guide: false }), showGuide: () => set({ guide: true }),
+    };
+  }
+}
+</script>
+</body>
+</html>

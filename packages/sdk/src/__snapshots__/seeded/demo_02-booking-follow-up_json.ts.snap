@@ -1,0 +1,43 @@
+import { flow, event } from "@weirlabs/sdk";
+
+// Demo: booking follow-up · v1
+// Phase 2 demo: started by the booking sync flow's emit; checks whether the apartment is ready and plans the check-in on the matching branch.
+export default flow({
+  id: "flw_01kbqz3t5ee8j9w0r5w1y2z301",
+  name: "Demo: booking follow-up",
+  trigger: event("demo.booking.synced"),
+  retries: 3,
+  timeout: "30m",
+  concurrency: 5,
+  idempotencyKey: (event) => event.id,
+}, ({ event, step }) => {
+  const lookUpReservation = step.record("Look up reservation", {
+    id: "n2",
+    connector: "pms",
+    op: "get",
+    object: "reservation",
+    key: event.data.reservationId,
+  });
+  step.condition("Apartment ready?", {
+    id: "n3",
+    step: lookUpReservation,
+    field: "apartmentReady",
+    op: "eq",
+    value: "true",
+  }, {
+    true: () => {
+      step.run("Offer early check-in", {
+        id: "n4",
+        source: `export default async ({ event }) => ({ plan: "early", bookingRef: event.data.bookingRef });
+`,
+      });
+    },
+    false: () => {
+      step.run("Plan standard check-in", {
+        id: "n5",
+        source: `export default async ({ event, steps }) => ({ plan: "standard", readyAt: steps["Look up reservation"].readyAt, bookingRef: event.data.bookingRef });
+`,
+      });
+    },
+  });
+});
