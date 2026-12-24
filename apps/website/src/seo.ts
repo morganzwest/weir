@@ -17,7 +17,7 @@ export const SITE_URL = (
 export const SITE_NAME = 'Weir';
 
 export const DEFAULT_DESCRIPTION =
-  'Weir is the control layer for AI agents: agents act through typed contracts, people approve what matters, and every step lands in a tamper-evident audit trail.';
+  'Weir is the control layer for AI agents, on your own server. Agents act through typed contracts, people approve what matters, and every step lands in a tamper-evident audit trail.';
 
 /** The shared link-preview image (public/og-image.png, 1200 x 630). */
 export const OG_IMAGE = {
@@ -34,9 +34,7 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
 
 /** One description per design page, in the site's voice (British English, no em dashes). */
 const PAGE_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  '/': 'Let AI handle guest messages, refunds, maintenance and supplier quotes without letting go of the decisions. Agents act through typed contracts, people approve what matters, and everything is audited.',
-  '/about':
-    'Why we are building Weir: operations teams should get the speed of AI agents without giving up control, accountability or the audit trail.',
+  '/': 'Run AI agents on your own server without letting go of the decisions. Agents act through typed contracts, people approve what matters, and everything is audited. Source-available and free to run.',
   '/agents':
     'Agents that do the work and hand it to each other. Each Weir agent acts only through the contracts you grant it, within the limits you set.',
   '/approvals':
@@ -61,8 +59,12 @@ const PAGE_DESCRIPTIONS: Readonly<Record<string, string>> = {
     'AI agents for guest experience: answer guest messages, handle early check-ins and resolve issues, with people approving what matters.',
   '/guides':
     'Step-by-step guides to building approval flows, connecting your systems and governing AI agents with Weir.',
+  '/install':
+    'Run Weir on your own server. Start it from source today, see what the server needs, and follow the one-command installer.',
   '/it-security':
     'AI agents your security team can sign off: tenant isolation, encrypted secrets, single sign-on, SCIM and a tamper-evident audit trail.',
+  '/licence':
+    'What you can do with Weir, in plain words: free to run and change inside your own company, with every feature. Reselling and hosting for clients need a commercial licence.',
   '/operations':
     'AI agents for operations teams: maintenance, supplier quotes and requests handled end to end, inside the rules you set.',
   '/privacy':
@@ -76,7 +78,7 @@ const PAGE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   '/relocation':
     'AI agents for relocation teams: bookings, moves and supplier coordination handled for you, with approvals where they count.',
   '/security':
-    'How Weir protects your data, keeps agents inside the lines and gives your auditors the evidence they need.',
+    'What Weir protects on your own server, how it keeps agents inside the lines, and which parts of the work are yours.',
   '/terms':
     'The terms of service for using Weir: accounts, acceptable use, your data, AI outputs, liability and ending the agreement.',
   '/api-reference':

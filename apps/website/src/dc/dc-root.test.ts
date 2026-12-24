@@ -66,10 +66,10 @@ describe('renderNodes', () => {
   it('renders site links as links and leaves other links alone', () => {
     const nodes: DcNode[] = [
       { el: 'a', a: { href: '/flows' }, c: ['Flows'] },
-      { el: 'a', a: { href: [{ b: '$appUrl' }] }, c: ['Sign in'] },
+      { el: 'a', a: { href: [{ b: 'repo' }] }, c: ['GitHub'] },
     ];
-    expect(html(nodes, { $appUrl: 'https://app.example.test' })).toBe(
-      '<div><a href="/flows">Flows</a><a href="https://app.example.test">Sign in</a></div>',
+    expect(html(nodes, { repo: 'https://git.example.test' })).toBe(
+      '<div><a href="/flows">Flows</a><a href="https://git.example.test">GitHub</a></div>',
     );
   });
 });
