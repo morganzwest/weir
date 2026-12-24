@@ -171,7 +171,7 @@ describe('reference tenant seed', () => {
         await tx.select().from(schema.members).where(eq(schema.members.userId, first.ownerId))
       )[0],
     }));
-    expect(org).toMatchObject({ name: 'Northquay Group', slug: 'nqg', plan: 'enterprise' });
+    expect(org).toMatchObject({ name: 'Northquay Group', slug: 'nqg' });
     expect(org?.primaryWorkspaceId).toBe(first.workspaces.arvel);
     expect(user?.emailVerified).toBe(true);
     expect(member).toMatchObject({ role: 'owner', status: 'active' });

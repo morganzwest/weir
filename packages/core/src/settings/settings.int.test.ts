@@ -124,7 +124,6 @@ describe('settings services', () => {
       name: 'Acme Hotels',
       timeZone: 'Europe/London',
       currency: 'GBP',
-      plan: 'trial',
     });
     const result = await updateOrgGeneral(owner, {
       name: '  Acme   Hotels Group ',

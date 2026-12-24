@@ -4,7 +4,7 @@
 // T7.2, SSO T7.3 and SCIM T7.4, moved from General and Members), Model providers (with the
 // decision engines, D-307), Usage and spend (usage, model spend D-283 and spend alerts D-284),
 // and Data and privacy (T7.9, D-159). Pages that hold more than one kind of thing show one view at
-// a time with `?view=` (`rail-views.ts`); Its filters and a notification's rule still arrive
+// a time with `?view=` (`rail-views.ts`); the spend filters and a notification's rule still arrive
 // as `?range=90&workspace=ws_…&alert=spa_…` and open the right view.
 
 import { can } from '@weir/auth';
