@@ -1,131 +1,119 @@
-# Weir
+<div align="center">
 
-**Run AI agents and workflows on your own server, with every action checked, approved and recorded.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/website/public/brand/weir-logo-on-dark.svg">
+  <img src="apps/website/public/brand/weir-logo-on-light.svg" alt="Weir" height="64">
+</picture>
 
-> **Early preview.** You can read the code and run it from source today. A one-command installer,
-> ready-made images and upgrade support are still being built, so do not rely on it in production yet.
+### The control layer for AI agents
 
-Agents and the systems around them trigger durable, auditable workflows through typed contracts.
-Every event, from an API key, a signed webhook, an MCP client, a flow or an agent, goes through one
-gateway with ordered checks (schema, permission, budget, rate limit, hop limit, idempotency).
-Accepted events start versioned flows on a durable engine with approvals, waits and retries, and
-every change is written to a hash-chained audit ledger. Agents act only through the contracts they
-are granted, on any model provider.
+Run AI agents and workflows on your own server, with every action checked, approved and recorded.
 
-## Licence in short
+[Get started](#get-started) · [How it works](#how-it-works) · [Documentation](#documentation) · [Licence](#licence)
+
+![Status: early preview](https://img.shields.io/badge/status-early_preview-C6F432?style=flat-square&labelColor=16181D)
+![Licence: source-available](https://img.shields.io/badge/licence-source--available-C6F432?style=flat-square&labelColor=16181D)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-C6F432?style=flat-square&labelColor=16181D)
+![Postgres 16](https://img.shields.io/badge/Postgres-16-C6F432?style=flat-square&labelColor=16181D)
+
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/flow-dark.png">
+  <img src="docs/images/flow-light.png" alt="A flow open in the Weir console">
+</picture>
+
+> [!NOTE]
+> **Early preview.** You can read the code and run it from source today. The one-command installer and
+> ready-made images are still being built, so do not rely on Weir in production yet.
+
+## Why Weir
+
+AI agents are useful when they can act, and risky for the same reason. Weir sits between your agents
+and your systems. An agent can only do what a **contract** allows, a person signs off what matters,
+and every step is written down.
+
+- **Contracts, not free rein.** Each action is a typed contract with a risk level. An agent gets only
+  the ones you grant, within a daily budget.
+- **People stay in charge.** Risky actions wait for approval. The approver sees the facts and can
+  edit the reply or the amount first.
+- **Flows that finish.** Versioned workflows with waits, retries and approvals carry on after a restart.
+- **A record you can check.** Every change goes into a hash-chained audit ledger, so tampering shows.
+- **Any model.** Anthropic, OpenAI, Google, Mistral and Azure OpenAI, with your own keys.
+- **Your server, your data.** Everything runs on one Linux machine with Docker. Every feature is included.
+
+## What it looks like
+
+| Approvals | Audit ledger |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/approvals-dark.png"><img src="docs/images/approvals-light.png" alt="An approval waiting for a decision"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/ledger-dark.png"><img src="docs/images/ledger-light.png" alt="The audit ledger"></picture> |
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["Agents, apps, webhooks,<br>MCP clients"] --> G{{"Gateway<br>schema · permission · budget<br>rate · hop limit · duplicates"}}
+  G -- accepted --> E["Flow engine<br>steps · waits · retries"]
+  G -- refused --> L[("Audit ledger")]
+  E --> P["A person approves"]
+  P --> E
+  E --> S["Your systems"]
+  E --> L
+```
+
+Everything, including what agents and flows do themselves, goes through the same gateway. There is no
+side door.
+
+**Works with** HubSpot, Stripe, Aircall, Microsoft Teams, SharePoint, any MCP server, signed webhooks
+and a public API. **Sign-in** covers passwords, passkeys, two-factor, SAML single sign-on and SCIM.
+
+## Get started
+
+You need Node.js 22, pnpm, OpenSSL and Docker with Compose v2.
+
+```sh
+git clone https://github.com/morganzwest/weir.git && cd weir
+cp .env.example .env
+
+# The key that seals secrets. Keep it out of the repository.
+mkdir -p ~/.config/weir && openssl rand -out ~/.config/weir/kek 32
+# Then, in .env, set WEIR_KEK_LOCAL_FILE to that file's full path,
+# and WEIR_MODEL_PROVIDERS=fake to try it without any model keys.
+
+pnpm i
+pnpm infra:up      # Postgres, a test mailbox and tracing, in Docker
+pnpm db:migrate
+pnpm db:seed       # a sample company to explore
+pnpm dev
+```
+
+Open http://127.0.0.1:3000 and sign in as `morgan.west@nqg.example` with the password
+`weir-demo-password`. More detail is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Documentation
+
+| Guide | What is inside |
+|---|---|
+| [Development](docs/DEVELOPMENT.md) | Commands, repository map and how the pieces fit |
+| [Specification](SPEC.md) | What the system does, requirement by requirement |
+| [Architecture decisions](docs/adr) | The big choices and why |
+| [Hosting](infra/README.md) and [runbooks](docs/runbooks) | Servers, monitoring, restores and key rotation |
+| [Threat model](docs/security/threat-model.md) | What we defend against and the accepted risks |
+| [TypeScript SDK](packages/sdk) and [CLI](packages/cli) | Write flows in code and publish from CI |
+
+## Licence
 
 Weir is **source-available**, not open source. The full terms are in [LICENSE](LICENSE).
 
 | You want to | Allowed? |
 |---|---|
-| Run it inside your own company, with every feature, for free | Yes |
-| Change it for your own use | Yes |
-| Charge a client to install, configure or support it on the client's own server | Yes |
-| Host it for clients, or offer it as a service | Only with a commercial licence |
-| Sell it, or remove or replace the Weir name and logo | No, unless we agree in writing |
+| Run it inside your own company, with every feature, for free | ✅ Yes |
+| Change it for your own use | ✅ Yes |
+| Charge a client to install, configure or support it on the client's own server | ✅ Yes |
+| Host it for clients, or offer it as a service | 💬 With a commercial licence |
+| Sell it, or remove or replace the Weir name and logo | ❌ Not without written agreement |
 
-The [TypeScript SDK](packages/sdk) and the [CLI](packages/cli) are under the MIT licence. See also
-[TRADEMARK.md](TRADEMARK.md), [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+The SDK and the CLI are under the MIT licence. See also [the name and logo](TRADEMARK.md),
+[contributing](CONTRIBUTING.md) and [reporting a security problem](SECURITY.md).
 
-## Read more
-
-- What the system does: [SPEC.md](SPEC.md) (requirement IDs FR-xx, NFR-xx, SEC-xx)
-- Why it is built this way: [docs/adr](docs/adr)
-- How code is written: [docs/CONVENTIONS.md](docs/CONVENTIONS.md); the build: [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md)
-- Operations: [docs/runbooks](docs/runbooks) (cut-over, observability, restore, secrets rotation,
-  load test) and [infra/README.md](infra/README.md)
-
-## Prerequisites
-
-- Node.js 22 (`engines` allows newer, but production runs 22)
-- pnpm (the version in `package.json` `packageManager`; `corepack enable` picks it up)
-- Docker with Compose v2 (Postgres 16 with pgvector, Mailpit, the OpenTelemetry collector, Jaeger)
-- OpenSSL, to create the local key-encryption key
-
-## Run from source
-
-```sh
-cp .env.example .env
-# The local key-encryption key that seals provider keys and secrets (never in the repository)
-mkdir -p ~/.config/weir && openssl rand -out ~/.config/weir/kek 32
-# then set WEIR_KEK_LOCAL_FILE in .env to that file's full path
-
-pnpm i
-pnpm infra:up         # Postgres, Mailpit, collector and Jaeger in Docker
-pnpm db:migrate
-pnpm db:seed          # the sample organisation (Northquay Group) and its workspaces
-pnpm dev              # web on :3000, api on :3001, engine and sandbox, in watch mode
-```
-
-Open http://127.0.0.1:3000 and sign in as `morgan.west@nqg.example` with the password
-`weir-demo-password`. Email (verification, invites, password resets) lands in Mailpit at
-http://localhost:8025, and traces in Jaeger at http://localhost:16686.
-
-No model provider keys? Set `WEIR_MODEL_PROVIDERS=fake` in `.env` before seeding and starting
-the apps: agents then answer from deterministic fake adapters.
-
-To run the four apps as production containers instead of `pnpm dev`, use `pnpm apps:up` (it
-creates its own dev key in `infra/compose/secrets/`); `pnpm apps:down` stops them.
-
-## Commands
-
-| Command | What it does |
-|---|---|
-| `pnpm dev` | Start the Docker services, then every app in watch mode |
-| `pnpm infra:up`, `infra:down`, `infra:logs` | The local Docker services only |
-| `pnpm apps:up`, `apps:down`, `apps:logs` | The apps as containers on top of the services |
-| `pnpm db:generate` | Generate a migration from the Drizzle schema (review the SQL, add RLS) |
-| `pnpm db:migrate` | Apply migrations to the local database |
-| `pnpm db:seed` | Seed the sample organisation (idempotent) |
-| `pnpm demo:traffic` | Send realistic traffic to the sample tenant |
-| `pnpm lint`, `pnpm format` | Biome and the dependency rules; `format` fixes what it can |
-| `pnpm typecheck` | TypeScript in every package |
-| `pnpm test` | Unit and integration tests (Testcontainers, needs Docker) |
-| `pnpm test:e2e` | Playwright against the console, in both themes, with axe |
-| `pnpm test:gate` | The release gate journeys |
-| `pnpm check` | Everything CI runs; must pass before a change is done |
-
-## Repository map
-
-```
-apps/console        console: Next.js App Router, server components and actions, Better Auth routes
-apps/api            public API v1, webhooks, MCP server, live updates (SSE), SCIM, OpenAPI
-apps/engine         pg-boss workers: routing, run advancement, agent turns, ingestion, retention
-apps/sandbox        code step executor (isolated-vm, no database, no internet)
-apps/website        marketing website and public docs (Next.js, static pages)
-packages/db         Drizzle schema, migrations, withTenant, row-level security helpers
-packages/schemas    zod schemas shared by everything (events, flow definition, API, errors)
-packages/core       domain services (agents, contracts, flows, runs, approvals, members, ...)
-packages/gateway    publish() and the ordered checks
-packages/engine     advancer, step handlers, templates, next-node logic
-packages/ledger     append, verify, redact, JCS hashing
-packages/providers  model adapters (Anthropic, OpenAI, Google, Mistral, Azure OpenAI)
-packages/knowledge  extract, chunk, embed, hybrid retrieval
-packages/auth       Better Auth configuration and authorisation (roles, scopes)
-packages/vault      envelope encryption with per-organisation data keys and pluggable KEKs
-packages/mcp-client outbound MCP client with its SSRF guard (connector contracts)
-packages/sdk        @weirlabs/sdk: typed HTTP API client and flows in code
-packages/ui         shadcn/ui primitives, Weir components and tokens
-packages/telemetry  OpenTelemetry setup and the logger
-packages/testing    factories, Testcontainers helpers, fake clock, fake providers
-packages/config     shared TypeScript, Biome and Vitest configuration
-infra/              Docker Compose, Caddy, Terraform, WAL-G, demo kits, load tests
-docs/               spec companions, decisions, runbooks, prototype and its notes
-```
-
-The product console lives in `apps/console` (package `@weir/console`). `apps/website` is the marketing site and docs, served on the stack's own domain
-.
-
-## Hosting
-
-The whole stack runs on one Linux VM with Docker Compose and Caddy ([infra/compose](infra/compose)).
-Under your domain, `app.` serves the console, `api.` the public API and live stream, `hooks.`
-inbound webhooks and `mcp.` the MCP server. Until the installer is ready, setting up a server is a
-manual job for someone who knows Docker and Linux: [infra/README.md](infra/README.md).
-
-## Rules that keep the system safe
-
-Every database access goes through `withTenant()`; every event through `gateway.publish()`; the
-ledger is append-only; step handlers never write to the database; agents act only through granted
-contracts; secrets are sealed with the vault and never logged; and no personal data goes into
-logs, spans or ledger summaries. [CLAUDE.md](CLAUDE.md) lists them in full.
+Copyright © 2026 Morgan West.
