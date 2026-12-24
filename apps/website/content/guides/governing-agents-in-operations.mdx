@@ -391,7 +391,7 @@ To check the chain in the console, click **Verify integrity** on the **Audit led
 Tools can run the same check through the API, with a key that has the **Read the ledger** scope. The following request verifies the workspace's chain. Replace `WEIR_API_KEY` with your key:
 
 ```bash
-curl -X POST https://api.weir.morganwest.me/v1/ledger/verify \
+curl -X POST https://api.your-domain.example/v1/ledger/verify \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 
@@ -427,7 +427,7 @@ For a recurring feed into your own archive or monitoring, read the ledger throug
 ```ts
 import { WeirClient } from '@weirlabs/sdk';
 
-const weir = new WeirClient({ apiKey: process.env.WEIR_API_KEY!, baseUrl: 'https://api.weir.morganwest.me' });
+const weir = new WeirClient({ apiKey: process.env.WEIR_API_KEY!, baseUrl: 'https://api.your-domain.example' });
 
 let cursor: string | undefined;
 do {

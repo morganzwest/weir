@@ -37,9 +37,9 @@ The **Service provider details** section of the **Single sign-on** card shows th
 
 | In Weir | Looks like |
 |---|---|
-| Entity ID | `https://app.weir.morganwest.me/sso/saml/org_…` |
-| Reply (ACS) URL | `https://app.weir.morganwest.me/sso/saml/org_…/acs` |
-| Metadata URL | `https://app.weir.morganwest.me/sso/saml/org_…/metadata` |
+| Entity ID | `https://app.your-domain.example/sso/saml/org_…` |
+| Reply (ACS) URL | `https://app.your-domain.example/sso/saml/org_…/acs` |
+| Metadata URL | `https://app.your-domain.example/sso/saml/org_…/metadata` |
 
 ### Okta
 
@@ -67,7 +67,7 @@ To create the application in Entra:
 <Callout title="What Weir expects from the identity provider" tone="warning">
 
 - **Signed assertions**, RSA-SHA256 or stronger. Weir refuses a signed response that wraps an unsigned assertion. Okta and Entra both sign assertions by default.
-- **Sign-in starts in Weir.** Weir doesn't support IdP-initiated sign-in, such as opening Weir from the Okta dashboard or the My Apps portal. Hide the app tile, or point people at `https://app.weir.morganwest.me`.
+- **Sign-in starts in Weir.** Weir doesn't support IdP-initiated sign-in, such as opening Weir from the Okta dashboard or the My Apps portal. Hide the app tile, or point people at `https://app.your-domain.example`.
 - **No single logout.** Signing out of the identity provider doesn't end a Weir session. Sessions last at most 12 hours, and SCIM deprovisioning ends them at once.
 - **Multi-factor authentication happens in the identity provider.** Weir doesn't ask for its own authenticator code after an SSO sign-in, so require MFA in your Okta or Entra policy.
 
@@ -99,7 +99,7 @@ Every change to these settings writes an `sso.updated` entry to the audit ledger
 SCIM lets your identity provider add, update, deactivate and remove Weir members, and push groups whose roles you map in Weir. To create a SCIM token in Weir:
 
 1. In **Settings > Security**, find the **Provisioning (SCIM)** card.
-2. Copy the **SCIM base URL**: `https://api.weir.morganwest.me/scim/v2`.
+2. Copy the **SCIM base URL**: `https://api.your-domain.example/scim/v2`.
 3. Select an expiry (**In 30 days**, **In 90 days**, **In 1 year** or **Never**) and click **Generate token**.
 4. In **Copy your SCIM token now**, copy the token. It starts with `scim_`, and Weir shows it only once. Paste it straight into your identity provider as the bearer token.
 
@@ -163,7 +163,7 @@ To replace a SCIM token later without a gap, click **Rotate** on its row. Weir i
 
 Test with a member who is not an Owner, in a private browser window:
 
-1. Go to `https://app.weir.morganwest.me`, click **Continue with SSO**, and enter the work email. Weir sends you to the identity provider and back, signed in.
+1. Go to `https://app.your-domain.example`, click **Continue with SSO**, and enter the work email. Weir sends you to the identity provider and back, signed in.
 2. In **Settings > Members**, check that the person is there with the role their groups map to.
 3. On the **Audit ledger** page, find `member.joined` for the first sign-in or provisioning, and `member.role` where a group mapping set the role.
 4. In the identity provider, remove the test user from the application. Check that their Weir sessions end and that the ledger records `member.removed`.

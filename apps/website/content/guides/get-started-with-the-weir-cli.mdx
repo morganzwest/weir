@@ -54,8 +54,10 @@ The CLI can keep your session in the operating system's keychain through the opt
 Run:
 
 ```bash
-weir login
+weir login --host https://api.your-domain.example
 ```
+
+Replace the address with your own server's API address. For a copy run from source, it is `http://127.0.0.1:3001`.
 
 The CLI opens the console in your browser. If no browser opens, copy the address it prints. Then do the following:
 
@@ -80,7 +82,7 @@ Signing in and out is recorded in the workspace's ledger as `cli_session.authori
 Each workspace you use gets its own profile. Sign in to a second workspace with a profile name:
 
 ```bash
-weir login --profile sandbox
+weir login --profile sandbox --host https://api.your-domain.example
 ```
 
 Then choose which profile to use:
@@ -185,6 +187,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       WEIR_API_KEY: ${{ secrets.WEIR_API_KEY }}
+      WEIR_API_URL: https://api.your-domain.example
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -15,7 +15,7 @@ const CLIENT = `import { WeirClient } from '@weirlabs/sdk';
 
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY!,
-  baseUrl: 'https://api.weir.morganwest.me',
+  baseUrl: 'https://api.your-domain.example',
 });`;
 
 // The checks every accepted event from an API key carries, in the order the gateway runs them.
@@ -49,7 +49,7 @@ const CONTRACT_CHECKS = (indent: string) =>
 
 export const API_EXAMPLES: ApiExamples['operations'] = {
   publishEvent: {
-    curl: `curl https://api.weir.morganwest.me/v1/events \\
+    curl: `curl https://api.your-domain.example/v1/events \\
   -H "Authorization: Bearer $WEIR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: pms-HH-24811-rev-7" \\
@@ -122,7 +122,7 @@ A blocked event is stored too and answers \`422 gateway_blocked\`, with \`checks
   },
 
   getEvent: {
-    curl: `curl https://api.weir.morganwest.me/v1/events/evt_01jf8q3m5n7p9q1r3s5t7v9w1x \\
+    curl: `curl https://api.your-domain.example/v1/events/evt_01jf8q3m5n7p9q1r3s5t7v9w1x \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -177,7 +177,7 @@ if (event.status === 'blocked') console.log(event.reason);`,
   },
 
   listEvents: {
-    curl: `curl "https://api.weir.morganwest.me/v1/events?status=blocked&limit=1" \\
+    curl: `curl "https://api.your-domain.example/v1/events?status=blocked&limit=1" \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -230,7 +230,7 @@ for await (const event of weir.events.all({ status: 'blocked' })) {
   },
 
   callContract: {
-    curl: `curl https://api.weir.morganwest.me/v1/contracts/guest.checkin.early_request \\
+    curl: `curl https://api.your-domain.example/v1/contracts/guest.checkin.early_request \\
   -H "Authorization: Bearer $WEIR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -293,7 +293,7 @@ const { event, runs } = await weir.contracts.call('guest.checkin.early_request',
   },
 
   listRuns: {
-    curl: `curl "https://api.weir.morganwest.me/v1/runs?status=failed&limit=2" \\
+    curl: `curl "https://api.your-domain.example/v1/runs?status=failed&limit=2" \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -349,7 +349,7 @@ for await (const run of weir.runs.all({ status: 'failed' })) {
   },
 
   getRun: {
-    curl: `curl https://api.weir.morganwest.me/v1/runs/run_01jf8r4n3a5b7c9d1e3f5g7h9j \\
+    curl: `curl https://api.your-domain.example/v1/runs/run_01jf8r4n3a5b7c9d1e3f5g7h9j \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -425,7 +425,7 @@ const waiting = run.steps.find((step) => step.status === 'waiting');`,
   },
 
   retryRun: {
-    curl: `curl -X POST https://api.weir.morganwest.me/v1/runs/run_01jf7z1a3b5c7d9e1f3g5h7j9k/retry \\
+    curl: `curl -X POST https://api.your-domain.example/v1/runs/run_01jf7z1a3b5c7d9e1f3g5h7j9k/retry \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -441,7 +441,7 @@ const { status } = await weir.runs.retry('run_01jf7z1a3b5c7d9e1f3g5h7j9k');`,
   },
 
   cancelRun: {
-    curl: `curl -X POST https://api.weir.morganwest.me/v1/runs/run_01jf8r4n3a5b7c9d1e3f5g7h9j/cancel \\
+    curl: `curl -X POST https://api.your-domain.example/v1/runs/run_01jf8r4n3a5b7c9d1e3f5g7h9j/cancel \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -457,7 +457,7 @@ await weir.runs.cancel('run_01jf8r4n3a5b7c9d1e3f5g7h9j');`,
   },
 
   listApprovals: {
-    curl: `curl "https://api.weir.morganwest.me/v1/approvals?status=pending" \\
+    curl: `curl "https://api.your-domain.example/v1/approvals?status=pending" \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -489,7 +489,7 @@ const { items } = await weir.approvals.list({ status: 'pending' });`,
   },
 
   getApproval: {
-    curl: `curl https://api.weir.morganwest.me/v1/approvals/apr_01jf8r4p7e9f1g3h5j7k9m1n3p \\
+    curl: `curl https://api.your-domain.example/v1/approvals/apr_01jf8r4p7e9f1g3h5j7k9m1n3p \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -516,7 +516,7 @@ const approval = await weir.approvals.get('apr_01jf8r4p7e9f1g3h5j7k9m1n3p');`,
   },
 
   decideApproval: {
-    curl: `curl https://api.weir.morganwest.me/v1/approvals/apr_01jf8r4p7e9f1g3h5j7k9m1n3p \\
+    curl: `curl https://api.your-domain.example/v1/approvals/apr_01jf8r4p7e9f1g3h5j7k9m1n3p \\
   -H "Authorization: Bearer $WEIR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{ "decision": "approved", "comment": "Unit 4B is ready" }'`,
@@ -539,7 +539,7 @@ await weir.approvals.decide('apr_01jf8r4p7e9f1g3h5j7k9m1n3p', {
   },
 
   listLedger: {
-    curl: `curl "https://api.weir.morganwest.me/v1/ledger?correlationId=cor_01jf8r4n2q7r1s5t9v3w7x1y5z&limit=2" \\
+    curl: `curl "https://api.your-domain.example/v1/ledger?correlationId=cor_01jf8r4n2q7r1s5t9v3w7x1y5z&limit=2" \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -613,7 +613,7 @@ const page = await weir.ledger.list({
   },
 
   verifyLedger: {
-    curl: `curl -X POST https://api.weir.morganwest.me/v1/ledger/verify \\
+    curl: `curl -X POST https://api.your-domain.example/v1/ledger/verify \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -636,7 +636,7 @@ if (!result.ok) console.error('Ledger chain broken', result);`,
   },
 
   listContracts: {
-    curl: `curl https://api.weir.morganwest.me/v1/contracts \\
+    curl: `curl https://api.your-domain.example/v1/contracts \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -675,7 +675,7 @@ for (const contract of items) console.log(contract.name, \`v\${contract.version}
   },
 
   listAgents: {
-    curl: `curl https://api.weir.morganwest.me/v1/agents \\
+    curl: `curl https://api.your-domain.example/v1/agents \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -702,7 +702,7 @@ const { items } = await weir.agents.list();`,
   },
 
   listFlows: {
-    curl: `curl "https://api.weir.morganwest.me/v1/flows?status=active" \\
+    curl: `curl "https://api.your-domain.example/v1/flows?status=active" \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -729,7 +729,7 @@ const { items } = await weir.flows.list({ status: 'active' });`,
   },
 
   getMe: {
-    curl: `curl https://api.weir.morganwest.me/v1/me \\
+    curl: `curl https://api.your-domain.example/v1/me \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     response: {
       status: '200 OK',
@@ -751,7 +751,7 @@ const { items } = await weir.flows.list({ status: 'active' });`,
       'With an API key, `credential` is `{ "kind": "api_key", "name", "prefix", "expiresAt" }`, and `person` and `role` are `null`. The [Weir CLI](/docs/cli) calls this for `weir whoami`.',
   },
   getFlow: {
-    curl: `curl https://api.weir.morganwest.me/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m \\
+    curl: `curl https://api.your-domain.example/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -802,7 +802,7 @@ const flow = await weir.flows.get('flw_01jd9x5b7c9d1e3f5g7h9j1k3m');`,
   },
 
   listFlowVersions: {
-    curl: `curl https://api.weir.morganwest.me/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m/versions \\
+    curl: `curl https://api.your-domain.example/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m/versions \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -832,7 +832,7 @@ const { items } = await weir.flows.versions('flw_01jd9x5b7c9d1e3f5g7h9j1k3m');`,
   },
 
   getFlowVersion: {
-    curl: `curl https://api.weir.morganwest.me/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m/versions/5 \\
+    curl: `curl https://api.your-domain.example/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m/versions/5 \\
   -H "Authorization: Bearer $WEIR_API_KEY"`,
     typescript: `${CLIENT}
 
@@ -875,7 +875,7 @@ const live = await weir.flows.version('flw_01jd9x5b7c9d1e3f5g7h9j1k3m', 5);`,
   },
 
   createFlow: {
-    curl: `curl https://api.weir.morganwest.me/v1/flows \\
+    curl: `curl https://api.your-domain.example/v1/flows \\
   -H "Authorization: Bearer $WEIR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -933,7 +933,7 @@ const flow = await weir.flows.create({
   },
 
   validateFlow: {
-    curl: `curl https://api.weir.morganwest.me/v1/flows/validate \\
+    curl: `curl https://api.your-domain.example/v1/flows/validate \\
   -H "Authorization: Bearer $WEIR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d @late-checkout.json`,
@@ -963,7 +963,7 @@ if (!result.ok) console.error(result.errors.map((error) => error.message));`,
   },
 
   saveFlowDraft: {
-    curl: `curl -X PUT https://api.weir.morganwest.me/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m/draft \\
+    curl: `curl -X PUT https://api.your-domain.example/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m/draft \\
   -H "Authorization: Bearer $WEIR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d @late-checkout-draft.json`,
@@ -1010,7 +1010,7 @@ const saved = await weir.flows.saveDraft(current.id, {
   },
 
   publishFlow: {
-    curl: `curl https://api.weir.morganwest.me/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m/publish \\
+    curl: `curl https://api.your-domain.example/v1/flows/flw_01jd9x5b7c9d1e3f5g7h9j1k3m/publish \\
   -H "Authorization: Bearer $WEIR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{ "expectedRevision": 13, "note": "Ask the duty manager for every late checkout." }'`,
@@ -1072,7 +1072,7 @@ T=$(date +%s)
 SIG=$(printf '%s.%s' "$T" "$BODY" \\
   | openssl dgst -sha256 -hmac "$WEIR_WEBHOOK_SECRET" -hex | sed 's/^.* //')
 
-curl https://hooks.weir.morganwest.me/v1/hooks/ws_01jcz4m9a3b7c1d5e9f3g7h1j5/pms-reservations \\
+curl https://hooks.your-domain.example/v1/hooks/ws_01jcz4m9a3b7c1d5e9f3g7h1j5/pms-reservations \\
   -H "Content-Type: application/json" \\
   -H "Weir-Signature: t=$T,v1=$SIG" \\
   --data-raw "$BODY"`,
@@ -1080,7 +1080,7 @@ curl https://hooks.weir.morganwest.me/v1/hooks/ws_01jcz4m9a3b7c1d5e9f3g7h1j5/pms
 
 const body = JSON.stringify({ reservationId: 'HH-24811', site: 'London', status: 'confirmed' });
 
-await fetch('https://hooks.weir.morganwest.me/v1/hooks/ws_01jcz4m9a3b7c1d5e9f3g7h1j5/pms-reservations', {
+await fetch('https://hooks.your-domain.example/v1/hooks/ws_01jcz4m9a3b7c1d5e9f3g7h1j5/pms-reservations', {
   method: 'POST',
   headers: {
     'content-type': 'application/json',
@@ -1105,7 +1105,7 @@ T=$(date +%s)
 SIG=$(printf '%s.%s' "$T" "$BODY" \\
   | openssl dgst -sha256 -hmac "$WEIR_WEBHOOK_SECRET" -hex | sed 's/^.* //')
 
-curl https://hooks.weir.morganwest.me/v1/hooks/ws_01jcz4m9a3b7c1d5e9f3g7h1j5/guest-chat/replies \\
+curl https://hooks.your-domain.example/v1/hooks/ws_01jcz4m9a3b7c1d5e9f3g7h1j5/guest-chat/replies \\
   -H "Content-Type: application/json" \\
   -H "Weir-Signature: t=$T,v1=$SIG" \\
   --data-raw "$BODY"`,
@@ -1133,7 +1133,7 @@ curl https://hooks.weir.morganwest.me/v1/hooks/ws_01jcz4m9a3b7c1d5e9f3g7h1j5/gue
   },
 
   streamLiveUpdates: {
-    curl: `curl -N "https://api.weir.morganwest.me/v1/stream?topics=runs,approvals" \\
+    curl: `curl -N "https://api.your-domain.example/v1/stream?topics=runs,approvals" \\
   -H "Authorization: Bearer $WEIR_API_KEY" \\
   -H "Last-Event-ID: 18440"`,
     response: {

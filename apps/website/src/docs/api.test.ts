@@ -24,7 +24,7 @@ describe('the API reference data', () => {
 
   it('shows the product name, never the working name', () => {
     expect(brand('Conduit-Signature on https://api.conduit.example (urn:conduit:problem:x)')).toBe(
-      'Weir-Signature on https://api.weir.morganwest.me (urn:weir:problem:x)',
+      'Weir-Signature on https://api.your-domain.example (urn:weir:problem:x)',
     );
     const text = JSON.stringify(apiOperations());
     expect(text).not.toMatch(/conduit/i);

@@ -125,7 +125,7 @@ describe('the built docs as Markdown', () => {
 
   it('includes every API operation in the API reference', () => {
     expect(apiMarkdown(SITE).markdown).toMatch(
-      /`POST https:\/\/api\.weir\.morganwest\.me\/v1\/events`/,
+      /`POST https:\/\/api\.your-domain\.example\/v1\/events`/,
     );
   });
 });

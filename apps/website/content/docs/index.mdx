@@ -1,9 +1,9 @@
 export const meta = {
-  description: 'Weir lets AI agents start durable, auditable workflows through typed contracts. Read what Weir is, how its parts fit together, how to get access and where to go next.',
-  updated: '2026-12-14',
+  description: 'Weir lets AI agents start durable, auditable workflows through typed contracts. Read what Weir is, how its parts fit together, how to run it yourself and where to go next.',
+  updated: '2026-12-24',
 };
 
-Weir is a multi-tenant platform where AI agents, your own systems and your team work on the same processes. Weir checks every action before it runs and records it after it does. This page is for anyone new to Weir: it explains what Weir is, how the parts fit together and how to get started.
+Weir is a platform you run on your own server, where AI agents, your own systems and your team work on the same processes. Weir checks every action before it runs and records it after it does. This page is for anyone new to Weir: it explains what Weir is, how the parts fit together and how to get started.
 
 Agents never get a free hand. An agent can make something happen only by calling a **contract** that you have granted it. Every call goes through the same checks as an event from any other source.
 
@@ -75,12 +75,12 @@ The key idea is the loop. A flow can **emit** an event, which goes back through 
 
 You can work with Weir in five ways:
 
-- **The console** at `https://app.weir.morganwest.me` is where you build and operate. The dark rail on the left has four sections; choose one to see its pages in the side panel next to it:
+- **The console** at `https://app.your-domain.example` is where you build and operate. The dark rail on the left has four sections; choose one to see its pages in the side panel next to it:
   - **Operate**: **Approvals** and **Hand-offs** under **Needs you**, then **Overview**, **Runs** and **Events**.
   - **Build**: **Flows**, **Agents**, **Contracts** and **Knowledge**.
   - **Govern**: **Audit ledger** and **Guardrails**.
   - **Platform**: **Developers** and **Settings**.
-- **The HTTP API** at `https://api.weir.morganwest.me/v1` sends events, calls contracts, reads runs and the ledger, decides approvals, and reads, saves and publishes flows. Errors are RFC 9457 problem details. See the [API reference](/api-reference).
+- **The HTTP API** at `https://api.your-domain.example/v1` sends events, calls contracts, reads runs and the ledger, decides approvals, and reads, saves and publishes flows. Errors are RFC 9457 problem details. See the [API reference](/api-reference).
 - **The TypeScript SDK**, `@weirlabs/sdk`, wraps the API with types and retries, follows live updates, and describes flows in code that you can push and publish from CI. See [TypeScript SDK](/docs/typescript-sdk).
 - **The MCP server** exposes each workspace's active contracts as tools to any MCP client. Clients connect by signing in with Weir or with an API key. See [MCP server](/docs/mcp-server).
 - **Inbound webhooks** turn a signed `POST` from another system into an event. See [Webhooks and channels](/docs/webhooks-and-channels).
@@ -89,19 +89,30 @@ Machines use workspace API keys. Each key starts with `cdt_` and has only the sc
 
 ## Get access
 
-Weir runs as a hosted service. Your data is stored in Ireland, in the EU.
+You run Weir yourself. It is source-available and free, with every feature included. Weir is an early preview: see [Install](/install) for the ways to run it today and what your server needs, and [Licence](/licence) for what you can do with it.
 
-If your organisation already uses Weir, ask an Owner or Admin to invite you from **Settings > Members**. If your company has set up SSO, you can sign in with it instead.
+If your organisation already runs Weir, ask an Owner or Admin to invite you from **Settings > Members**. If your company has set up SSO, you can sign in with it instead.
 
-To create a new organisation:
+### Addresses in these docs
 
-1. Go to `https://app.weir.morganwest.me` and click **Create an organisation**.
-1. Complete the four steps of the sign-up form: **Create your account**, **Your organisation**, **Connect model providers** (keys are optional) and **Invite your team** (optional).
-1. Click **Create organisation**. You become the organisation's Owner.
-1. Open the link in the verification email within 24 hours, then sign in.
-1. Set up two-factor authentication. New organisations require it by default; a passkey or SSO sign-in also counts.
+A Weir server uses four addresses under your own domain. These docs write that domain as `your-domain.example`. Replace it with yours:
 
-Your organisation starts with one workspace called **Production**. The first time you open it, the Overview shows four ways to begin:
+| Address | What it serves | When you run from source |
+|---|---|---|
+| `https://app.your-domain.example` | The console | `http://127.0.0.1:3000` |
+| `https://api.your-domain.example` | The HTTP API and live updates | `http://127.0.0.1:3001` |
+| `https://hooks.your-domain.example` | Inbound webhooks | `http://127.0.0.1:3001` |
+| `https://mcp.your-domain.example` | The MCP server | `http://127.0.0.1:3001` |
+
+A copy that runs from source is only on your own computer, so other systems can't send webhooks to it.
+
+### Your first organisation
+
+A copy run from source comes with a sample company, so there is already plenty to look at. The [README](https://github.com/morganzwest/weir#get-started) has the sign-in details. To start with an empty space instead, [create a workspace](/docs/members-and-roles#create-a-workspace).
+
+In a new organisation, two-factor authentication is required by default; a passkey or SSO sign-in also counts.
+
+A new organisation starts with one workspace called **Production**. The first time you open it, the Overview shows four ways to begin:
 
 - **Guided setup** (recommended): walks you through each building block. See [The setup guide](#the-setup-guide).
 - **Start with a sample**: loads a hospitality kit of sample agents, contracts, flows and knowledge, so you only add a model key. Only Owners and Admins see this option.

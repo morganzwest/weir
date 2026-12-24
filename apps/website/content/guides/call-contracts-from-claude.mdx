@@ -41,7 +41,7 @@ To create the key:
 
 To test the key:
 
-1. Open **Developers > MCP server**. It shows this workspace's **Endpoint**, which looks like `https://mcp.weir.morganwest.me/v1/mcp/ws_…`, the **Transport** (Streamable HTTP) and the **Auth**.
+1. Open **Developers > MCP server**. It shows this workspace's **Endpoint**, which looks like `https://mcp.your-domain.example/v1/mcp/ws_…`, the **Transport** (Streamable HTTP) and the **Auth**.
 2. Click the endpoint to copy it.
 3. Click **Test handshake**.
 4. In **API key**, enter the key.
@@ -69,7 +69,7 @@ Add this to `claude_desktop_config.json`, replace `<your API key>` with the key,
       "args": [
         "-y",
         "mcp-remote",
-        "https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb",
+        "https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb",
         "--header",
         "Authorization:${WEIR_AUTH}"
       ],
@@ -87,7 +87,7 @@ Set the key in your shell, then add the server from your project folder. Replace
 
 ```bash
 export WEIR_KEY="cdt_…"
-claude mcp add --transport http weir https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb \
+claude mcp add --transport http weir https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb \
   --header "Authorization: Bearer $WEIR_KEY"
 ```
 
@@ -100,7 +100,7 @@ Any client that speaks Streamable HTTP and can send headers can use the same ser
   "mcpServers": {
     "weir": {
       "type": "http",
-      "url": "https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb",
+      "url": "https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb",
       "headers": { "Authorization": "Bearer ${WEIR_KEY}" }
     }
   }
@@ -121,7 +121,7 @@ To connect with sign-in:
 
 1. Add the server to Claude:
    - **Claude Desktop:** in **Settings**, then **Connectors**, add a custom connector with the endpoint URL.
-   - **Claude Code:** run `claude mcp add --transport http weir https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb`, then run `/mcp` and select **Authenticate**.
+   - **Claude Code:** run `claude mcp add --transport http weir https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9xw3v5c7d1e6g4h2bb`, then run `/mcp` and select **Authenticate**.
 2. In the Weir page that Claude opens in your browser, check that the client's name and the host it returns to are what you expect.
 3. Select the organisation and the workspace.
 4. Click **Allow**.

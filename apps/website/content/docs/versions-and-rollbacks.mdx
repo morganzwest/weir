@@ -184,7 +184,7 @@ Agent saves write `agent.updated` and `agent.permissions` with the values before
 To read these entries, filter the console's **Audit ledger** by entry type, or use the API. This request lists flow publishes:
 
 ```bash
-curl "https://api.weir.morganwest.me/v1/ledger?type=flow.published" \
+curl "https://api.your-domain.example/v1/ledger?type=flow.published" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 

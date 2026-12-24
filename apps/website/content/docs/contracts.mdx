@@ -225,7 +225,7 @@ The following example calls the early check-in contract with an idempotency key,
 <CodeTabs label="Client">
 
 ```bash tab=curl
-curl https://api.weir.morganwest.me/v1/contracts/guest.checkin.early_request \
+curl https://api.your-domain.example/v1/contracts/guest.checkin.early_request \
   -H "Authorization: Bearer $WEIR_API_KEY" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: HH-24811:early-checkin" \
@@ -237,7 +237,7 @@ import { WeirClient } from '@weirlabs/sdk';
 
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY!,
-  baseUrl: 'https://api.weir.morganwest.me',
+  baseUrl: 'https://api.your-domain.example',
 });
 
 const { event, runs } = await weir.contracts.call(

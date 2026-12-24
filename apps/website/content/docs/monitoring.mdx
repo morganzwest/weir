@@ -206,16 +206,16 @@ The following examples find failed runs of one flow, retry them, and cancel a ru
 
 ```bash tab=curl
 # Find failed runs of one flow
-curl "https://api.weir.morganwest.me/v1/runs?status=failed&flowId=flw_01jf3m7d2a…" \
+curl "https://api.your-domain.example/v1/runs?status=failed&flowId=flw_01jf3m7d2a…" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 
 # Retry one from its failed step
-curl -X POST "https://api.weir.morganwest.me/v1/runs/run_01jf9c4w8e…/retry" \
+curl -X POST "https://api.your-domain.example/v1/runs/run_01jf9c4w8e…/retry" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 # {"runId":"run_01jf9c4w8e…","status":"queued"}
 
 # Cancel a run that is stuck waiting
-curl -X POST "https://api.weir.morganwest.me/v1/runs/run_01jf9d1x3b…/cancel" \
+curl -X POST "https://api.your-domain.example/v1/runs/run_01jf9d1x3b…/cancel" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 # {"runId":"run_01jf9d1x3b…","status":"cancelled"}
 ```
@@ -225,7 +225,7 @@ import { WeirClient } from '@weirlabs/sdk';
 
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY!,
-  baseUrl: 'https://api.weir.morganwest.me',
+  baseUrl: 'https://api.your-domain.example',
 });
 
 // Every failed live run of one flow, page by page
@@ -249,7 +249,7 @@ Your own systems can follow the same feed. `GET /v1/stream` is a Server-Sent Eve
 The following command follows run and approval updates:
 
 ```bash
-curl -N "https://api.weir.morganwest.me/v1/stream?topics=runs,approvals" \
+curl -N "https://api.your-domain.example/v1/stream?topics=runs,approvals" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 

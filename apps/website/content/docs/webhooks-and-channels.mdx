@@ -43,10 +43,10 @@ Weir keeps only an encrypted copy and can never show it again. If you lose it, r
 Weir builds the endpoint's address from your workspace ID and a slug made from the name:
 
 ```text
-https://hooks.weir.morganwest.me/v1/hooks/{workspaceId}/{slug}
+https://hooks.your-domain.example/v1/hooks/{workspaceId}/{slug}
 ```
 
-For example, `https://hooks.weir.morganwest.me/v1/hooks/ws_01jf8q2k9m3v7x4c5b6n8p0r2t/housekeeping-app`. The same path is also served on `https://api.weir.morganwest.me`. To copy the address, click it in the **Endpoint** column.
+For example, `https://hooks.your-domain.example/v1/hooks/ws_01jf8q2k9m3v7x4c5b6n8p0r2t/housekeeping-app`. The same path is also served on `https://api.your-domain.example`. To copy the address, click it in the **Endpoint** column.
 
 </Step>
 <Step title="Send a test">
@@ -101,7 +101,7 @@ The following script signs a body and sends it with curl. Replace `SECRET` and `
 
 ```bash title="Send a signed delivery"
 SECRET='whsec_…'   # the endpoint's signing secret
-URL='https://hooks.weir.morganwest.me/v1/hooks/ws_01jf8q2k9m3v7x4c5b6n8p0r2t/housekeeping-app'
+URL='https://hooks.your-domain.example/v1/hooks/ws_01jf8q2k9m3v7x4c5b6n8p0r2t/housekeeping-app'
 BODY='{"deliveryId":"hk-20261208-0042","unit":"London 4B","status":"ready","readyAt":"2026-12-08T10:42:00Z"}'
 TS=$(date +%s)
 SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" -r | cut -d' ' -f1)
@@ -121,7 +121,7 @@ With the [TypeScript SDK](/docs/typescript-sdk), `signWebhook` builds the header
 ```ts title="send-delivery.ts"
 import { signWebhook } from '@weirlabs/sdk';
 
-const url = 'https://hooks.weir.morganwest.me/v1/hooks/ws_01jf8q2k9m3v7x4c5b6n8p0r2t/housekeeping-app';
+const url = 'https://hooks.your-domain.example/v1/hooks/ws_01jf8q2k9m3v7x4c5b6n8p0r2t/housekeeping-app';
 const secret = process.env.WEIR_WEBHOOK_SECRET ?? '';
 
 const body = JSON.stringify({

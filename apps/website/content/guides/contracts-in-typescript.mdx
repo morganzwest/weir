@@ -119,7 +119,7 @@ interface ListResponse {
   error?: { code: number; message: string };
 }
 
-const url = `https://mcp.weir.morganwest.me/v1/mcp/${process.env.WEIR_WORKSPACE_ID}`;
+const url = `https://mcp.your-domain.example/v1/mcp/${process.env.WEIR_WORKSPACE_ID}`;
 const response = await fetch(url, {
   method: 'POST',
   headers: {
@@ -285,7 +285,7 @@ Then wire it into your service:
 
    export const weir = new WeirClient({
      apiKey: process.env.WEIR_API_KEY ?? '',
-     baseUrl: 'https://api.weir.morganwest.me',
+     baseUrl: 'https://api.your-domain.example',
    });
 
    /** Calls a contract with data checked against its generated type. */

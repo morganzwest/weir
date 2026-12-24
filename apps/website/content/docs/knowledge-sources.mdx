@@ -1,6 +1,6 @@
 export const meta = {
   description: 'Give agents and flows your policies and handbooks to read. Upload files or connect a SharePoint site, test what agents retrieve, choose the embedding model, and see what Weir stores.',
-  updated: '2026-12-13',
+  updated: '2026-12-24',
 };
 
 This page explains how to give agents and flows your own documents to answer from, such as house rules, check-in policies, maintenance procedures and staff handbooks. It is for Owners, Admins and Builders who set up knowledge, and for anyone who wants to check what agents read.
@@ -20,7 +20,7 @@ Weir prepares each file in four stages:
 
 1. **Extract.** A parser that runs inside Weir pulls out the file's text. It never fetches anything the file refers to: it doesn't load HTML scripts, styles, images or links, or PDF fonts.
 2. **Chunk.** Weir splits the text at headings first, then packs it into chunks of about 500 tokens. Each chunk repeats the last 60 or so tokens of the one before, so a sentence that crosses a boundary isn't lost. A chunk's title is its heading.
-3. **Embed.** An embedding model turns each chunk (its heading and text together) into a vector. By default this is **Weir (built in)**, a model that runs on Weir's own servers. It needs no API key, costs nothing, and your text never leaves Weir. To use a provider's model instead, see [Choosing the embedding model](#choosing-the-embedding-model).
+3. **Embed.** An embedding model turns each chunk (its heading and text together) into a vector. By default this is **Weir (built in)**, a model that runs on your own server. It needs no API key, costs nothing, and your text never leaves the server. To use a provider's model instead, see [Choosing the embedding model](#choosing-the-embedding-model).
 4. **Retrieve.** When an agent or a step asks a question, Weir searches the chunks in scope in two ways at once: by meaning (vector similarity in Postgres with pgvector) and by words (Postgres full-text search). It then merges the two rankings.
 
 ## Supported files and limits
@@ -164,7 +164,7 @@ If you choose a provider's model and that provider is later disconnected, Weir d
 
 Knowledge still works when Weir can't search by meaning. This happens in two cases:
 
-- **No embedding model is available.** For example, the built-in model is turned off on a self-hosted server and no provider is connected. Weir extracts and chunks files as usual, stores the chunks without vectors (with no embedding tokens and no cost), and marks the files **indexed**. The source shows a **Keyword search** badge.
+- **No embedding model is available.** For example, the built-in model is turned off on your server and no provider is connected. Weir extracts and chunks files as usual, stores the chunks without vectors (with no embedding tokens and no cost), and marks the files **indexed**. The source shows a **Keyword search** badge.
 - **The provider that embedded the chunks is no longer connected.** Those chunks are matched by words only. A **Knowledge lookup** step logs a warning, and the **Test retrieval** card shows a note.
 
 In both cases retrieval returns `mode: keyword`. To restore search by meaning, reconnect the provider or re-index with a model that's available. Once a model is available, a keyword-only source shows **Re-index needed** ("Indexed for keyword search only. Re-index to search it by meaning too."). Weir never re-indexes on its own. Sources indexed before the built-in model arrived on 9 December 2026 also show **Re-index needed**.
@@ -466,8 +466,8 @@ Weir stores the following for knowledge:
 
 Text leaves Weir only in these cases:
 
-- **Indexing.** With the built-in model, nothing leaves Weir: the model runs on Weir's own servers with no internet access. With a provider's model, Weir sends chunk text to that provider with your key. With keyword-only indexing, nothing is sent.
-- **Searching.** Weir embeds the question the same way: on Weir's servers with the built-in model, or with the provider whose model indexed the chunks.
+- **Indexing.** With the built-in model, nothing leaves your server: the model runs there with no internet access. With a provider's model, Weir sends chunk text to that provider with your key. With keyword-only indexing, nothing is sent.
+- **Searching.** Weir embeds the question the same way: on your server with the built-in model, or with the provider whose model indexed the chunks.
 - **Answering.** Retrieved chunk text goes into the prompt sent to the agent's model provider. Masking applies to personal values from the event, not to the text of your documents.
 - **Syncing.** Weir signs in to Microsoft Entra with your app's credentials and reads from Microsoft Graph. It never changes anything in SharePoint.
 

@@ -120,7 +120,7 @@ A refusal is `429` with `Retry-After` in whole seconds. When the gateway's Rate 
 Networks fail, and a retried request must not start a second run. To make a retry safe, send an `Idempotency-Key` header with [Send an event](#publish-event) or [Call a contract](#call-contract). The following request sends a reservation change with a key:
 
 ```bash
-curl https://api.weir.morganwest.me/v1/events \
+curl https://api.your-domain.example/v1/events \
   -H "Authorization: Bearer $WEIR_API_KEY" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: pms-HH-24811-rev-7" \
@@ -174,7 +174,7 @@ For a new flow, use [Create a flow](#create-flow) instead of steps 1 and 3. It a
 The stream leaves out topics your key can't read. Its first message, `ready`, lists the topics you got. The following request follows runs and approvals:
 
 ```bash
-curl -N "https://api.weir.morganwest.me/v1/stream?topics=runs,approvals" \
+curl -N "https://api.your-domain.example/v1/stream?topics=runs,approvals" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 
@@ -186,4 +186,4 @@ The TypeScript SDK's [`stream()`](/docs/typescript-sdk#stream) reads the stream 
 
 ## Versioning
 
-Every path starts with `/v1`, the version of the API that this reference describes. The full description of v1 is an OpenAPI 3.1 document at `GET https://api.weir.morganwest.me/v1/openapi.json`, which needs no key. Use it to generate a client or to import the API into your tools.
+Every path starts with `/v1`, the version of the API that this reference describes. The full description of v1 is an OpenAPI 3.1 document at `GET https://api.your-domain.example/v1/openapi.json`, which needs no key. Use it to generate a client or to import the API into your tools.

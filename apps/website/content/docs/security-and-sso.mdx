@@ -1,6 +1,6 @@
 export const meta = {
   description: 'How people sign in to Weir, how to set up two-factor, SAML single sign-on and SCIM provisioning, and how Weir protects secrets, separates tenants, sandboxes code and checks every event.',
-  updated: '2026-12-13',
+  updated: '2026-12-24',
 };
 
 This page explains how Weir keeps your organisation secure. It is for Owners, Admins and security reviewers. It covers the controls you configure (sign-in, two-factor authentication, single sign-on and provisioning) and the ones Weir applies for you (encryption, tenant isolation, the code sandbox, network protection and guardrails).
@@ -9,7 +9,7 @@ Weir lets AI agents trigger real actions in your business, so its security model
 
 ## Sign-in methods
 
-People sign in to the console at `https://app.weir.morganwest.me` in one of three ways:
+People sign in to the console at `https://app.your-domain.example` in one of three ways:
 
 - **Email and password.** Passwords are 12 to 128 characters and can't be the person's email address. There are no composition rules. Instead, Weir checks every new password against the public list of passwords seen in data breaches. The check sends only the first five characters of the password's SHA-1 hash, so the password never leaves Weir. A new account confirms its email with a link, valid for 24 hours, before it can sign in.
 - **Passkeys.** On the sign-in page, click **Use a passkey** to sign in with a passkey on your device or in your password manager. Weir requires user verification (your fingerprint, face or device PIN) every time, so a passkey counts as two factors on its own. To add or remove passkeys, open **Profile and security** in the account menu.
@@ -100,9 +100,9 @@ To set up single sign-on:
 
    | Value | Format |
    |---|---|
-   | Entity ID | `https://app.weir.morganwest.me/sso/saml/{orgId}` |
-   | Reply (ACS) URL | `https://app.weir.morganwest.me/sso/saml/{orgId}/acs` |
-   | Metadata URL | `https://app.weir.morganwest.me/sso/saml/{orgId}/metadata` |
+   | Entity ID | `https://app.your-domain.example/sso/saml/{orgId}` |
+   | Reply (ACS) URL | `https://app.your-domain.example/sso/saml/{orgId}/acs` |
+   | Metadata URL | `https://app.your-domain.example/sso/saml/{orgId}/metadata` |
 
    `{orgId}` is your organisation's ID (`org_…`).
 5. In your identity provider, create a SAML application with these values, and assign the people who should have access.
@@ -163,7 +163,7 @@ SCIM 2.0 lets your identity provider create, update, suspend and remove Weir mem
 You need the Owner or Admin role. To connect SCIM:
 
 1. In **Settings > Security**, find the **Provisioning (SCIM)** card.
-2. Copy the **SCIM base URL**: `https://api.weir.morganwest.me/scim/v2`.
+2. Copy the **SCIM base URL**: `https://api.your-domain.example/scim/v2`.
 3. Select an expiry (**In 30 days**, **In 90 days**, **In 1 year** or **Never**) and click **Generate token**.
 4. In **Copy your SCIM token now**, copy the token. Weir shows it once.
 5. Paste the base URL and token into your identity provider's provisioning settings.
@@ -273,7 +273,7 @@ The sandbox logs only the outcome, error code and duration of each execution, ne
 
 Weir protects traffic in and out as follows:
 
-- **Encryption in transit**: every Weir host (`app.weir.morganwest.me`, `api.weir.morganwest.me`, `hooks.weir.morganwest.me` and `mcp.weir.morganwest.me`) serves HTTPS only. The API hosts answer JSON only and forbid framing.
+- **Encryption in transit**: every Weir host (`app.your-domain.example`, `api.your-domain.example`, `hooks.your-domain.example` and `mcp.your-domain.example`) serves HTTPS only when you run the production stack. The API hosts answer JSON only and forbid framing.
 - **Outbound requests**: HTTP steps and connections can call only `https://` addresses on the public internet. Weir blocks private, loopback, link-local and cloud metadata addresses after DNS resolution, and pins the connection to the checked address, so a DNS trick can't redirect a request into Weir's own network. Certificates are always verified.
 - **Private certificate authorities**: where an operator runs Weir next to a system that uses its own certificate authority, they can trust that authority for HTTP steps only, with the `WEIR_EGRESS_EXTRA_CA_FILE` setting (a PEM file trusted in addition to the public roots). It never turns certificate checks off and doesn't apply to model providers or anything else.
 - **SharePoint**: [SharePoint knowledge sources](/docs/knowledge-sources#sharepoint-sources) call only `login.microsoftonline.com` and `graph.microsoft.com`, plus one HTTPS link on the site's own `sharepoint.com` host per file download, which Weir follows without its access token.

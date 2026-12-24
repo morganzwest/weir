@@ -297,7 +297,9 @@ export function llmsTxt(
   const updates = pages.filter((p) => p.section === 'Updates');
   return `# Weir
 
-> Weir is a multi-tenant platform where AI agents trigger durable, auditable workflows through typed contracts. Agents act only through contracts you grant; flows run durably with human approvals; every step is recorded on a tamper-evident audit ledger.
+> Weir is a source-available platform you run on your own server, where AI agents trigger durable, auditable workflows through typed contracts. Agents act only through contracts you grant; flows run durably with human approvals; every step is recorded on a tamper-evident audit ledger.
+
+Weir is free to run and has no hosted plan. It is an early preview. Install it: ${site}/install. What the licence allows: ${site}/licence. Source code: https://github.com/morganzwest/weir. Examples write your own domain as \`your-domain.example\`.
 
 Every page below is Markdown. To get any docs page as Markdown, add \`.md\` to its URL (for example ${site}/docs/quickstart.md), or request it with the header \`Accept: text/markdown\`. All pages in one file: ${site}/llms-full.txt.
 

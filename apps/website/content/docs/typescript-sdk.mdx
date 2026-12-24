@@ -80,7 +80,7 @@ if (!apiKey) throw new Error('Set WEIR_API_KEY to a Weir API key.');
 
 export const weir = new WeirClient({
   apiKey,
-  baseUrl: 'https://api.weir.morganwest.me',
+  baseUrl: 'https://api.your-domain.example',
 });
 ```
 
@@ -93,7 +93,7 @@ The `WeirClient` constructor takes these options:
 | Option | Type | Default | What it does |
 |---|---|---|---|
 | `apiKey` | `string` | Required | A workspace API key (`cdt_…`), sent as `Authorization: Bearer` on every request. |
-| `baseUrl` | `string` | Required | The API origin, `https://api.weir.morganwest.me`. |
+| `baseUrl` | `string` | Required | The API origin, `https://api.your-domain.example`. |
 | `maxRetries` | `number` | `2` | Retries after a `429` or `503`, so at most three attempts. `0` turns retries off. |
 | `maxRetryDelayMs` | `number` | `30000` | The longest wait between two attempts, in milliseconds. |
 | `timeoutMs` | `number` | `30000` | The timeout of each attempt, in milliseconds. |
@@ -1109,7 +1109,7 @@ Limited responses carry the `RateLimit-Limit`, `RateLimit-Remaining`, and `RateL
 
 ## Webhook signatures
 
-Weir's inbound webhooks (`https://hooks.weir.morganwest.me/v1/hooks/{workspaceId}/{slug}`) accept deliveries signed with the endpoint's secret. The signature travels in the `Weir-Signature` header as `t=<unix seconds>,v1=<hex>`. It's an HMAC-SHA256 of the timestamp, a full stop, and the raw body.
+Weir's inbound webhooks (`https://hooks.your-domain.example/v1/hooks/{workspaceId}/{slug}`) accept deliveries signed with the endpoint's secret. The signature travels in the `Weir-Signature` header as `t=<unix seconds>,v1=<hex>`. It's an HMAC-SHA256 of the timestamp, a full stop, and the raw body.
 
 The SDK signs and verifies with Web Crypto, so the helpers work in every runtime the SDK supports. To create webhook endpoints, see [Webhooks and channels](/docs/webhooks-and-channels).
 
@@ -1129,7 +1129,7 @@ import { SIGNATURE_HEADER, signWebhook } from '@weirlabs/sdk';
 const body = JSON.stringify({ reservationId: 'HH-24811', status: 'checked_out' });
 const signature = await signWebhook(process.env.WEIR_WEBHOOK_SECRET ?? '', body);
 
-await fetch('https://hooks.weir.morganwest.me/v1/hooks/ws_01jf8q2k9m3n4p5q6r7s8t9v0w/pms-checkout', {
+await fetch('https://hooks.your-domain.example/v1/hooks/ws_01jf8q2k9m3n4p5q6r7s8t9v0w/pms-checkout', {
   method: 'POST',
   headers: { 'content-type': 'application/json', [SIGNATURE_HEADER]: signature },
   body,
@@ -1398,7 +1398,7 @@ import { type Flow, WeirClient } from '@weirlabs/sdk';
 const publish = process.argv.includes('--publish');
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY ?? '',
-  baseUrl: 'https://api.weir.morganwest.me',
+  baseUrl: 'https://api.your-domain.example',
 });
 
 const files = (await readdir('flows')).filter((file) => file.endsWith('.ts'));

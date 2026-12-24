@@ -75,7 +75,7 @@ To create an endpoint:
 3. In **Publishes event**, enter the event name, for example `pms.booking.created`.
 4. Click **Create endpoint**.
 5. Copy the signing secret. It starts with `whsec_`, is shown once, and is stored encrypted.
-6. Copy the endpoint URL from the **Endpoint** column. It has the form `https://hooks.weir.morganwest.me/v1/hooks/{workspaceId}/{slug}`, where the slug comes from the name.
+6. Copy the endpoint URL from the **Endpoint** column. It has the form `https://hooks.your-domain.example/v1/hooks/{workspaceId}/{slug}`, where the slug comes from the name.
 
 ### Sign a delivery
 
@@ -88,7 +88,7 @@ BODY='{"reservationId":"HH-24811","unit":"London 4.12","arrival":"2026-12-12","d
 TS=$(date +%s)
 SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$WEIR_WEBHOOK_SECRET" | sed 's/^.* //')
 
-curl -X POST "https://hooks.weir.morganwest.me/v1/hooks/$WEIR_WORKSPACE_ID/pms-booking-created" \
+curl -X POST "https://hooks.your-domain.example/v1/hooks/$WEIR_WORKSPACE_ID/pms-booking-created" \
   -H "Content-Type: application/json" \
   -H "Weir-Signature: t=$TS,v1=$SIG" \
   --data "$BODY"
