@@ -183,7 +183,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1536m
+          memory: 1280m
           cpus: "2.0"
     logging: *logging
     restart: always
