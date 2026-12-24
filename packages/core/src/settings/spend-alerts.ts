@@ -1,6 +1,6 @@
 // Spend alerts (SPEC FR-47, FR-102, D-284): rules on a workspace or one agent that tell owners and
 // admins when spend today or this month reaches an amount, or an agent's spend today reaches a
-// share of its daily budget. Owners and admins manage them on Settings > Billing and usage
+// share of its daily budget. Owners and admins manage them on Settings > Usage and spend
 // (`org:update`); every member sees them. Each change is written to the ledger in the rule's
 // workspace chain; summaries name the agent or workspace, never a person (D-95).
 //
@@ -235,7 +235,7 @@ export interface SpendAlertsView {
 const scopeName = (scope: Scope | undefined): string =>
   scope?.agentName ?? scope?.workspaceName ?? 'Unknown workspace';
 
-/** Settings > Billing and usage, Spend alerts, with what a rule may watch. Every member may read them. */
+/** Settings > Usage and spend, Spend alerts, with what a rule may watch. Every member may read them. */
 export async function listSpendAlerts(
   actor: SettingsActor,
   deps: SettingsDeps = {},

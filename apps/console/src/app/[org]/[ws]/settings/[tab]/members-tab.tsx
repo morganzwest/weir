@@ -387,7 +387,7 @@ export function MembersTab({ params, view, canManage, isOwner, now, timeZone }: 
         onOpenChange={(open) => !open && setPending(null)}
         busy={busy}
         title={`Make ${pending?.kind === 'owner' ? pending.member.name : ''} an owner?`}
-        description="Owners manage billing and exports and can change or remove other owners, including you."
+        description="Owners can request full exports and change or remove other owners, including you."
         confirm="Make owner"
         onConfirm={() => void confirmPending()}
       />

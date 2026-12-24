@@ -14,7 +14,6 @@ import {
   listMemberOrganisations,
   listOrganisationWorkspaces,
 } from '@weir/core';
-import { orgPlanLabel } from '@weir/schemas';
 import { cookies, headers } from 'next/headers';
 import { Suspense } from 'react';
 import { ConversationDrawerHost } from '../../../components/conversation/conversation-drawer';
@@ -70,12 +69,11 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
       email: ctx.user.email,
       twoFactorEnabled: ctx.user.twoFactorEnabled === true,
     },
-    org: { slug: ctx.org.slug, name: ctx.org.name, plan: orgPlanLabel(ctx.org.plan) },
+    org: { slug: ctx.org.slug, name: ctx.org.name },
     workspace: { id: ctx.workspace.id, name: ctx.workspace.name },
     organisations: organisations.map((org) => ({
       slug: org.slug,
       name: org.name,
-      plan: orgPlanLabel(org.plan),
     })),
     workspaces: workspaces.map((ws) => ({ id: ws.id, name: ws.name })),
     isMac: isApplePlatform(

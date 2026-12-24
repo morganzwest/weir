@@ -1,7 +1,7 @@
 'use server';
 
-// Settings server actions (T7.9, SPEC FR-04, FR-120, D-159): General, Workspaces, Billing and
-// Data and privacy. Each re-reads the tenant context from the session (D-88) and calls the
+// Settings server actions (T7.9, SPEC FR-04, FR-120, D-159): General, Workspaces and Data
+// and privacy. Each re-reads the tenant context from the session (D-88) and calls the
 // @weir/core service, which authorises, validates and runs in withTenant(). Domain errors
 // become `{ ok: false, code, error }`; nothing else about them reaches the browser.
 
@@ -12,7 +12,6 @@ import {
   type OrgGeneral,
   renameWorkspace,
   requestOrgExport,
-  requestPlanChange,
   restoreWorkspace,
   type SettingsActor,
   updateOrgGeneral,
@@ -118,16 +117,6 @@ export async function restoreWorkspaceAction(
 ): Promise<SettingsActionResult<null>> {
   return run('restore_workspace', params, async (actor) => {
     await restoreWorkspace(actor, typeof workspaceId === 'string' ? workspaceId : '');
-    return null;
-  });
-}
-
-export async function requestPlanChangeAction(
-  params: TenantParams,
-  input: unknown,
-): Promise<SettingsActionResult<null>> {
-  return run('plan_request', params, async (actor) => {
-    await requestPlanChange(actor, input);
     return null;
   });
 }

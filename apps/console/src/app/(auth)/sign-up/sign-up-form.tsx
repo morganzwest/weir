@@ -1,8 +1,7 @@
 'use client';
 
-// The sign-up wizard (FR-01, auth.md §7, D-163): 1 account, 2 organisation (region fixed to the
-// Ireland (EU) and shown read-only, D-01, D-337; the slug is derived, D-02), 3 model providers with optional keys,
-// 4 teammates to invite as Builders (no sample organisation, D-35). Values persist between steps;
+// The sign-up wizard (FR-01, auth.md §7, D-163): 1 account, 2 organisation (the slug is derived,
+// D-02), 3 model providers with optional keys, 4 teammates to invite as Builders (no sample organisation, D-35). Values persist between steps;
 // "Back" clears errors; errors are inline and focus moves to the first invalid field. Nothing is
 // created until "Create organisation"; a key the provider rejects brings the wizard back to step 3.
 
@@ -141,9 +140,9 @@ function TermsDialog() {
         <DialogHeader>
           <DialogTitle>Terms and data processing</DialogTitle>
           <DialogDescription>
-            Your organisation’s data, prompts and ledger entries are processed and stored in
-            Ireland, in the EU, encrypted at rest, and never used to train models. Model providers
-            are your own sub-processors under your keys.
+            Your organisation’s data, prompts and ledger entries are stored on this Weir server and
+            never used to train models. Model providers process prompts under your own keys and
+            their terms.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -309,8 +308,7 @@ export function SignUpForm() {
       : step === 2
         ? {
             title: 'Your organisation',
-            subtitle:
-              'Each organisation is an isolated tenant with its own data, keys and billing.',
+            subtitle: 'Each organisation is an isolated tenant with its own data and keys.',
           }
         : step === 3
           ? {
@@ -397,18 +395,10 @@ export function SignUpForm() {
             />
             <dl className="mb-5 rounded-xl border px-3.5 py-2.5 text-sm">
               <div className="flex justify-between gap-3">
-                <dt className="text-muted-foreground">Data region</dt>
-                <dd>Ireland (EU)</dd>
-              </div>
-              <div className="mt-1 flex justify-between gap-3">
                 <dt className="text-muted-foreground">First workspace</dt>
                 <dd>Production</dd>
               </div>
             </dl>
-            <p className="-mt-3 mb-5 text-muted-foreground text-xs">
-              Weir stores your data in Ireland, in the EU. Model providers you connect may process
-              prompts outside the EU.
-            </p>
           </>
         ) : step === 3 ? (
           <fieldset className="mb-5">

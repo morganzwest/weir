@@ -49,9 +49,9 @@ import { listMemberOrganisations } from '../identity/switcher';
 import { type SeededKnowledgeSource, seedSampleKnowledge } from '../knowledge/sample-sources';
 import { connectProvider, type ProviderKeyTesters } from '../providers/manage';
 import { type SeededApiKey, seedSampleApiKeys } from './sample-api-keys';
-import { seedSampleBilling } from './sample-billing';
 import { type SeededMember, seedSampleMembers } from './sample-members';
 import { seedSampleSpend } from './sample-spend';
+import { seedSampleUsage } from './sample-usage';
 import { ensureTrafficCredentials, type TrafficCredentials } from './traffic-credentials';
 
 /** Postgres unique_violation (23505), found on the error or its causes. */
@@ -264,7 +264,7 @@ export async function seedReferenceTenant(
   const actor = ownerActor(owner.userId);
   const orgCtx: TenantCtx = { orgId: owner.orgId, workspaceIds: [], userId: owner.userId, actor };
 
-  // Organisation: prototype slug and plan, owner's email verified so they can sign in.
+  // Organisation: prototype slug, owner's email verified so they can sign in.
   const slug = await withTenant(orgCtx, async (tx) => {
     await tx
       .update(schema.users)
@@ -276,7 +276,6 @@ export async function seedReferenceTenant(
         // The demo owner has no authenticator, so the demo tenant runs without "Require
         // two-factor"; turn it on in Settings > General to see enforcement (D-160).
         .set({
-          plan: 'enterprise',
           requireMfa: false,
           ...(withSlug ? { slug: REFERENCE_TENANT.slug } : {}),
         })
@@ -353,8 +352,8 @@ export async function seedReferenceTenant(
     primaryWorkspaceId: workspaceIds.arvel,
     ...(options.sealTwoFactor ? { sealTwoFactor: options.sealTwoFactor } : {}),
   });
-  // Billing and usage (D-200): the prototype's usage this month and its three paid invoices.
-  await seedSampleBilling(tenant, owner.orgId, new Date());
+  // Usage and spend (D-200): the prototype's usage this month.
+  await seedSampleUsage(tenant, owner.orgId, new Date());
 
   // Connections (D-17, D-106): the credential is a random placeholder, sealed by the vault.
   const ensureConnection = async (

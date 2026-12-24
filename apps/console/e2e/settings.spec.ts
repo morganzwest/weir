@@ -1,12 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, expect, type Page, test } from '@playwright/test';
-import { addInvoice, setUsage } from './db-fixtures';
+import { setUsage } from './db-fixtures';
 import { linkFromEmail } from './mailpit';
 
-// BUILD_PLAN T7.9: Settings > General, Workspaces, Billing and usage, Data and privacy (FR-04,
+// BUILD_PLAN T7.9: Settings > General, Workspaces, Usage and spend, Data and privacy (FR-04,
 // FR-120, prototype gov-pages §4, D-159). An owner saves the organisation name and time zone,
 // creates, renames, archives (typed confirmation) and restores a workspace, sees usage and
-// invoices, asks to change plan and requests the organisation export. Keyboard for the forms; axe
+// requests the organisation export. Keyboard for the forms; axe
 // in light and dark at 1440 px and 360 px on every tab. Needs the dev stack (see live.spec.ts).
 
 const PASSWORD = 'correct horse battery staple';
@@ -110,7 +110,8 @@ test.describe('settings', () => {
     await expect(form.getByRole('textbox', { name: 'URL' })).toHaveValue(
       `app.weir.morganwest.me/${account.slug}`,
     );
-    await expect(form.getByRole('textbox', { name: 'Data region' })).toHaveValue('Ireland (EU)');
+    // WEIR_DATA_REGION is unset here, so Weir makes no claim about it.
+    await expect(form.getByRole('textbox', { name: 'Data region' })).toHaveCount(0);
     await expect(form.getByRole('textbox', { name: 'Currency' })).toHaveValue(
       'Pound sterling (GBP)',
     );
@@ -213,35 +214,20 @@ test.describe('settings', () => {
     await expect(page.getByRole('region', { name: 'Archived' })).toHaveCount(0, SLOW);
   });
 
-  test('Billing and usage: usage, plan request and invoices', async () => {
+  test('Usage and spend: this month’s usage, with no plan or invoices', async () => {
     await page.goto(`${account.base}/settings/billing`);
     await hydrated(page);
-    await expect(page.getByRole('heading', { name: 'Trial plan' })).toBeVisible();
     await expect(
       page.getByText('Usage is counted nightly. Figures appear after the first count.'),
     ).toBeVisible();
-    await expect(page.getByText('No invoices yet')).toBeVisible();
+    await expect(page.getByText(/\b(plan|invoices?)\b/i)).toHaveCount(0);
 
     setUsage(account.slug, 1234, 56);
-    addInvoice(account.slug, `INV-${unique().toUpperCase()}`, 184_000);
     await page.reload();
     await hydrated(page);
-    const usage = page.getByRole('definition').filter({ hasText: '1,234' });
-    await expect(usage).toBeVisible(SLOW);
+    await expect(page.getByRole('definition').filter({ hasText: '1,234' })).toBeVisible(SLOW);
     await expect(page.getByText('3.2 MB')).toBeVisible();
-    await expect(page.getByRole('cell', { name: '£1,840.00' })).toBeVisible();
-    await expect(page.getByRole('cell', { name: 'Paid' })).toBeVisible();
     await axeEverywhere(page);
-
-    await page.getByRole('button', { name: 'Change plan' }).press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Talk to us about your plan' });
-    await expect(dialog.getByRole('radio', { name: /Business/ })).toBeChecked();
-    await expectNoAxeViolations(page);
-    await dialog.getByRole('radio', { name: /Team/ }).check();
-    await dialog.getByRole('button', { name: 'Send request' }).press('Enter');
-    await expect(page.getByText('Request sent')).toBeVisible(SLOW);
-    await page.reload();
-    await expect(page.getByText(/Change to Team requested on/)).toBeVisible(SLOW);
   });
 
   test('Data and privacy: links and the organisation export request', async () => {
@@ -257,7 +243,7 @@ test.describe('settings', () => {
 
     await page.getByRole('button', { name: 'Request export' }).press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Request a full export?' });
-    await expect(dialog).toContainText('Owners get a download link by email within 24 hours.');
+    await expect(dialog).toContainText('This records a request for whoever runs your Weir server.');
     await expectNoAxeViolations(page);
     await dialog.getByRole('button', { name: 'Request export' }).press('Enter');
     await expect(page.getByText('Export requested')).toBeVisible(SLOW);

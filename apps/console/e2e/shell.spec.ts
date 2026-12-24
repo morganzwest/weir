@@ -207,7 +207,7 @@ test.describe('app shell', () => {
       'Members',
       'Security',
       'Model providers',
-      'Billing and usage',
+      'Usage and spend',
       'Data and privacy',
       'Profile',
     ]);

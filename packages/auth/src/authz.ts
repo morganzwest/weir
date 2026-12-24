@@ -29,7 +29,7 @@ export const statements = {
   api_keys: ['manage'],
   // D-159: workspaces (create, rename, archive), organisation settings and the full export.
   workspaces: ['manage'],
-  org: ['delete', 'plan', 'update', 'export'],
+  org: ['delete', 'update', 'export'],
 } as const;
 
 type Statements = typeof statements;
@@ -77,7 +77,7 @@ export const roles = {
   owner: ac.newRole({
     ...administer,
     organization: ['update', 'delete'],
-    org: ['delete', 'plan', 'update', 'export'],
+    org: ['delete', 'update', 'export'],
   }),
   admin: ac.newRole(administer),
   builder: ac.newRole(build),

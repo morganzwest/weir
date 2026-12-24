@@ -31,17 +31,17 @@ import { saveOrgGeneralAction } from '../../../../../actions/settings';
 import { syncGeneralForm } from '../../../../../lib/settings/general-sync';
 import { FieldError } from '../../contracts/_components/field-error';
 
-// The stored region id stays `uk` (D-01); the host is in Ireland (D-337).
-const REGION_LABELS: Record<string, string> = { uk: 'Ireland (EU)' };
 const CURRENCY_LABELS: Record<string, string> = { GBP: 'Pound sterling (GBP)' };
 
 export interface GeneralTabProps {
   params: { org: string; ws: string };
   initial: OrgGeneral;
   canEdit: boolean;
+  /** From WEIR_DATA_REGION; the field is left out when the install does not set it. */
+  dataRegion: string | undefined;
 }
 
-export function GeneralTab({ params, initial, canEdit }: GeneralTabProps) {
+export function GeneralTab({ params, initial, canEdit, dataRegion }: GeneralTabProps) {
   const router = useRouter();
   const base = useId();
   const id = (key: string) => `${base}-${key}`;
@@ -137,22 +137,24 @@ export function GeneralTab({ params, initial, canEdit }: GeneralTabProps) {
               aria-describedby={`${id('url')}-hint`}
             />
             <p id={`${id('url')}-hint`} className="text-muted-foreground text-xs">
-              Contact support to change.
+              Set when the organisation was created. It cannot be changed.
             </p>
           </div>
-          <div className="grid content-start gap-1.5">
-            <Label htmlFor={id('region')}>Data region</Label>
-            <Input
-              id={id('region')}
-              value={REGION_LABELS[general.region] ?? general.region}
-              readOnly
-              aria-describedby={`${id('region')}-hint`}
-            />
-            <p id={`${id('region')}-hint`} className="text-muted-foreground text-xs">
-              Weir stores your data in Ireland, in the EU. Model providers you connect may process
-              prompts outside the EU.
-            </p>
-          </div>
+          {dataRegion ? (
+            <div className="grid content-start gap-1.5">
+              <Label htmlFor={id('region')}>Data region</Label>
+              <Input
+                id={id('region')}
+                value={dataRegion}
+                readOnly
+                aria-describedby={`${id('region')}-hint`}
+              />
+              <p id={`${id('region')}-hint`} className="text-muted-foreground text-xs">
+                Set by whoever runs this server. Model providers you connect may process prompts
+                elsewhere.
+              </p>
+            </div>
+          ) : null}
           <div className="grid content-start gap-1.5">
             <Label htmlFor={id('timeZone')}>Time zone</Label>
             <Select
@@ -188,7 +190,7 @@ export function GeneralTab({ params, initial, canEdit }: GeneralTabProps) {
               aria-describedby={`${id('currency')}-hint`}
             />
             <p id={`${id('currency')}-hint`} className="text-muted-foreground text-xs">
-              Agent budgets, model costs and invoices use this currency.
+              Agent budgets and model costs use this currency.
             </p>
           </div>
         </CardContent>

@@ -76,7 +76,7 @@ export function WorkspaceSwitcher({ data, collapsed }: { data: ShellData; collap
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger
           ref={setTrigger}
-          title={`${workspace.name}, ${org.name} · ${org.plan}`}
+          title={`${workspace.name}, ${org.name}`}
           className={cn(
             'flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar data-[state=open]:bg-sidebar-accent',
             collapsed && 'justify-center px-0',
@@ -90,9 +90,7 @@ export function WorkspaceSwitcher({ data, collapsed }: { data: ShellData; collap
           </span>
           <span className={cn('min-w-0 flex-1', collapsed && 'sr-only')}>
             <span className="block truncate font-semibold text-sm">{workspace.name}</span>
-            <span className="block truncate text-muted-foreground text-xs">
-              {org.name} · {org.plan}
-            </span>
+            <span className="block truncate text-muted-foreground text-xs">{org.name}</span>
           </span>
           {/* Named by its visible text plus the action (WCAG 2.5.3, prototype aria-label). */}
           <span className="sr-only">Switch workspace or organisation</span>
@@ -122,12 +120,8 @@ export function WorkspaceSwitcher({ data, collapsed }: { data: ShellData; collap
               key={item.slug}
               onSelect={() => switchOrganisation(item.slug, item.name)}
             >
-              <Building2 aria-hidden="true" className="self-start mt-0.5" />
-              {/* The plan on its own line, so a long organisation name never hides it. */}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">{item.name}</span>
-                <span className="block truncate text-muted-foreground text-xs">{item.plan}</span>
-              </span>
+              <Building2 aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate">{item.name}</span>
               {item.slug === org.slug && <Current className="flex-none" />}
             </DropdownMenuItem>
           ))}

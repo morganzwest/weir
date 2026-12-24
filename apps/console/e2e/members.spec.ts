@@ -75,7 +75,6 @@ async function signUpWithWizard(page: Page, options: { invite?: string; axe?: bo
   await expect(page.getByText('Enter your organisation name.')).toBeVisible();
   await expect(page.getByLabel('Organisation name')).toBeFocused();
   await page.getByLabel('Organisation name').fill(organisation);
-  await expect(page.getByText('Ireland (EU)')).toBeVisible();
   if (options.axe) await expectNoAxeViolations(page, 'wizard step 2');
   await page.getByRole('button', { name: 'Continue' }).click();
 

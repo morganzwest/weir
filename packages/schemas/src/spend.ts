@@ -1,4 +1,4 @@
-// Spend dashboard, spend alerts and invoice downloads (SPEC FR-47, FR-102, FR-120; D-159,
+// Spend dashboard and spend alerts (SPEC FR-47, FR-102, FR-120; D-159,
 // D-283 to D-285). Shared by @weir/core (validation, the daily spend roll-up, the alert check) and
 // apps/console (filters, forms, copy).
 //
@@ -124,7 +124,6 @@ export const SPEND_COPY = {
   percent: 'Enter a percentage from 1 to 100.',
   percentNeedsAgent: 'A share of a daily budget needs an agent. Choose one.',
   tooMany: 'A workspace can have at most 50 spend alerts. Delete one first.',
-  invoiceNotFound: 'Invoice not found.',
 } as const;
 
 const amountSchema = z
@@ -245,9 +244,3 @@ export const microToPence = (microPence: number): number =>
 /** `£12.30` from micro-pence. */
 export const formatMicroPenceAsPounds = (microPence: number): string =>
   formatPence(microToPence(microPence));
-
-// ---------------------------------------------------------------------------------------------
-// Invoices
-
-/** An invoice number as finance records it (`recordInvoiceSchema`). */
-export const invoiceNumberSchema = z.string().regex(/^[A-Z0-9][A-Z0-9-]{2,39}$/);

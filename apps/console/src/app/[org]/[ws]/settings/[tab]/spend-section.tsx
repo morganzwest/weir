@@ -1,6 +1,6 @@
 'use client';
 
-// Settings > Billing and usage, Model spend (SPEC FR-47, FR-102, FR-120, D-283): spend per
+// Settings > Usage and spend, Model spend (SPEC FR-47, FR-102, FR-120, D-283): spend per
 // workspace (or per agent within one) by day over 30 or 90 days, agent turns against flow agent
 // steps, top agents, and cost by provider and model. Amounts are pounds; days are calendar days in
 // the organisation's time zone. Every chart has a legend and a "Show as a table" view, so nothing

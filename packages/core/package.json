@@ -16,7 +16,6 @@
     "key:create": "node --env-file-if-exists=../../.env --import tsx scripts/create-api-key.ts",
     "db:seed": "node --env-file-if-exists=../../.env --import tsx scripts/seed.ts",
     "vault:rewrap": "node --env-file-if-exists=../../.env --import tsx scripts/vault-rewrap.ts",
-    "invoice:record": "node --env-file-if-exists=../../.env --import tsx scripts/record-invoice.ts",
     "ops:requests": "node --env-file-if-exists=../../.env --import tsx scripts/ops-requests.ts",
     "load:setup": "node --env-file-if-exists=../../.env --import tsx scripts/load-setup.ts"
   },

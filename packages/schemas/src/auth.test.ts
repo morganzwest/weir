@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AUTH_COPY,
   isReservedSlug,
-  ORG_PLANS,
   ORG_ROLES,
-  orgPlanLabel,
   orgSlugCandidates,
   passwordIssue,
   RESERVED_SLUGS,
@@ -172,17 +170,6 @@ describe('resetPasswordSchema', () => {
 describe('ORG_ROLES', () => {
   it('lists the SPEC §2 roles from most to least privileged', () => {
     expect(ORG_ROLES).toEqual(['owner', 'admin', 'builder', 'approver', 'viewer']);
-  });
-});
-
-describe('organisation plans (D-42)', () => {
-  it('matches the organisations.plan check constraint', () => {
-    expect(ORG_PLANS).toEqual(['trial', 'team', 'business', 'enterprise']);
-  });
-
-  it('labels each plan in sentence case and passes unknown values through', () => {
-    expect(ORG_PLANS.map(orgPlanLabel)).toEqual(['Trial', 'Team', 'Business', 'Enterprise']);
-    expect(orgPlanLabel('legacy')).toBe('legacy');
   });
 });
 

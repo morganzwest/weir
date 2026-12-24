@@ -17,23 +17,6 @@ export const ORG_ROLE_LABELS: Record<OrgRole, string> = {
   viewer: 'Viewer',
 };
 
-/** Organisation plans (D-42, `organisations.plan`). */
-export const ORG_PLANS = ['trial', 'team', 'business', 'enterprise'] as const;
-export type OrgPlan = (typeof ORG_PLANS)[number];
-
-/** Display labels for plans, as the workspace switcher shows them (prototype shell §2.1). */
-export const ORG_PLAN_LABELS: Record<OrgPlan, string> = {
-  trial: 'Trial',
-  team: 'Team',
-  business: 'Business',
-  enterprise: 'Enterprise',
-};
-
-/** The plan's label; an unknown value (not allowed by the check constraint) shows as-is. */
-export function orgPlanLabel(plan: string): string {
-  return (ORG_PLANS as readonly string[]).includes(plan) ? ORG_PLAN_LABELS[plan as OrgPlan] : plan;
-}
-
 /** Membership states (SPEC §10 `members.status`). Invites arrive in T7.5. */
 export const MEMBER_STATUSES = ['active', 'invited', 'suspended'] as const;
 export type MemberStatus = (typeof MEMBER_STATUSES)[number];

@@ -86,7 +86,7 @@ export function spendViewHref(
   base: string,
   view: { days: number; workspaceId: string | null },
 ): string {
-  // D-338: the Model spend tab of Billing and usage.
+  // D-338: the Model spend tab of Usage and spend.
   const query = new URLSearchParams({ view: 'spend' });
   if (view.days !== 30) query.set('range', String(view.days));
   if (view.workspaceId) query.set('workspace', view.workspaceId);

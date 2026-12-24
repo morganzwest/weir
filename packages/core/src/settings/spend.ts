@@ -243,7 +243,7 @@ export async function orgTimeZone(tx: Tx, orgId: OrgId): Promise<string> {
 }
 
 /**
- * Settings > Billing and usage, Spend (D-283). Every member may read it, as the usage meters.
+ * Settings > Usage and spend, Spend (D-283). Every member may read it, as the usage meters.
  * `input` is `{ days, workspaceId }` (`spendDashboardQuerySchema`); a workspace outside the
  * organisation shows every workspace.
  */
