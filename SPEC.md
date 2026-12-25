@@ -10,7 +10,7 @@ Requirement IDs (`FR-xx`, `NFR-xx`, `SEC-xx`) are stable. Reference them in comm
 
 ## 1. Purpose
 
-Weir is a multi-tenant SaaS platform for **event-driven, auditable automation where AI agents are first-class participants**.
+Weir is a source-available, self-hosted platform for **event-driven, auditable automation where AI agents are first-class participants**. Each install serves one organisation; tenant isolation is still enforced throughout.
 
 - Agents, systems and people publish **events**.
 - A **gateway** validates every event (schema, permission, risk, hops, idempotency, budget) before anything runs.
@@ -25,7 +25,7 @@ The reference interactive prototype ("Weir" artifact) defines the intended UX. S
 
 | Persona | Typical tasks | Role |
 |---|---|---|
-| Platform owner | Tenant setup, billing contact, SSO, keys | Owner |
+| Platform owner | Server set-up, SSO, keys | Owner |
 | Administrator | Members, providers, guardrails, retention | Admin |
 | Builder | Agents, contracts, flows, knowledge, testing | Builder |
 | Approver (e.g. duty manager, finance) | Decide approvals | Approver |
@@ -46,7 +46,7 @@ The reference interactive prototype ("Weir" artifact) defines the intended UX. S
 | DSAR export and redaction | ✓ | ✓ | | | |
 | Members, roles, SSO, SCIM | ✓ | ✓ | | | |
 | Model provider keys, API keys | ✓ | ✓ | | | |
-| Delete organisation, change plan | ✓ | | | | |
+| Delete organisation | ✓ | | | | |
 
 Approvals can be narrowed further per approval node (`role` and optional named approver group).
 
@@ -54,7 +54,7 @@ Approvals can be narrowed further per approval node (`role` and optional named a
 
 | Term | Definition |
 |---|---|
-| Organisation (tenant) | Isolated customer account. Owns members, providers, billing. |
+| Organisation (tenant) | The company that runs the install, and the isolation boundary for all its data. Owns members and providers. |
 | Workspace | Isolation unit inside an organisation (for example one per brand). Owns agents, contracts, flows, knowledge, events, runs, ledger chain, policies, API keys, webhooks. |
 | Event | Immutable, typed message on the bus. |
 | Contract | Named, versioned, JSON-schema-typed process that agents and clients may call. Calling it publishes an event with the contract's name. |
@@ -72,9 +72,9 @@ Approvals can be narrowed further per approval node (`role` and optional named a
 
 ### 4.1 Tenancy and workspaces
 
-- **FR-01** Self-serve sign-up creates a user, an organisation (name, unique slug, data region) and a first workspace "Production".
+- **FR-01** An install has one organisation. The first person opens a one-time set-up link and creates their Owner account, the organisation (name, unique slug) and a first workspace "Production". The link stops working once an organisation exists. Everyone else joins by invitation, SSO or SCIM.
 - **FR-02** An organisation has 1..n workspaces. Every tenant-owned row carries `org_id`; every workspace-owned row also carries `workspace_id`.
-- **FR-03** Users can belong to several organisations and switch between them and their workspaces from the sidebar switcher.
+- **FR-03** Users switch between their workspaces from the sidebar switcher. On an install that already has several organisations, they can switch between those too.
 - **FR-04** Creating a workspace optionally copies guardrail policies from the current workspace.
 - **FR-05** An empty workspace shows the onboarding checklist (connect provider, create agent, publish contract, publish flow, send event, invite team), each item computed from real data.
 
@@ -205,7 +205,7 @@ Approvals can be narrowed further per approval node (`role` and optional named a
 
 ### 4.13 Settings, notifications, shell
 
-- **FR-120** Settings tabs: General, Workspaces, Members, Model providers, Billing and usage (usage meters and invoices list; Stripe is out of scope for v1), Data and privacy.
+- **FR-120** Settings tabs: General, Workspaces, Members, Model providers, Usage and spend (usage meters, model spend and spend alerts), Data and privacy.
 - **FR-121** Provider keys: encrypted (§9), test call before save, rotate, disconnect (pauses agents that use it, after confirmation).
 - **FR-122** Notifications: approval needed, run failed, guardrail block, SLA breach; per user read state; bell menu; mark all read.
 - **FR-123** Shell: collapsible sidebar, breadcrumbs, command palette (Cmd/Ctrl+K) across pages, flows, agents, contracts, runs, events and actions, live indicator, theme (light, dark, system), keyboard shortcuts dialog.
@@ -427,7 +427,7 @@ All tables: `id text pk`, `created_at timestamptz default now()`, `updated_at ti
 
 | Table | Key columns |
 |---|---|
-| organisations | name, slug unique, region, plan, time_zone, require_mfa, sso_enforced |
+| organisations | name, slug unique, region, plan, time_zone, require_mfa, sso_enforced (`region` and `plan` are no longer used) |
 | workspaces | org_id, name, description |
 | users / sessions / accounts / verifications / two_factors / passkeys | Better Auth managed |
 | members | org_id, user_id, role, status, invited_by |
@@ -460,7 +460,7 @@ All tables: `id text pk`, `created_at timestamptz default now()`, `updated_at ti
 
 ## 11. Out of scope for v1
 
-- Stripe self-serve billing (usage is metered and shown; invoices are manual).
+- Plans, licence keys, billing and invoices. Usage is metered and shown.
 - Published TypeScript SDK and `weir push/pull` CLI (definition format and generated code view ship in v1 so the SDK can follow without migration).
 - OAuth 2.1 for MCP (bearer keys in v1).
 - Slack or Teams approvals (decided: inbox only).
