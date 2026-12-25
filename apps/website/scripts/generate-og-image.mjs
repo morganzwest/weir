@@ -50,7 +50,7 @@ p{margin:18px 0 0;font-size:28px;color:#2E3B00}
 </style></head><body><div class="grid"></div><div class="ring"></div><div class="ring b"></div><div class="wrap">
 <span class="logo"><svg width="${39.8 * s * (39.5 / 24.5)}" height="${39.8 * s}" viewBox="3.5 13.5 39.5 24.5" fill="none"><circle cx="8" cy="29" r="4.5" fill="#16181D"/><rect x="17" y="16" width="7.5" height="22" rx="3.75" fill="#16181D"/><circle cx="35.5" cy="21" r="7.5" fill="#5C7A00"/></svg><span class="word">we<span class="i"><span></span></span>r</span></span>
 <div><h1>The control layer<br>for AI agents.</h1><p>Let AI do the work without letting go of the decisions.</p></div>
-<div class="foot"><span class="pill"><i></i>approval.granted</span><span>Create an account</span></div>
+<div class="foot"><span class="pill"><i></i>approval.granted</span><span>Self-host it, free</span></div>
 </div></body></html>`;
 
 const browser = await chromium.launch();
