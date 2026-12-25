@@ -60,7 +60,7 @@ Pick `$SHA`: a commit on `main` whose `Release` workflow is green (CI, images pu
    docker run --rm -v "$PWD/infra:/infra" -w /infra/terraform/providers/aws --entrypoint sh \
      hashicorp/terraform:latest -c 'TF_DATA_DIR=/tmp/tf terraform init -backend=false >/dev/null && TF_DATA_DIR=/tmp/tf terraform validate'
    # Caddy: the production Caddyfile parses and has exactly one issuer (Let's Encrypt)
-   docker run --rm -e WEIR_DOMAIN="$DOMAIN" -e ACME_EMAIL=ops@weirlabs.ai \
+   docker run --rm -e WEIR_DOMAIN="$DOMAIN" -e ACME_EMAIL=ops@morganwest.me \
      -v "$PWD/infra/compose/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9-alpine \
      caddy validate --config /etc/caddy/Caddyfile
    ```

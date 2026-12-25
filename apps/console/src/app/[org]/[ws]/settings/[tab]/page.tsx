@@ -227,7 +227,7 @@ export default async function SettingsPage({
               params={tenantParams}
               billing={await getBilling(ctx)}
               canChangePlan={can(ctx, 'org:plan')}
-              salesEmail={process.env.SALES_EMAIL || 'sales@weirlabs.ai'}
+              salesEmail={process.env.SALES_EMAIL || 'sales@morganwest.me'}
             />
           ) : view === 'spend' ? (
             <SpendSection
