@@ -105,7 +105,6 @@ describe('signUpSchema', () => {
     email: 'Morgan.West@NQG.example',
     password: 'correct horse battery',
     organisationName: 'Northquay Group',
-    terms: true,
   };
 
   it('normalises email and trims text', () => {
@@ -125,7 +124,6 @@ describe('signUpSchema', () => {
       email: 'not-an-email',
       password: 'short',
       organisationName: 'Q',
-      terms: false,
     });
     expect(result.success).toBe(false);
     const messages = Object.fromEntries(
@@ -136,7 +134,6 @@ describe('signUpSchema', () => {
       email: 'Enter a valid work email.',
       password: 'Use at least 12 characters.',
       organisationName: 'Enter your organisation name.',
-      terms: 'You need to accept the terms to continue.',
     });
   });
 

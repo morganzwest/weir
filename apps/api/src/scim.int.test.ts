@@ -49,7 +49,6 @@ async function newOrg(tag: string): Promise<SignUpCreated> {
       email: `owner-${tag}@scim.example`,
       password: 'correct horse battery staple',
       organisationName: `Org ${tag}`,
-      terms: true,
     }),
     { hashPassword: async (password) => `test-hash:${password.length}` },
   );

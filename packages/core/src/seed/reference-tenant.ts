@@ -219,7 +219,6 @@ async function ensureOwner(
     email,
     password: options.ownerPassword,
     organisationName: REFERENCE_TENANT.organisationName,
-    terms: true,
   });
   const result = await signUpOwner(input, { hashPassword: options.hashPassword });
   if (result.kind === 'created') {

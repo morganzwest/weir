@@ -5,8 +5,9 @@
 // else joins it by invitation, SSO or SCIM.
 //
 // Better Auth's own sign-up route is closed (D-81): it cannot create tenant rows inside withTenant()
-// or in the same transaction, so apps/console calls this service and then asks Better Auth to send the
-// verification email (D-03).
+// or in the same transaction, so the console's set-up page calls this service. The caller has checked
+// the installer's set-up token, which stands in for proving the email address (D-03): the install may
+// not be able to send email yet.
 
 import { randomBytes } from 'node:crypto';
 import {
@@ -59,7 +60,7 @@ export interface SignUpCreated {
 
 export type SignUpResult =
   | ({ kind: 'created' } & SignUpCreated)
-  /** The email already has an account. Nothing was written (D-84: callers must not reveal this). */
+  /** The email already has an account. Nothing was written. */
   | { kind: 'existing'; userId: UserId | null }
   /** The install already has its organisation (ADR 0004). Nothing was written or looked up. */
   | { kind: 'closed' };
@@ -153,7 +154,7 @@ export async function signUpOwner(input: SignUp, deps: SignUpDeps): Promise<Sign
           id: created.userId,
           name: input.name,
           email: input.email,
-          emailVerified: false,
+          emailVerified: true,
         });
         await tx.insert(schema.accounts).values({
           id: accountId(),

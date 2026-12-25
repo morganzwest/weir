@@ -154,32 +154,6 @@ export function passwordChangedEmail(input: {
   ]);
 }
 
-/**
- * D-84: someone signed up with an address that already has an account. The sign-up screen looks
- * the same either way (no account enumeration); the owner of the address learns about it here.
- */
-export function existingAccountEmail(input: {
-  to: string;
-  name: string;
-  signInUrl: string;
-  forgotUrl: string;
-}): EmailMessage {
-  return render(input.to, 'You already have a Weir account', [
-    greeting(input.name),
-    {
-      text: 'Someone tried to create a Weir account with this email address, which already has one. Sign in here:',
-      href: input.signInUrl,
-      action: 'Sign in',
-    },
-    {
-      text: 'Forgotten your password? Reset it here:',
-      href: input.forgotUrl,
-      action: 'Reset password',
-    },
-    { text: 'If this was not you, ignore this email. Nothing has changed.' },
-  ]);
-}
-
 /** FR-14, D-163: an invitation to join an organisation, with its single link. */
 export function invitationEmail(input: {
   to: string;

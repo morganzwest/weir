@@ -47,7 +47,6 @@ async function signUp(): Promise<SignUpCreated> {
       email: `mcp-oauth${counter}@nqg.example`,
       password: 'correct horse battery staple',
       organisationName: 'Northquay Group',
-      terms: true,
     }),
     { hashPassword },
   );

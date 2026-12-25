@@ -68,7 +68,6 @@ beforeAll(async () => {
       email: 'owner@mcp-oauth-engine.example',
       password: 'correct horse battery staple',
       organisationName: 'Arvel OAuth',
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

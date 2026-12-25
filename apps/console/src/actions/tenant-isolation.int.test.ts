@@ -83,7 +83,7 @@ const PERSON_SCOPED: Record<string, string> = {
   passkeySignInOptionsAction: 'sign-in',
   verifyPasskeySignInAction: 'sign-in',
   removePasskeyAction: 'the person’s own passkeys',
-  signUpWizardAction: 'creates a new organisation',
+  setUpInstallAction: 'creates the first organisation, with the set-up token',
   startSsoAction: 'sign-in by email domain',
   verifyTwoFactorAction: 'sign-in',
   startTwoFactorSetupAction: 'the person’s own factors',

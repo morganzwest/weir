@@ -1,13 +1,10 @@
 // Verification link landing page (D-03). Verifies on load and does not sign the user in: they
 // sign in with their password next (D-84).
 
-import { sendPendingInvitations } from '@weir/core';
-import { createLogger } from '@weir/telemetry';
 import { Button } from '@weir/ui';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getIdentity } from '../../../server/identity';
-import { membersDeps } from '../../../server/members';
 import { CheckCircleIcon } from '../_components/auth-icons';
 import {
   AUTH_BUTTON,
@@ -22,30 +19,6 @@ export const metadata: Metadata = { title: 'Verify email' };
 export const dynamic = 'force-dynamic';
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
-
-const logger = createLogger({ serviceName: 'weir-console' }).child({ component: 'verify-email' });
-
-/**
- * D-163: the invitations the owner made in the sign-up wizard go out once their own address is
- * proven. Idempotent (sent invitations are skipped); a failure is logged and never shown.
- */
-async function releaseInvitations(email: string): Promise<void> {
-  try {
-    const context = await getIdentity().auth.$context;
-    const found = await context.internalAdapter.findUserByEmail(email);
-    if (!found?.user) return;
-    const sent = await sendPendingInvitations(
-      { id: found.user.id, name: found.user.name },
-      membersDeps(),
-    );
-    if (sent > 0) logger.info({ userId: found.user.id, sent }, 'sign-up invitations sent');
-  } catch (error) {
-    logger.error(
-      { err: error instanceof Error ? { name: error.name } : {} },
-      'sign-up invitations not sent',
-    );
-  }
-}
 
 /** The address the token was issued for, for prefilling sign-in. Read only after verification. */
 function emailFromToken(token: string): string | undefined {
@@ -89,7 +62,6 @@ export default async function VerifyEmailPage({ searchParams }: { searchParams: 
   }
 
   const email = typeof token === 'string' ? emailFromToken(token) : undefined;
-  if (email) await releaseInvitations(email);
   const href = email
     ? `/sign-in?verified=1&email=${encodeURIComponent(email)}`
     : '/sign-in?verified=1';

@@ -50,7 +50,6 @@ async function connected(): Promise<SignUpCreated> {
       email: `owner${counter}@drafts.example`,
       password: 'correct horse battery staple',
       organisationName: `Drafts ${counter}`,
-      terms: true,
     }),
     { hashPassword },
   );

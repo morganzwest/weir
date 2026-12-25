@@ -40,7 +40,10 @@ const NOT_CALLER_SCOPED: Record<string, string> = {
   authenticateWebhookDelivery: 'signed hook delivery',
   viewInvitation: 'invitation link secret',
   signUpOwner: 'creates the install’s organisation',
+  hasSetUpToken: 'reads the server’s settings only (ADR 0004)',
+  isSetUpToken: 'reads the server’s settings only (ADR 0004)',
   isSignUpOpen: 'install-wide yes or no, no tenant data (ADR 0004)',
+  needsSetUp: 'install-wide yes or no, no tenant data (ADR 0004)',
   startSsoSignIn: 'sign-in by email domain',
   completeSsoSignIn: 'signed SAML response',
   resolveWorkspaceAccess: 'the person’s own membership (web suite)',
@@ -48,7 +51,6 @@ const NOT_CALLER_SCOPED: Record<string, string> = {
   defaultWorkspace: 'the person’s own membership',
   listMemberOrganisations: 'the person’s own memberships',
   organisationsRequiringTwoFactor: 'the person’s own memberships',
-  sendPendingInvitations: 'the person’s own invitations',
   // Workspace MCP server OAuth (D-263 to D-265): public client registration, the consent screen
   // (the signed-in person's own memberships, web suite) and the token endpoints (api suite).
   registerMcpClient: 'public client registration, no tenant (RFC 7591)',
@@ -125,7 +127,6 @@ const NOT_CALLER_SCOPED: Record<string, string> = {
   hubspotInstallRoute: 'pure',
   // Inside a transaction the caller already opened with withTenant().
   agentModelGroups: 'runs in the caller’s transaction',
-  createSignUpInvitations: 'runs in the caller’s transaction',
   loadFlowValidationContext: 'runs in the caller’s transaction',
   loadCallableFlows: 'runs in the caller’s transaction (D-244)',
   runAgentTestsAfterChange: 'runs in the caller’s transaction (D-290)',

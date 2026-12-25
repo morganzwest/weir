@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowsManyOrganisations } from './install';
+import { allowsManyOrganisations, hasSetUpToken, isSetUpToken } from './install';
 
 describe('WEIR_ORGANISATIONS (ADR 0004)', () => {
   it('allows one organisation unless told otherwise', () => {
@@ -27,5 +27,25 @@ describe('WEIR_ORGANISATIONS (ADR 0004)', () => {
   it('refuses the opt-in on its own and an unknown value', () => {
     expect(allowsManyOrganisations({ WEIR_ALLOW_MANY_ORGANISATIONS: 'true' })).toBe(false);
     expect(() => allowsManyOrganisations({ WEIR_ORGANISATIONS: 'several' })).toThrow('one or many');
+  });
+});
+
+describe('WEIR_SETUP_TOKEN (ADR 0004)', () => {
+  const token = 'a1'.repeat(32);
+  const env = { WEIR_SETUP_TOKEN: token };
+
+  it('accepts only the exact token', () => {
+    expect(hasSetUpToken(env)).toBe(true);
+    expect(isSetUpToken(token, env)).toBe(true);
+    for (const wrong of [token.slice(0, -1), `${token}0`, token.toUpperCase(), '', undefined, 1]) {
+      expect(isSetUpToken(wrong, env)).toBe(false);
+    }
+  });
+
+  it('accepts nothing when the server has no token or a short one', () => {
+    for (const value of [undefined, '', '   ', 'short', 'x'.repeat(31)]) {
+      expect(hasSetUpToken({ WEIR_SETUP_TOKEN: value })).toBe(false);
+      expect(isSetUpToken(value, { WEIR_SETUP_TOKEN: value })).toBe(false);
+    }
   });
 });

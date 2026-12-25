@@ -60,7 +60,6 @@ async function signUp(organisationName: string): Promise<SignUpCreated> {
       email: `owner${counter}@flows.example`,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     { hashPassword },
   );

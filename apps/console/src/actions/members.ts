@@ -8,6 +8,7 @@
 
 import {
   changeMemberRole,
+  type InvitationLink,
   type InviteResult,
   inviteMembers,
   type MembersActor,
@@ -85,14 +86,14 @@ export async function inviteMembersAction(
   return run('invite', params, (actor) => inviteMembers(actor, input, membersDeps()));
 }
 
-/** "Resend invite". */
+/** "Resend invite", or "New link" when the install cannot send email. */
 export async function resendInvitationAction(
   params: TenantParams,
   invitationId: string,
-): Promise<MembersActionResult<{ email: string }>> {
+): Promise<MembersActionResult<{ email: string; link: InvitationLink | null }>> {
   return run('resend', params, async (actor) => {
-    const { email } = await resendInvitation(actor, { invitationId }, membersDeps());
-    return { email };
+    const { email, link } = await resendInvitation(actor, { invitationId }, membersDeps());
+    return { email, link };
   });
 }
 

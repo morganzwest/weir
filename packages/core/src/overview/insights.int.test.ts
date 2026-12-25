@@ -68,7 +68,6 @@ async function setup(): Promise<Setup> {
       email: `owner${counter}@insights.example`,
       password: 'correct horse battery staple',
       organisationName: `Insights ${counter}`,
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

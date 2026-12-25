@@ -53,6 +53,7 @@ export interface SetupData {
   agents: SetupAgent[];
   flows: { id: string; name: string; status: string }[];
   triggerOptions: NewFlowTriggerOptions;
+  emailConfigured: boolean;
 }
 
 interface PanelProps {
@@ -536,6 +537,7 @@ export function TeamPanel({ data, canAct, onChanged }: PanelProps) {
         open={open}
         onOpenChange={setOpen}
         params={data.params}
+        emailConfigured={data.emailConfigured}
         onDone={() => {
           onChanged();
         }}

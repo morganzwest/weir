@@ -30,7 +30,6 @@ async function newOwner(organisationName: string): Promise<SignUpCreated> {
       email: `tenancy${counter}@nqg.example`,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     deps,
   );

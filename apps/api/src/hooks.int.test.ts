@@ -56,7 +56,6 @@ describe('web chat hooks against Postgres', () => {
         email: 'hooks@arvel.example',
         password: 'correct horse battery staple',
         organisationName: 'Arvel Hotels',
-        terms: true,
       }),
       { hashPassword: async (password) => `test-hash:${password.length}` },
     );

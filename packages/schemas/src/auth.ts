@@ -33,12 +33,16 @@ export const AUTH_COPY = {
   passwordIsEmail: 'Choose a password that is different from your email address.',
   passwordBreached: 'This password has appeared in a data breach. Choose a different one.',
   organisationRequired: 'Enter your organisation name.',
-  termsRequired: 'You need to accept the terms to continue.',
   signInFailed: 'Email or password is incorrect.',
   tooManyAttempts: 'Too many attempts. Try again in 15 minutes.',
-  signUpClosed:
-    'This Weir install already has an organisation. Ask its owner or an admin for an invitation.',
-  signUpLimited: 'Too many sign-ups from your network. Try again in an hour.',
+  // First-run set-up (FR-01, ADR 0004) and installs without email.
+  setUpDone: 'This server is already set up. Sign in, or ask an owner or admin for an invitation.',
+  setUpLinkInvalid:
+    'This set-up link does not work. Copy the whole link from the installer and open it again.',
+  setUpLimited: 'Too many attempts from your network. Try again in an hour.',
+  setUpEmailTaken: 'This email already has an account on this server. Use a different one.',
+  emailNotConfigured:
+    'This server cannot send email. Ask whoever runs it to set up email, then try again.',
   resetLinkInvalid: 'This link has expired or has already been used.',
   somethingWentWrong: 'Something went wrong. Try again in a moment.',
   // Two-factor (D-04, D-36, D-137; prototype auth.md §4).
@@ -100,7 +104,7 @@ export const newPasswordSchema = z
   .min(PASSWORD_MIN_LENGTH, { message: AUTH_COPY.passwordTooShort })
   .max(PASSWORD_MAX_LENGTH, { message: AUTH_COPY.passwordTooLong });
 
-/** Sign-up form (D-02: one form; FR-01). */
+/** The first-run set-up form (FR-01, ADR 0004): the Owner's account and the organisation. */
 export const signUpSchema = z
   .object({
     name: z.string().trim().min(2, { message: AUTH_COPY.nameRequired }).max(120, {
@@ -113,7 +117,6 @@ export const signUpSchema = z
       .trim()
       .min(2, { message: AUTH_COPY.organisationRequired })
       .max(120, { message: AUTH_COPY.organisationRequired }),
-    terms: z.literal(true, { message: AUTH_COPY.termsRequired }),
   })
   // Runs once the fields above are valid: the password must not be the email (D-04).
   .superRefine((value, ctx) => {

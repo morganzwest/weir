@@ -56,7 +56,6 @@ async function signUp(): Promise<SignUpCreated> {
       email: `hubspot-app${counter}@weir.example`,
       password: 'correct horse battery staple',
       organisationName: `HubSpot app ${counter}`,
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

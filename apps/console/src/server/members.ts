@@ -7,9 +7,12 @@ import type { InvitationEmail, MembersDeps } from '@weir/core';
 import { getIdentity } from './identity';
 
 export function membersDeps(): MembersDeps {
-  const { sendEmail, baseUrl } = getIdentity();
+  const { sendEmail, emailConfigured, baseUrl } = getIdentity();
   return {
     baseUrl,
-    sendInvitation: (email: InvitationEmail) => sendEmail(invitationEmail(email)),
+    // Null without email: the services return the links for the inviter to pass on.
+    sendInvitation: emailConfigured
+      ? (email: InvitationEmail) => sendEmail(invitationEmail(email))
+      : null,
   };
 }

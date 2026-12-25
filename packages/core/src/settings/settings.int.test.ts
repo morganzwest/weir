@@ -49,7 +49,6 @@ async function signUp(organisationName: string, email: string): Promise<SignUpCr
       email,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

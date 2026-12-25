@@ -43,6 +43,7 @@ import {
   type RailView,
   viewHref,
 } from '../../../../../lib/rail-views';
+import { getIdentity } from '../../../../../server/identity';
 import { publicApiUrl } from '../../../../../server/public-api-url';
 import { getTenantContext } from '../../../../../server/tenant-context';
 import { RailLayout } from '../../_components/rail-layout';
@@ -171,6 +172,7 @@ export default async function SettingsPage({
               view={await listMembers({ tenant: ctx.tenant, role: ctx.role, user })}
               canManage={canManage}
               isOwner={ctx.role === 'owner'}
+              emailConfigured={getIdentity().emailConfigured}
               now={Date.now()}
               timeZone={ctx.org.timeZone}
             />

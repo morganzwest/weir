@@ -31,7 +31,6 @@ function input(overrides: Partial<Record<keyof SignUp, unknown>> = {}): SignUp {
     email: `owner${counter}@nqg.example`,
     password: 'correct horse battery staple',
     organisationName: 'Northquay Group',
-    terms: true,
     ...overrides,
   });
 }
@@ -78,7 +77,7 @@ describe('signUpOwner (FR-01)', () => {
 
     const identity = await identityRows(data.email);
     expect(identity.users).toMatchObject([
-      { id: result.userId, name: 'Morgan West', email: data.email, emailVerified: false },
+      { id: result.userId, name: 'Morgan West', email: data.email, emailVerified: true },
     ]);
     expect(identity.accounts).toMatchObject([
       { providerId: 'credential', accountId: result.userId, password: 'test-hash:28' },

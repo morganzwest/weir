@@ -34,7 +34,6 @@ function input(organisationName: string, email?: string): SignUp {
     email: email ?? `owner${counter}@nqg.example`,
     password: 'correct horse battery staple',
     organisationName,
-    terms: true,
   });
 }
 

@@ -67,7 +67,6 @@ describe('@weirlabs/sdk client against the api and Postgres', () => {
         email: 'owner@arvel.example',
         password: 'correct horse battery staple',
         organisationName: 'Arvel Hotels',
-        terms: true,
       }),
       { hashPassword: async (password) => `test-hash:${password.length}` },
     );

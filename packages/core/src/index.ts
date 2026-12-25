@@ -450,7 +450,7 @@ export {
   listHandoffs,
   saveHandoffSettings,
 } from './handoffs/manage';
-export { isSignUpOpen } from './identity/install';
+export { hasSetUpToken, isSetUpToken, isSignUpOpen, needsSetUp } from './identity/install';
 export {
   FIRST_WORKSPACE,
   type SignUpCreated,
@@ -675,14 +675,13 @@ export {
   type AcceptedInvitation,
   acceptInvitationAsNewUser,
   acceptInvitationAsUser,
-  createSignUpInvitations,
   type InvitationView,
-  sendPendingInvitations,
   viewInvitation,
 } from './members/accept';
 export {
   changeMemberRole,
   type InvitationEmail,
+  type InvitationLink,
   type InvitationRow,
   type InviteResult,
   inviteMembers,

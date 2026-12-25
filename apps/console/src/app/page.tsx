@@ -15,7 +15,7 @@ export default async function HomePage() {
     <CentredState
       icon={Building2}
       title="No organisation yet"
-      description="You’re not a member of any organisation. Ask an owner or admin to invite you, then open the link in their email."
+      description="You’re not a member of any organisation. Ask an owner or admin to invite you, then open the link you get."
       action={
         <Button asChild variant="outline">
           <Link href="/sign-out">Sign out</Link>

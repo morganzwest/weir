@@ -42,7 +42,6 @@ async function signUp(organisationName: string): Promise<SignUpCreated> {
       email: `summary-owner${counter}@nqg.example`,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     { hashPassword },
   );

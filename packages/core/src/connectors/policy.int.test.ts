@@ -80,7 +80,6 @@ describe('MCP tool policies', () => {
         email: 'policy-owner@nqg.example',
         password: 'correct horse battery staple',
         organisationName: 'Northquay Group',
-        terms: true,
       }),
       { hashPassword: async (p: string) => `test-hash:${p.length}` },
     );

@@ -52,7 +52,6 @@ async function owner(role = 'owner'): Promise<SetupReader> {
       email: `owner${counter}@setup.example`,
       password: 'correct horse battery staple',
       organisationName: `Setup ${counter}`,
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

@@ -86,7 +86,6 @@ beforeAll(async () => {
       email: 'owner@aircall-actions.example',
       password: 'correct horse battery staple',
       organisationName: 'Arvel calls',
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

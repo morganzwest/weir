@@ -33,7 +33,6 @@ async function newOrg(name: string, requireMfa?: boolean): Promise<SignUpCreated
       email: `owner${counter}-${Date.now()}@nqg.example`,
       password: 'correct horse battery staple',
       organisationName: `Org ${counter}`,
-      terms: true,
     }),
     requireMfa === undefined ? { hashPassword } : { hashPassword, requireMfa },
   );

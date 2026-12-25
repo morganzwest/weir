@@ -34,7 +34,6 @@ export {
   approvalAlertEmail,
   createSmtpSender,
   type EmailMessage,
-  existingAccountEmail,
   invitationEmail,
   passwordChangedEmail,
   resetPasswordEmail,
