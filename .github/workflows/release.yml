@@ -24,7 +24,7 @@ env:
   IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || 'ghcr.io' }}
   IMAGE_NAMESPACE: ${{ vars.IMAGE_NAMESPACE || github.repository }}
   VERSION: ${{ github.ref_name }}
-  # Everything a self-hosted server runs. The website image is published but not installed.
+  # Everything a self-hosted server runs.
   SELFHOST_IMAGES: web api engine sandbox migrate embeddings postgres
 
 jobs:
@@ -139,7 +139,7 @@ jobs:
         run: |
           set -euo pipefail
           source="${IMAGE_REGISTRY,,}/${IMAGE_NAMESPACE,,}"
-          for image in $SELFHOST_IMAGES website; do
+          for image in $SELFHOST_IMAGES; do
             tag="$VERSION"
             [[ "$image" == postgres ]] && tag="16-$VERSION"
             name="$source/weir-$image"

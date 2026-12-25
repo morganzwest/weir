@@ -145,8 +145,8 @@ jobs:
           - image: embeddings
             context: infra/embeddings
             file: infra/embeddings/Dockerfile
-          # D-328: the marketing website. "Sign in" points at the console URL in the repository
-          # variable WEBSITE_APP_URL (e.g. https://app.example.com), inlined at build time.
+          # The marketing website (D-328): built and scanned here, never published, because nobody who
+          # installs Weir runs it. WEBSITE_APP_URL, a repository variable, sets where /sign-in goes.
           - image: website
             context: .
             file: apps/website/Dockerfile
@@ -160,17 +160,6 @@ jobs:
           persist-credentials: false
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      # A pushed website image must link to the real console, not the local default (D-328).
-      - name: Check the website's console URL
-        if: matrix.image == 'website' && inputs.push-images
-        env:
-          WEBSITE_APP_URL: ${{ vars.WEBSITE_APP_URL }}
-        run: |
-          if [[ ! "$WEBSITE_APP_URL" =~ ^https://[^/]+$ ]]; then
-            echo "::error::Set the repository variable WEBSITE_APP_URL to the console's address, e.g. https://app.example.com (D-328)"
-            exit 1
-          fi
 
       - name: Build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -231,7 +220,7 @@ jobs:
           trivyignores: .github/.trivyignore.yaml
 
       - name: Log in to GHCR
-        if: inputs.push-images && env.IMAGE_REGISTRY == 'ghcr.io'
+        if: inputs.push-images && matrix.image != 'website' && env.IMAGE_REGISTRY == 'ghcr.io'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -239,7 +228,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Log in to ${{ env.IMAGE_REGISTRY }}
-        if: inputs.push-images && env.IMAGE_REGISTRY != 'ghcr.io'
+        if: inputs.push-images && matrix.image != 'website' && env.IMAGE_REGISTRY != 'ghcr.io'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.IMAGE_REGISTRY }}
@@ -248,7 +237,7 @@ jobs:
 
       # What is inside the image: a CycloneDX bill of materials, published with the release.
       - name: Bill of materials
-        if: inputs.push-images
+        if: inputs.push-images && matrix.image != 'website'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
@@ -257,7 +246,7 @@ jobs:
           output: weir-${{ matrix.image }}-${{ matrix.arch }}.cdx.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.push-images
+        if: inputs.push-images && matrix.image != 'website'
         with:
           name: sbom-${{ matrix.image }}-${{ matrix.arch }}
           path: weir-${{ matrix.image }}-${{ matrix.arch }}.cdx.json
@@ -267,7 +256,7 @@ jobs:
       # the apps and `16-v1.2.3-arm64` for Postgres. Nobody installs these tags: release.yml joins
       # them into `v1.2.3` and `16-v1.2.3` once a real install with them has passed.
       - name: Push to ${{ env.IMAGE_REGISTRY }}
-        if: inputs.push-images
+        if: inputs.push-images && matrix.image != 'website'
         env:
           IMAGE: ${{ matrix.image }}
           ARCH: ${{ matrix.arch }}
