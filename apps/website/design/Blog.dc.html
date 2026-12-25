@@ -57,7 +57,7 @@ body{margin:0} a{color:inherit;text-decoration:none} input::placeholder{color:#9
 .selbtn.pri{background:#C6F432;color:#16181D}
 .selbtn.pri:hover{background:#D4FA5A}
 @media (pointer: coarse){.seltb{display:none!important}}
-.cpy{transition:background .15s} .cpy:hover{background:#2A2E35!important} .inst{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:56px;align-items:start} .stick{position:sticky;top:100px} .lrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 24px;align-items:center}
+.seltb{visibility:hidden} .seltb.on{visibility:visible} .cpy{transition:background .15s} .cpy:hover{background:#2A2E35!important} .inst{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:56px;align-items:start} .stick{position:sticky;top:100px} .lrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 24px;align-items:center}
 @media (max-width: 920px){.inst{grid-template-columns:minmax(0,1fr);gap:40px} .stick{position:static}} @media (max-width: 640px){.lrow{grid-template-columns:minmax(0,1fr)} .hcta{height:44px!important;padding:0 16px!important}}
 </style>
 </helmet>
@@ -92,9 +92,6 @@ body{margin:0} a{color:inherit;text-decoration:none} input::placeholder{color:#9
 
 </main>
 <footer style="background: #16181D; color: #E8EAED; border-top: 1px solid #22252C; padding: 48px 0 28px">
-<div style="max-width: 1200px; margin: 0 auto; padding: 0 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 36px">
-<div class="ftgrid" style="display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)); gap: 32px">
-<div class="ftbrand" style="display: flex; flex-direction: column; gap: 14px"><span style="display: inline-flex; align-items: baseline; gap: 7.1px"><svg width="27.1" height="16.8" viewBox="3.5 13.5 39.5 24.5" fill="none" aria-hidden="true" style="display: block; flex: none"><circle cx="8" cy="29" r="4.5" fill="#E8EAED"></circle><rect x="17" y="16" width="7.5" height="22" rx="3.75" fill="#E8EAED"></rect><circle cx="35.5" cy="21" r="7.5" fill="#C6F432"></circle></svg><<footer style="background: #16181D; color: #E8EAED; border-top: 1px solid #22252C; padding: 48px 0 28px">
 <div style="max-width: 1200px; margin: 0 auto; padding: 0 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 36px">
 <div class="ftgrid" style="display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)); gap: 32px">
 <div class="ftbrand" style="display: flex; flex-direction: column; gap: 14px"><span style="display: inline-flex; align-items: baseline; gap: 7.1px"><svg width="27.1" height="16.8" viewBox="3.5 13.5 39.5 24.5" fill="none" aria-hidden="true" style="display: block; flex: none"><circle cx="8" cy="29" r="4.5" fill="#E8EAED"></circle><rect x="17" y="16" width="7.5" height="22" rx="3.75" fill="#E8EAED"></rect><circle cx="35.5" cy="21" r="7.5" fill="#C6F432"></circle></svg><span style="font-family: 'Bricolage Grotesque', system-ui, sans-serif; font-weight: 800; font-size: 22px; letter-spacing: -0.03em; line-height: 1; color: #E8EAED; display: inline-flex; align-items: baseline">we<span style="display: inline-block; width: 2.9px; height: 11.0px; border-radius: 0.8px; background: #E8EAED; position: relative; margin: 0 0.8px"><span style="position: absolute; left: 50%; top: -5.9px; width: 4.2px; height: 4.2px; margin-left: -2.1px; border-radius: 50%; background: #C6F432"></span></span>r</span></span><p style="margin: 0; font-size: 13px; line-height: 1.55; color: #9AA1AE; max-width: 240px">The control layer for AI agents, on your own server. Source-available and free to run.</p></div>

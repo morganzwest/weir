@@ -93,6 +93,7 @@ describe('compile-design', () => {
         .map((m) => m[1] as string)
         .filter((target) => !names.has(target));
       expect(missing, f).toEqual([]);
+      expect(html.match(/<(main|footer)[ >]/g), f).toHaveLength(2);
       expect(html, f).not.toMatch(/create (an|your) account<|sign up<|sign in<\/a>/i);
     }
   });
