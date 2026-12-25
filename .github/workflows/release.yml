@@ -45,7 +45,7 @@ jobs:
     name: install (${{ matrix.arch }})
     needs: ci
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
-    timeout-minutes: 45
+    timeout-minutes: 70
     permissions:
       contents: read
       packages: read
@@ -94,6 +94,20 @@ jobs:
           cp -R "$site/latest/download" "$site/download/$VERSION"
           python3 -m http.server 8099 --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
           sudo WEIR_TEST_THROWAWAY=1 WEIR_RELEASE_URL=http://127.0.0.1:8099 \
+            bash infra/scripts/tests/selfhost-install-test.sh
+
+      # The published version, installed the way people install it, then updated to this one with its
+      # data (weirctl update). The first version of all has nothing to update from.
+      - name: Upgrade from the version before
+        run: |
+          set -euo pipefail
+          releases="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases"
+          if ! curl -fsSL -o /dev/null "$releases/latest/download/SHA256SUMS"; then
+            echo "::notice::no published version to upgrade from"
+            exit 0
+          fi
+          sudo weirctl uninstall --delete-data --confirm localhost
+          sudo WEIR_TEST_THROWAWAY=1 WEIR_RELEASE_URL="$releases" UPDATE_RELEASE_URL=http://127.0.0.1:8099 \
             bash infra/scripts/tests/selfhost-install-test.sh
 
   publish:
