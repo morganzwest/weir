@@ -1,6 +1,6 @@
 export const meta = {
   description: 'Connect Claude or any MCP client to a Weir workspace, so it can call your contracts as tools through the gateway, and let Weir call tools on other systems’ MCP servers.',
-  updated: '2026-12-14',
+  updated: '2026-12-24',
 };
 
 This page explains how to connect an AI assistant to Weir through the Model Context Protocol, and how Weir calls tools on other systems' MCP servers. It is for workspace Owners and Admins who connect clients, and for developers who build MCP clients or flows that use external tools.
@@ -69,7 +69,7 @@ To check that it worked, open **Developers > OAuth clients**. The client is list
 
 ### The consent screen
 
-The consent screen, at `https://app.weir.morganwest.me/oauth/authorize`, asks "Allow \{client\} to use Weir?". It shows who you are signed in as, and the host you return to after you decide.
+The consent screen, at `https://app.your-domain.example/oauth/authorize`, asks "Allow \{client\} to use Weir?". It shows who you are signed in as, and the host you return to after you decide.
 
 - **The client's name is its own.** The client chose it when it registered, and Weir cannot verify it. The screen warns you to allow the client only if you started connecting it just now and you trust the host it returns to.
 - **Organisation.** The list offers only organisations where you are an Owner or Admin, because allowing a client gives the same power as creating an API key. If you are not an Owner or Admin anywhere, you see "You are not an owner or admin of any organisation, so you cannot authorise MCP clients. Ask an owner or admin to connect this client."
@@ -146,13 +146,13 @@ In the examples on this page, replace the URL with your workspace's **Endpoint**
 To sign in with Weir, run this command in your project, then run `/mcp` in Claude Code and select **Authenticate**:
 
 ```bash
-claude mcp add --transport http weir https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w
+claude mcp add --transport http weir https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w
 ```
 
 To use an API key instead, set `WEIR_KEY` in your shell to the key, then run this command in your project. Claude Code sends the key as a header:
 
 ```bash
-claude mcp add --transport http weir https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w \
+claude mcp add --transport http weir https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w \
   --header "Authorization: Bearer $WEIR_KEY"
 ```
 
@@ -172,7 +172,7 @@ Add this to `claude_desktop_config.json`, replace `<your API key>` with the key,
       "args": [
         "-y",
         "mcp-remote",
-        "https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w",
+        "https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w",
         "--header",
         "Authorization:${WEIR_AUTH}"
       ],
@@ -205,7 +205,7 @@ Any client that supports MCP authorization over Streamable HTTP can sign in with
   "mcpServers": {
     "weir": {
       "type": "http",
-      "url": "https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w"
+      "url": "https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w"
     }
   }
 }
@@ -218,7 +218,7 @@ A client that can send a header can use an API key instead. This file reads the 
   "mcpServers": {
     "weir": {
       "type": "http",
-      "url": "https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w",
+      "url": "https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w",
       "headers": { "Authorization": "Bearer ${WEIR_KEY}" }
     }
   }
@@ -231,7 +231,7 @@ From your own TypeScript code, connect with the official MCP SDK (`@modelcontext
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const url = new URL('https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w');
+const url = new URL('https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w');
 const transport = new StreamableHTTPClientTransport(url, {
   requestInit: { headers: { Authorization: `Bearer ${process.env.WEIR_KEY}` } },
 });
@@ -250,7 +250,7 @@ console.log(result.structuredContent);
 To check a key with plain HTTP, send `tools/list` with `curl`:
 
 ```bash
-curl -s https://mcp.weir.morganwest.me/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w \
+curl -s https://mcp.your-domain.example/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w \
   -H "Authorization: Bearer $WEIR_KEY" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
@@ -301,10 +301,10 @@ On `initialize`, the server identifies itself as `weir` (title "Weir") with the 
 Each workspace has its own endpoint:
 
 ```text
-https://mcp.weir.morganwest.me/v1/mcp/{workspaceId}
+https://mcp.your-domain.example/v1/mcp/{workspaceId}
 ```
 
-`{workspaceId}` is the workspace's ID (`ws_…`). The server also answers on the short path `/mcp/{workspaceId}`, and both paths also work on `https://api.weir.morganwest.me`.
+`{workspaceId}` is the workspace's ID (`ws_…`). The server also answers on the short path `/mcp/{workspaceId}`, and both paths also work on `https://api.your-domain.example`.
 
 | Property | Value |
 |---|---|
@@ -330,7 +330,7 @@ Weir checks a token that starts with `wat_` as an OAuth access token, and anythi
 A request without a credential gets `401` with "Send an API key or an OAuth access token in the Authorization header as Bearer followed by the token." The challenge points to the server's OAuth metadata, so a client that supports MCP authorization can find Weir's sign-in from the URL alone:
 
 ```http
-WWW-Authenticate: Bearer realm="weir", resource_metadata="https://mcp.weir.morganwest.me/.well-known/oauth-protected-resource/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w"
+WWW-Authenticate: Bearer realm="weir", resource_metadata="https://mcp.your-domain.example/.well-known/oauth-protected-resource/v1/mcp/ws_01jf8q2k9m3n4p5q6r7s8t9v0w"
 ```
 
 ### API keys
@@ -441,16 +441,16 @@ MCP clients that support MCP authorization handle all of this for you. This sect
 | What | Where |
 |---|---|
 | Protected resource metadata (RFC 9728) | `/.well-known/oauth-protected-resource/v1/mcp/{workspaceId}`, or `/.well-known/oauth-protected-resource/mcp/{workspaceId}` for the short path, on the host the client used |
-| Authorisation server metadata (RFC 8414) | `https://api.weir.morganwest.me/.well-known/oauth-authorization-server` |
-| Authorization endpoint (the consent screen) | `https://app.weir.morganwest.me/oauth/authorize` |
-| Token endpoint | `https://api.weir.morganwest.me/oauth/token` |
-| Client registration (RFC 7591) | `https://api.weir.morganwest.me/oauth/register` |
-| Revocation (RFC 7009) | `https://api.weir.morganwest.me/oauth/revoke` |
+| Authorisation server metadata (RFC 8414) | `https://api.your-domain.example/.well-known/oauth-authorization-server` |
+| Authorization endpoint (the consent screen) | `https://app.your-domain.example/oauth/authorize` |
+| Token endpoint | `https://api.your-domain.example/oauth/token` |
+| Client registration (RFC 7591) | `https://api.your-domain.example/oauth/register` |
+| Revocation (RFC 7009) | `https://api.your-domain.example/oauth/revoke` |
 
 The protected resource metadata names:
 
 - The MCP URL as the `resource`.
-- `https://api.weir.morganwest.me` as the authorisation server.
+- `https://api.your-domain.example` as the authorisation server.
 - `contracts:call` as the only scope.
 - The `Authorization` header as the only way to send the token.
 
@@ -458,11 +458,11 @@ The authorisation server metadata reads:
 
 ```json title="/.well-known/oauth-authorization-server"
 {
-  "issuer": "https://api.weir.morganwest.me",
-  "authorization_endpoint": "https://app.weir.morganwest.me/oauth/authorize",
-  "token_endpoint": "https://api.weir.morganwest.me/oauth/token",
-  "registration_endpoint": "https://api.weir.morganwest.me/oauth/register",
-  "revocation_endpoint": "https://api.weir.morganwest.me/oauth/revoke",
+  "issuer": "https://api.your-domain.example",
+  "authorization_endpoint": "https://app.your-domain.example/oauth/authorize",
+  "token_endpoint": "https://api.your-domain.example/oauth/token",
+  "registration_endpoint": "https://api.your-domain.example/oauth/register",
+  "revocation_endpoint": "https://api.your-domain.example/oauth/revoke",
   "response_types_supported": ["code"],
   "response_modes_supported": ["query"],
   "grant_types_supported": ["authorization_code", "refresh_token"],
@@ -602,7 +602,7 @@ During a sign-in, Weir does the following:
 - **Keeps the pending sign-in** in a sealed, HttpOnly cookie tied to your session, to you, and to the organisation, workspace and connection. Weir refuses a sign-in that someone else, or another session, tries to finish.
 - **Stores the tokens** encrypted with the connection's credentials. They are never shown, logged or written to the ledger.
 
-If you register Weir with the server yourself, give it the redirect URI `https://app.weir.morganwest.me/api/connections/oauth/callback`. On an installation you run yourself, use your console's address followed by `/api/connections/oauth/callback`. Weir sends a client secret with HTTP Basic authentication, or in the request body when the server accepts only that. A client ID without a secret is used as a public client.
+If you register Weir with the server yourself, give it the redirect URI `https://app.your-domain.example/api/connections/oauth/callback`. Weir sends a client secret with HTTP Basic authentication, or in the request body when the server accepts only that. A client ID without a secret is used as a public client.
 
 After the sign-in, Weir refreshes the access token a minute before it expires, or when the server refuses it. It runs one refresh per connection at a time, so a server that issues a new refresh token on every use keeps working. If the authorisation server refuses the refresh, Weir marks the connection Failed with "Weir's sign-in to this server has expired or was withdrawn. Reconnect to sign in again.", and its card offers **Reconnect**. A connection that has never been signed in shows **Sign in needed** and a **Sign in** button.
 

@@ -15,7 +15,7 @@ const builtDir = path.join(appDir, '.next', 'server', 'app');
 const publicDir = path.join(appDir, 'public');
 
 /** Redirects the site serves (next.config.ts): they are not pages but they are not dead. */
-const REDIRECTS = new Set(['/sign-in', '/sign-up', '/blog-post']);
+const REDIRECTS = new Set(['/sign-in', '/sign-up', '/about', '/install.sh', '/blog-post']);
 
 /**
  * A page's Markdown twin (/docs/x.md) is served from /markdown/docs/x by a rewrite in

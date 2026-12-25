@@ -1,6 +1,6 @@
 export const meta = {
   description: 'Connect HubSpot to Weir so agents answer guests in your HubSpot inboxes, flows send email and SMS through HubSpot, and agents and flows update contacts and tickets.',
-  updated: '2026-12-14',
+  updated: '2026-12-24',
 };
 
 This page explains how to connect a HubSpot help desk to Weir and what the connection does. It is for Owners and Admins who set up the connection, and for builders who use HubSpot messages, tickets and CRM records in flows and agents.
@@ -200,7 +200,7 @@ With instant delivery, HubSpot calls Weir as soon as a conversation gets a new m
 How you get instant delivery depends on how the connection signs in:
 
 - **Connected with HubSpot**: instant delivery is automatic. Weir's HubSpot app is subscribed to new conversation messages and new tickets for every account that installed it. The row says "Instant delivery through the Weir app" and when HubSpot last called, or "No call from the Weir app yet". Once HubSpot has called in the last 24 hours, Weir checks every 5 minutes instead of every 20 seconds.
-- **Private app token**: you turn on **Instant delivery** and subscribe the private app's webhooks, as described in this section. HubSpot must be able to reach Weir at a public address, as it can on Weir's hosted service.
+- **Private app token**: you turn on **Instant delivery** and subscribe the private app's webhooks, as described in this section. HubSpot must be able to reach Weir at a public `https://` address.
 
 For a connection made with **Connect with HubSpot**, **Edit** shows **Also use a private app's webhooks** instead of **Instant delivery**. Turn it on only if whoever runs Weir asks you to. The steps are the same, except that you open or create a private app in the same account; Weir keeps using your HubSpot sign-in to read and reply.
 
@@ -211,7 +211,7 @@ For a connection made with **Connect with HubSpot**, **Edit** shows **Also use a
 
 1. On the connection's row, click **Edit**.
 2. Turn on **Instant delivery**.
-3. Copy the **Webhook URL**. It is the connection's own address, such as `https://hooks.weir.morganwest.me/v1/hooks/hubspot/hsc_…`.
+3. Copy the **Webhook URL**. It is the connection's own address, such as `https://hooks.your-domain.example/v1/hooks/hubspot/hsc_…`.
 
 </Step>
 <Step title="Subscribe in HubSpot">

@@ -99,7 +99,7 @@ For a HubSpot connection, Weir reads with the connection's private app token or 
 Each source has these rules:
 
 - **API and MCP.** A key needs the `events:write` scope to publish an ordinary event, and `contracts:call` to publish a contract's event. This holds on `POST /v1/events` too: an event whose name is a contract needs `contracts:call`. An MCP client signed in with Weir publishes as the person who allowed it, and can publish only contract events.
-- **Webhooks.** Each endpoint maps to one event name, and a plain delivery's JSON body becomes the event's `data`. Endpoints live at `https://hooks.weir.morganwest.me/v1/hooks/{workspaceId}/{slug}`. For details, see [Webhooks and channels](/docs/webhooks-and-channels).
+- **Webhooks.** Each endpoint maps to one event name, and a plain delivery's JSON body becomes the event's `data`. Endpoints live at `https://hooks.your-domain.example/v1/hooks/{workspaceId}/{slug}`. For details, see [Webhooks and channels](/docs/webhooks-and-channels).
 - **Channels.** A web chat or HubSpot message becomes `guest.message.received`, with `meta.conversationId`, so a whole conversation shares one correlation. A HubSpot message lists any files the guest attached by name, type, and HubSpot link, never the files themselves. A new HubSpot ticket becomes `hubspot.ticket.created`. For details, see [HubSpot](/docs/hubspot).
 - **People.** The console always publishes as the signed-in person. There's no "send as" option, so the audit trail never shows a person acting as an agent.
 - **Agents.** An agent can publish only through contracts it has been granted. For details, see [Agents](/docs/agents).
@@ -171,7 +171,7 @@ Networks fail, clients retry, and webhook senders redeliver. An idempotency key 
 To send your own key, use the `Idempotency-Key` header. Build the key from what makes the request unique in your business, such as the reservation and the request. Don't use a random value that changes on every retry. The following request publishes a booking event with a key:
 
 ```bash
-curl https://api.weir.morganwest.me/v1/events \
+curl https://api.your-domain.example/v1/events \
   -H "Authorization: Bearer $WEIR_API_KEY" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: HH-24811:created" \
@@ -291,7 +291,7 @@ To publish an event, send `POST /v1/events` with the API key. The following exam
 <CodeTabs label="Client">
 
 ```bash tab=curl
-curl https://api.weir.morganwest.me/v1/events \
+curl https://api.your-domain.example/v1/events \
   -H "Authorization: Bearer $WEIR_API_KEY" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: HH-24811:created" \
@@ -306,7 +306,7 @@ import { WeirApiError, WeirClient } from '@weirlabs/sdk';
 
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY!,
-  baseUrl: 'https://api.weir.morganwest.me',
+  baseUrl: 'https://api.your-domain.example',
 });
 
 try {

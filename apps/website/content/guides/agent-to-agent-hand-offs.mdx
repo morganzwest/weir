@@ -273,7 +273,7 @@ When a run fails at the **Await event** step, you can retry it from the failed s
 To retry with the API, use a key with the `runs:write` scope. Replace the run ID with your own:
 
 ```bash
-curl -X POST "https://api.weir.morganwest.me/v1/runs/run_01jf8q2k9xw3v5c7d1e6g4h2mz/retry" \
+curl -X POST "https://api.your-domain.example/v1/runs/run_01jf8q2k9xw3v5c7d1e6g4h2mz/retry" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 
@@ -303,7 +303,7 @@ To run the chain live:
 2. Start the chain by calling the contract. Use a key with the `contracts:call` scope:
 
    ```bash
-   curl -X POST "https://api.weir.morganwest.me/v1/contracts/guest.issue.report" \
+   curl -X POST "https://api.your-domain.example/v1/contracts/guest.issue.report" \
      -H "Authorization: Bearer $WEIR_API_KEY" \
      -H "Content-Type: application/json" \
      -H "Idempotency-Key: test-HH-24811-boiler" \
@@ -315,7 +315,7 @@ To run the chain live:
 To test the requester on its own, pause the responder flow and play its part yourself. Publish the reply into the same correlation with a key that has `events:write`, using the correlation ID you copied:
 
 ```bash
-curl -X POST "https://api.weir.morganwest.me/v1/events" \
+curl -X POST "https://api.your-domain.example/v1/events" \
   -H "Authorization: Bearer $WEIR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name":"maintenance.dispatch.confirmed","correlationId":"cor_01jf8q2k9xw3v5c7d1e6g4h2mz","data":{"workOrderId":"WO-1042","contractor":"Rota A","eta":"14:30"}}'
@@ -338,7 +338,7 @@ Every link in the chain is on the record. You can follow it in the console, in t
 To list the chain over the API, filter the ledger by correlation with a `ledger:read` key:
 
 ```bash
-curl "https://api.weir.morganwest.me/v1/ledger?correlationId=cor_01jf8q2k9xw3v5c7d1e6g4h2mz&limit=200" \
+curl "https://api.your-domain.example/v1/ledger?correlationId=cor_01jf8q2k9xw3v5c7d1e6g4h2mz&limit=200" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 

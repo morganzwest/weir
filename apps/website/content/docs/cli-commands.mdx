@@ -1,6 +1,6 @@
 export const meta = {
   description: 'Every weir command with its usage, flags, the scope it needs and examples. Reference for @weirlabs/cli 0.1.',
-  updated: '2026-12-13',
+  updated: '2026-12-24',
 };
 
 This page lists every command of the [Weir CLI](/docs/cli) with its usage, its flags, the scope the credential needs and an example. To install the CLI and sign in, see [CLI](/docs/cli).
@@ -39,7 +39,7 @@ weir login [--profile <name>] [--host <url>] [--workspace <ws_id>] [--no-browser
 
 | Flag | What it does |
 |---|---|
-| `--host <url>` | API host (default https://api.weir.morganwest.me). |
+| `--host <url>` | API host. Give your own server's address the first time you sign in (default https://api.weir.morganwest.me). |
 | `--workspace <ws_id>` | Offer only this workspace on the consent screen. |
 | `--device` | Sign in with a device code (not available yet). |
 | `--no-browser` | Print the address instead of opening it. |
@@ -48,8 +48,8 @@ weir login [--profile <name>] [--host <url>] [--workspace <ws_id>] [--no-browser
 | `--no-store` | Save nothing; the session lasts for this command. |
 
 ```bash
-weir login
-weir login --profile sandbox --workspace ws_01jc3wq8m4d2tt9e6h0k7v5xyz
+weir login --host https://api.your-domain.example
+weir login --profile sandbox --host https://api.your-domain.example --workspace ws_01jc3wq8m4d2tt9e6h0k7v5xyz
 weir login --scopes runs:read,ledger:read
 weir login --with-key < key.txt
 ```

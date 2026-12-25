@@ -88,11 +88,11 @@ If your policies live in SharePoint, use the **Connect a plug-in** tab in step 1
 
 ### Search by meaning and by keyword
 
-Weir searches knowledge by meaning and by keyword. Search by meaning needs an embedding model. By default, Weir uses **Weir (built in)**, a model that runs on Weir's own servers, needs no API key and costs nothing.
+Weir searches knowledge by meaning and by keyword. Search by meaning needs an embedding model. By default, Weir uses **Weir (built in)**, a model that runs on your own server, needs no API key and costs nothing.
 
 To use OpenAI, Azure OpenAI, Google Gemini or Mistral instead, an Owner or Admin connects the provider in **Settings > Model providers** and selects its model on the **Embedding model** card on the Knowledge page. Anthropic doesn't provide embeddings.
 
-If no embedding model is available (for example, on a self-hosted server with the built-in model turned off and no provider connected), Weir still indexes sources, for keyword search only:
+If no embedding model is available (for example, when the built-in model is turned off on your server and no provider connected), Weir still indexes sources, for keyword search only:
 
 - The source shows a **Keyword search** badge, and Weir finds it by its words alone. Rule 5, using the guest's own words, matters even more in this case.
 - When an embedding model becomes available, the source shows **Re-index needed**. Weir doesn't re-index on its own. When you're ready, click **Re-index now** in the source's menu.

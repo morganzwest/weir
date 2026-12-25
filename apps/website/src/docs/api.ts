@@ -6,7 +6,8 @@
 import openapi from '../../content/api/openapi.json';
 import { slugify } from './text';
 
-export const API_BASE = 'https://api.weir.morganwest.me';
+/** People run Weir on their own domain, so every example uses a stand-in for it. */
+export const API_BASE = 'https://api.your-domain.example';
 
 /** The working name in the API's strings becomes the product's (D-204, D-216). */
 export function brand(text: string): string {

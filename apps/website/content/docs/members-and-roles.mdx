@@ -1,6 +1,6 @@
 export const meta = {
   description: 'How organisations and workspaces separate your data, what each of the five roles can do, how to invite and manage people, and how to give systems access with API keys.',
-  updated: '2026-12-13',
+  updated: '2026-12-24',
 };
 
 This page explains who can do what in Weir. It is for Owners and Admins who set up access for people and for the systems that call Weir.
@@ -14,7 +14,7 @@ Each member has one role for the whole organisation. The role applies in every w
 
 ## Organisations and workspaces
 
-When you sign up, Weir creates your user, your organisation and a first workspace called "Production", and makes you its Owner. You can belong to several organisations. To move between organisations and workspaces, use the switcher at the top of the sidebar.
+When you create an organisation, Weir also creates a first workspace called "Production" and makes you the Owner. You can belong to several organisations. To move between organisations and workspaces, use the switcher at the top of the sidebar.
 
 Use workspaces to keep apart things that should never touch, for example one workspace per brand. Each workspace has its own:
 
@@ -49,7 +49,7 @@ To rename or archive a workspace, open the menu on its card in **Settings > Work
 
 To restore a workspace, find it under **Archived** in **Settings > Workspaces** and click **Restore**.
 
-You can't archive the primary workspace, which is the first one, created at sign-up. Weir writes each change to the ledger as `workspace.created`, `workspace.updated`, `workspace.archived` or `workspace.restored`.
+You can't archive the primary workspace, which is the first one, created with the organisation. Weir writes each change to the ledger as `workspace.created`, `workspace.updated`, `workspace.archived` or `workspace.restored`.
 
 ## Roles
 
@@ -225,7 +225,7 @@ A key is `cdt_` followed by 40 characters. Its first 12 characters are its prefi
 To use the key, send it as a bearer token. This example lists failed runs:
 
 ```bash
-curl https://api.weir.morganwest.me/v1/runs?status=failed \
+curl https://api.your-domain.example/v1/runs?status=failed \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 

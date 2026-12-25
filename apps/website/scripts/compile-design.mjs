@@ -5,9 +5,8 @@
 // src/generated/pages/<name>.js: a client module with the logic class and the parsed template,
 // rendered by src/dc/dc-root.tsx. It also writes src/generated/routes.js, the site's routes.
 //
-// Links between design pages (href="Flows.dc.html") become site paths (/flows); links to the
-// sign-in page go to the Weir app (NEXT_PUBLIC_APP_URL), and links to the sign-up page go to the
-// app's sign-up (D-334).
+// Links between design pages (href="Flows.dc.html") become site paths (/flows). The site has no
+// sign-in or sign-up links: people run Weir themselves (design/Install.dc.html).
 
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -20,8 +19,6 @@ const outDir = path.join(appDir, 'src', 'generated');
 
 const HOME = 'Main';
 const NOT_FOUND = 'Not-Found';
-const SIGN_IN = 'Sign-in';
-const SIGN_UP = 'Sign-up';
 
 /**
  * Design pages kept in design/ but not published (D-339): they get no route, and every link to
@@ -72,8 +69,6 @@ function rewriteHref(value, known) {
   const m = DESIGN_LINK.exec(value);
   if (m === null) return value;
   const [, file, hash = ''] = m;
-  if (file === SIGN_IN) return [{ b: '$appUrl' }];
-  if (file === SIGN_UP) return [{ b: '$appUrl' }, '/sign-up'];
   if (!known.has(file)) return value;
   return `${pathFor(file) ?? '/'}${hash}`;
 }

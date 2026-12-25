@@ -1,6 +1,6 @@
 export const meta = {
   description: 'Start flows from Aircall calls: missed calls, ended calls, voicemails, tags and new contacts. Let agents and flows add notes, tag calls, keep contacts up to date and show insight cards.',
-  updated: '2026-12-13',
+  updated: '2026-12-24',
 };
 
 This page explains how to connect an Aircall company to Weir. It is for Owners and Admins who set up the connection, and for builders who write flows that start from calls.
@@ -24,7 +24,7 @@ A connection belongs to the workspace it was added in. Its events go to that wor
 
 - You need the **Owner** or **Admin** role in Weir to manage integrations.
 - You need to be an **Admin** in Aircall to create an API key.
-- Weir must have a public `https://` address for its webhooks. Weir's hosted service has one. If you run Weir yourself, see [If you run Weir yourself](#if-you-run-weir-yourself).
+- Weir must have a public `https://` address for its webhooks. A copy that runs only on your own computer has none. See [Your public address](#your-public-address).
 
 ## Connect Aircall
 
@@ -177,7 +177,7 @@ Connecting, changing and removing a connection are recorded on the [audit trail]
 
 Weir stores the API ID and token, and the webhook's token, encrypted by the vault. Neither is shown again, logged or returned by the API. Events carry the caller's number, the matched contact's names and the agent's name, like any channel event, and are kept and redacted by the workspace's retention settings. See [Data and privacy](/docs/data-and-privacy).
 
-## If you run Weir yourself
+## Your public address
 
 Aircall can only call a public `https://` address. Weir builds its webhook address from `WEIR_DOMAIN` (the `hooks.` host) or the public API address; set `WEIR_DOMAIN` for the console as well as the API. When neither is public, Weir saves the connection without a webhook and says "Aircall can only call a public https address, so events are not received on this Weir.", and the webhook panel warns that the address is not public https. Actions still work.
 

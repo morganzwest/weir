@@ -147,7 +147,7 @@ Each entry's sheet also checks that one entry against the entry before it. It sh
 To verify over the API, send `POST /v1/ledger/verify` with an API key that has the `ledger:read` scope:
 
 ```bash
-curl -X POST "https://api.weir.morganwest.me/v1/ledger/verify" \
+curl -X POST "https://api.your-domain.example/v1/ledger/verify" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 
@@ -178,7 +178,7 @@ You don't need Weir to check the chain. The following script reads the ledger th
 import { createHash } from 'node:crypto';
 import { WeirClient } from '@weirlabs/sdk';
 
-const weir = new WeirClient({ apiKey: process.env.WEIR_API_KEY!, baseUrl: 'https://api.weir.morganwest.me' });
+const weir = new WeirClient({ apiKey: process.env.WEIR_API_KEY!, baseUrl: 'https://api.your-domain.example' });
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
 let prevHash = '0'.repeat(64);
@@ -249,7 +249,7 @@ You also meet the ledger elsewhere: each run page has a card with the run's late
 The following request lists the entries of one correlation:
 
 ```bash
-curl "https://api.weir.morganwest.me/v1/ledger?correlationId=cor_01jf8q2k9m3x7v5w4t2r1p0n8d&limit=200" \
+curl "https://api.your-domain.example/v1/ledger?correlationId=cor_01jf8q2k9m3x7v5w4t2r1p0n8d&limit=200" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 

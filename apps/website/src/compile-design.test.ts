@@ -18,7 +18,7 @@ const page = (body: string, script = 'class Component extends DCLogic {}') => `<
 <script type="text/x-dc" data-dc-script data-props='{"cursor":{"default":"Gate arrow"},"$preview":{"width":1}}'>${script}</script>
 </body></html>`;
 
-const known = new Set(['Main', 'Flows', 'Sign-in', 'Not-Found']);
+const known = new Set(['Main', 'Flows', 'Not-Found']);
 
 describe('compile-design', () => {
   it('splits text into static parts and bindings', () => {
@@ -48,18 +48,15 @@ describe('compile-design', () => {
     expect(logic).toContain('class Component extends DCLogic');
   });
 
-  it('rewrites links between design pages, and sign-in and sign-up links to the app', () => {
+  it('rewrites links between design pages and leaves other links alone', () => {
     const { page: out } = compilePage(
       'X',
-      page(
-        '<a href="Flows.dc.html#x">F</a><a href="Sign-in.dc.html">S</a><a href="Sign-up.dc.html">U</a><a href="#top">T</a>',
-      ),
+      page('<a href="Flows.dc.html#x">F</a><a href="Main.dc.html">H</a><a href="#top">T</a>'),
       known,
     );
     expect(out.nodes).toEqual([
       { el: 'a', a: { href: '/flows#x' }, c: ['F'] },
-      { el: 'a', a: { href: [{ b: '$appUrl' }] }, c: ['S'] },
-      { el: 'a', a: { href: [{ b: '$appUrl' }, '/sign-up'] }, c: ['U'] },
+      { el: 'a', a: { href: '/' }, c: ['H'] },
       { el: 'a', a: { href: '#top' }, c: ['T'] },
     ]);
   });
@@ -85,6 +82,20 @@ describe('compile-design', () => {
 
   it('refuses a page without the expected logic class', () => {
     expect(() => compilePage('X', page('<div></div>', 'class Other {}'), known)).toThrow(/DCLogic/);
+  });
+
+  it('links every design page to pages that exist, and never to a sign-in or sign-up', () => {
+    const files = readdirSync(designDir).filter((f) => f.endsWith('.dc.html'));
+    const names = new Set(files);
+    for (const f of files) {
+      const html = readFileSync(path.join(designDir, f), 'utf8');
+      const missing = [...html.matchAll(/href="([A-Za-z0-9-]+\.dc\.html)/g)]
+        .map((m) => m[1] as string)
+        .filter((target) => !names.has(target));
+      expect(missing, f).toEqual([]);
+      expect(html.match(/<(main|footer)[ >]/g), f).toHaveLength(2);
+      expect(html, f).not.toMatch(/create (an|your) account<|sign up<|sign in<\/a>/i);
+    }
   });
 
   it('compiles every design page', () => {

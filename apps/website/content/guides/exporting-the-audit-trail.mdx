@@ -86,7 +86,7 @@ set -euo pipefail
 cursor=""
 : > ledger.jsonl
 while :; do
-  page=$(curl -sf "https://api.weir.morganwest.me/v1/ledger?limit=200${cursor:+&cursor=$cursor}" \
+  page=$(curl -sf "https://api.your-domain.example/v1/ledger?limit=200${cursor:+&cursor=$cursor}" \
     -H "Authorization: Bearer $WEIR_API_KEY")
   echo "$page" | jq -c '.items[]' >> ledger.jsonl
   cursor=$(echo "$page" | jq -r '.nextCursor // empty')
@@ -114,7 +114,7 @@ import { type LedgerEntry, WeirClient } from '@weirlabs/sdk';
 
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY ?? '',
-  baseUrl: 'https://api.weir.morganwest.me',
+  baseUrl: 'https://api.your-domain.example',
 });
 const STATE_FILE = process.env.STATE_FILE ?? 'ledger-export-state.json';
 const GENESIS = '0'.repeat(64);
@@ -251,7 +251,7 @@ The pipe characters are literal separators. The first entry of a workspace has a
 The following command runs a verification:
 
 ```bash
-curl -X POST "https://api.weir.morganwest.me/v1/ledger/verify" \
+curl -X POST "https://api.your-domain.example/v1/ledger/verify" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 
@@ -285,7 +285,7 @@ Polling every few minutes is enough for most audits. If your security team wants
 The following command shows the stream:
 
 ```bash
-curl -N "https://api.weir.morganwest.me/v1/stream?topics=ledger" \
+curl -N "https://api.your-domain.example/v1/stream?topics=ledger" \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 
@@ -312,7 +312,7 @@ The following script follows the stream and runs `sync()` whenever an entry arri
 ```ts title="follow-ledger.ts"
 import { sync } from './ledger-export';
 
-const STREAM_URL = 'https://api.weir.morganwest.me/v1/stream?topics=ledger';
+const STREAM_URL = 'https://api.your-domain.example/v1/stream?topics=ledger';
 let running: Promise<void> | null = null;
 let again = false;
 

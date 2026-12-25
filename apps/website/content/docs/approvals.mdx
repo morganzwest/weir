@@ -259,7 +259,7 @@ To decide an approval, call `POST /v1/approvals/{id}` with an API key that has t
 <CodeTabs label="Client">
 
 ```bash tab=curl
-curl https://api.weir.morganwest.me/v1/approvals/apr_01jf8r4m5n6p7q8r9s0t1v2w3x \
+curl https://api.your-domain.example/v1/approvals/apr_01jf8r4m5n6p7q8r9s0t1v2w3x \
   -H "Authorization: Bearer $WEIR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{ "decision": "rejected", "comment": "Housekeeping cannot turn the apartment round before 15:00." }'
@@ -270,7 +270,7 @@ import { WeirClient } from '@weirlabs/sdk';
 
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY!,
-  baseUrl: 'https://api.weir.morganwest.me',
+  baseUrl: 'https://api.your-domain.example',
 });
 
 const { items } = await weir.approvals.list({ status: 'pending' });

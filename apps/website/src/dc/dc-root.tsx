@@ -2,12 +2,17 @@
 
 import Link from 'next/link';
 import { createElement, Fragment, type ReactNode, useEffect, useReducer, useState } from 'react';
+import { INSTALL_COMMAND, INSTALLER_LIVE } from '../install';
 import { reactPropName, reactPropValue } from './attributes';
 import type { DCLogicClass, Vals } from './dc-logic';
 import type { DcNode, DcPage, Part } from './types';
 
-/** Where "Sign in" goes: the Weir app (the console). Inlined at build time. */
-const APP_URL = (process.env.NEXT_PUBLIC_APP_URL ?? 'http://127.0.0.1:3000').replace(/\/+$/, '');
+/** What every design page can bind to about installing Weir (src/install.ts). */
+const INSTALL = {
+  $installerLive: INSTALLER_LIVE,
+  $installerSoon: !INSTALLER_LIVE,
+  $installCommand: INSTALL_COMMAND,
+};
 
 type Scope = Readonly<Vals>;
 
@@ -133,13 +138,16 @@ export function DcRoot({
   Logic: DCLogicClass;
   slots?: Slots;
 }) {
-  const [logic] = useState(() => new Logic({ ...page.props }));
+  const [logic] = useState(
+    () =>
+      new Logic({ ...page.props, installerLive: INSTALLER_LIVE, installCommand: INSTALL_COMMAND }),
+  );
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     logic.connect(rerender);
     return () => logic.connect(null);
   }, [logic]);
-  const scope: Scope = { ...logic.renderVals(), $appUrl: APP_URL, $slots: slots };
+  const scope: Scope = { ...logic.renderVals(), ...INSTALL, $slots: slots };
   return (
     <>
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the page's own style sheet, compiled from design/ at build time */}

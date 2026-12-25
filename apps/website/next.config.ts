@@ -12,15 +12,23 @@ if (process.env.NODE_ENV !== 'production' && existsSync(rootEnv)) {
   process.loadEnvFile(rootEnv);
 }
 
-// "Sign in" and "Create an account" go to the Weir app (the console); /sign-in and /sign-up on the
-// website forward there too (D-334).
+// The site has no sign-in link: people run their own copy of Weir. /sign-in still forwards to the
+// console this site is deployed beside, for anyone who has it saved.
 const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? 'http://127.0.0.1:3000').replace(/\/+$/, '');
 
 const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: '/sign-in', destination: appUrl, permanent: false },
-      { source: '/sign-up', destination: `${appUrl}/sign-up`, permanent: false },
+      { source: '/sign-up', destination: '/install', permanent: false },
+      { source: '/about', destination: '/', permanent: true },
+      // The installer is a file on the newest GitHub release, so this never needs a deploy. It
+      // answers with GitHub's 404 until the first release has one (src/install.ts).
+      {
+        source: '/install.sh',
+        destination: 'https://github.com/morganzwest/weir/releases/latest/download/install.sh',
+        permanent: false,
+      },
       // The blog's first post lived at /blog-post before posts had their own addresses (D-344).
       {
         source: '/blog-post',

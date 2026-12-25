@@ -6,7 +6,7 @@ export interface ApiExamples {
 }
 
 interface OperationExample {
-  /** A complete curl command against https://api.weir.morganwest.me. */
+  /** A complete curl command against https://api.your-domain.example. */
   readonly curl: string;
   /** The same call with the TypeScript SDK (@weirlabs/sdk), when the SDK has it. */
   readonly typescript?: string;

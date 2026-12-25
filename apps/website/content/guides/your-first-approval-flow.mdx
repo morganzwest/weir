@@ -238,7 +238,7 @@ To call the contract from your system, you need an API key with the **Call contr
 The following command calls the contract. Set `WEIR_API_KEY` to your key first:
 
 ```bash
-curl -X POST https://api.weir.morganwest.me/v1/contracts/guest.checkin.early_request \
+curl -X POST https://api.your-domain.example/v1/contracts/guest.checkin.early_request \
   -H "Authorization: Bearer $WEIR_API_KEY" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: early-checkin-HH-24811-1130" \
@@ -252,7 +252,7 @@ The following code makes the same call with the TypeScript SDK:
 ```ts
 import { WeirClient } from '@weirlabs/sdk';
 
-const weir = new WeirClient({ apiKey: process.env.WEIR_API_KEY!, baseUrl: 'https://api.weir.morganwest.me' });
+const weir = new WeirClient({ apiKey: process.env.WEIR_API_KEY!, baseUrl: 'https://api.your-domain.example' });
 
 const { event, runs } = await weir.contracts.call(
   'guest.checkin.early_request',

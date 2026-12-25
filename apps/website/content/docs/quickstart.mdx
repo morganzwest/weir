@@ -1,6 +1,6 @@
 export const meta = {
   description: 'Build your first Weir flow in about 15 minutes: create a contract, add a human approval on the canvas, call the contract with curl and the TypeScript SDK, then decide the approval and check the audit trail.',
-  updated: '2026-12-13',
+  updated: '2026-12-24',
 };
 
 This quickstart takes you from an empty workspace to a real run in about 15 minutes. It is for builders and developers who are new to Weir. You build the smallest flow that shows what Weir is for: a request arrives through a typed contract, a person approves it, and the flow emits an event to say it is done.
@@ -19,7 +19,7 @@ The gateway checks every step, and the audit ledger records it.
 
 You need the following:
 
-- A Weir workspace. If you don't have one, create an organisation at `https://app.weir.morganwest.me`. It starts with a workspace called **Production**. See [Get access](/docs#get-access).
+- A running copy of Weir and an empty workspace. If you don't have Weir yet, see [Install](/install). In the sample company, [create a workspace](/docs/members-and-roles#create-a-workspace) for this quickstart: the sample one already has a contract with the name used here.
 - The Builder, Admin or Owner role to create the contract and the flow.
 - The Owner or Admin role to create an API key, and an Approver, Admin or Owner to decide the approval.
 - `curl`, and Node.js 20 or later for the SDK steps.
@@ -168,7 +168,7 @@ Keep keys on your server. Give each key only the scopes it needs. For example, a
 The following command calls the contract with a reservation and a time:
 
 ```bash
-curl https://api.weir.morganwest.me/v1/contracts/guest.checkin.early_request \
+curl https://api.your-domain.example/v1/contracts/guest.checkin.early_request \
   -H "Authorization: Bearer $WEIR_API_KEY" \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: HH-24811:early" \
@@ -235,7 +235,7 @@ import { WeirApiError, WeirClient } from "@weirlabs/sdk";
 
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY!,
-  baseUrl: "https://api.weir.morganwest.me",
+  baseUrl: "https://api.your-domain.example",
 });
 
 try {
@@ -271,7 +271,7 @@ In **Runs**, your runs are at the top with the status **Waiting**. Click a run t
 To read the same run over the API, run the following command. Replace the run ID with one from your response:
 
 ```bash
-curl https://api.weir.morganwest.me/v1/runs/run_01kbr0c2x8f4m6n7p8q9r0s1t4 \
+curl https://api.your-domain.example/v1/runs/run_01kbr0c2x8f4m6n7p8q9r0s1t4 \
   -H "Authorization: Bearer $WEIR_API_KEY"
 ```
 
@@ -299,7 +299,7 @@ import { WeirClient } from "@weirlabs/sdk";
 
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY!,
-  baseUrl: "https://api.weir.morganwest.me",
+  baseUrl: "https://api.your-domain.example",
 });
 
 const { items } = await weir.approvals.list({ status: "pending" });
@@ -315,7 +315,7 @@ for (const approval of items) {
 The following command approves one approval with curl. Replace the approval ID with one from the list:
 
 ```bash
-curl -X POST https://api.weir.morganwest.me/v1/approvals/apr_01kbr0d7m2n3p4q5r6s7t8v9w0 \
+curl -X POST https://api.your-domain.example/v1/approvals/apr_01kbr0d7m2n3p4q5r6s7t8v9w0 \
   -H "Authorization: Bearer $WEIR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{ "decision": "approved", "comment": "Room is ready early." }'
