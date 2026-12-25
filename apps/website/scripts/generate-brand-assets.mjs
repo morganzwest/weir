@@ -201,7 +201,7 @@ Colours
 Type
   Bricolage Grotesque (headings), Hanken Grotesk (text), Space Mono (code)
 
-Press: legal@weir.morganwest.me
+Press: legal@morganwest.me
 `;
 
 const font = await fontSubset();

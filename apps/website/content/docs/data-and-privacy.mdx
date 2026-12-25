@@ -62,7 +62,7 @@ Your copy of Weir doesn't send your data to us, and nothing in it is used to tra
 
 Your data is stored where your server is. The database, the files and the audit ledger are all on the machine you run Weir on, in the country and with the hosting company you choose.
 
-**Settings > General** and the sign-up form show a **Data region** of **Ireland (EU)**. That label is fixed today. It doesn't describe your server, and it doesn't change where anything is stored.
+**Settings > General** can show a **Data region**, such as Ireland (EU). It appears only when `WEIR_DATA_REGION` is set on the server. It is a label: it doesn't change where anything is stored.
 
 You look after your own backups. Weir saves a checkpoint after every step, so a restart or an upgrade doesn't lose runs, but losing the server without a backup loses the data. Back up two things and keep them apart:
 
