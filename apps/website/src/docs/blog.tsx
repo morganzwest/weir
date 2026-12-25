@@ -7,7 +7,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { OG_IMAGE, SITE_NAME, SITE_URL } from '../seo';
 import { designPages } from '../site-routes';
 import { CopyButton, PageActions } from './client';
-import { FAQ_HEADING, type LoadedPost, loadPost, loadPosts } from './content';
+import { authorUrl, FAQ_HEADING, type LoadedPost, loadPost, loadPosts } from './content';
 import { Icon } from './icons';
 import { markdownPath } from './markdown';
 import { MDX_COMPONENTS } from './mdx';
@@ -35,6 +35,7 @@ export function initials(name: string): string {
 export function postJsonLd(post: LoadedPost, site: string = SITE_URL): object[] {
   const url = `${site}${postPath(post.slug)}`;
   const { meta } = post;
+  const authorSite = authorUrl(meta.author);
   const graph: object[] = [
     {
       '@context': 'https://schema.org',
@@ -48,7 +49,11 @@ export function postJsonLd(post: LoadedPost, site: string = SITE_URL): object[] 
       inLanguage: 'en-GB',
       articleSection: meta.category,
       image: `${site}${OG_IMAGE.url}`,
-      author: { '@type': 'Person', name: meta.author },
+      author: {
+        '@type': 'Person',
+        name: meta.author,
+        ...(authorSite ? { url: authorSite } : {}),
+      },
       publisher: {
         '@type': 'Organization',
         name: SITE_NAME,
@@ -82,6 +87,17 @@ export function postJsonLd(post: LoadedPost, site: string = SITE_URL): object[] 
 /** JSON for a <script> element: `<` is escaped so the text can never close the element. */
 const scriptJson = (value: unknown): string => JSON.stringify(value).replace(/</g, '\\u003c');
 
+/** The author's name, linked to their own site when they have one. */
+function AuthorName({ name, className }: { readonly name: string; className?: string }) {
+  const url = authorUrl(name);
+  if (url === undefined) return <span className={className}>{name}</span>;
+  return (
+    <a href={url} className={className ? `wb-author-link ${className}` : 'wb-author-link'}>
+      {name}
+    </a>
+  );
+}
+
 function Byline({ post }: { readonly post: LoadedPost }) {
   const { meta } = post;
   return (
@@ -89,7 +105,7 @@ function Byline({ post }: { readonly post: LoadedPost }) {
       <span className="wb-avatar" aria-hidden="true">
         {initials(meta.author)}
       </span>
-      <span className="wb-author">{meta.author}</span>
+      <AuthorName name={meta.author} className="wb-author" />
       <span>
         <time dateTime={meta.date}>{longDate(meta.date)}</time>
         {meta.updated !== meta.date ? (
@@ -175,7 +191,7 @@ export async function BlogPostView({ slug }: { readonly slug: string }) {
             {initials(meta.author)}
           </span>
           <span className="wb-foot-name">
-            <span>{meta.author}</span>
+            <AuthorName name={meta.author} />
             <span className="wb-foot-role">Building Weir</span>
           </span>
         </span>

@@ -4,7 +4,14 @@
 
 import { API_EXAMPLES } from '../../content/api/examples';
 import { API_BASE, type ApiOperation, apiTags, type Param } from './api';
-import { FAQ_HEADING, guideSlugs, type PostFaq, postSlugs, readContent } from './content';
+import {
+  authorUrl,
+  FAQ_HEADING,
+  guideSlugs,
+  type PostFaq,
+  postSlugs,
+  readContent,
+} from './content';
 import { DOC_GROUPS, DOCS, docHref } from './nav';
 
 /**
@@ -236,12 +243,13 @@ function postPage(slug: string, site: string): MarkdownPage {
   const title = String(meta.title ?? slug);
   const description = String(meta.description ?? '');
   const author = String(meta.author ?? '');
+  const authorSite = authorUrl(author);
   const date = String(meta.date ?? '');
   const updated = String(meta.updated ?? '');
   const faq = Array.isArray(meta.faq) ? (meta.faq as PostFaq[]) : [];
   const path = `/blog/${slug}`;
   const byline = [
-    author,
+    authorSite ? `[${author}](${authorSite})` : author,
     date ? `published ${date}` : '',
     updated && updated !== date ? `updated ${updated}` : '',
   ]

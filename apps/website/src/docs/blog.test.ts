@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { initials, postJsonLd, postPath } from './blog';
 import {
+  authorUrl,
   FAQ_HEADING,
   loadPost,
   loadPosts,
@@ -59,6 +60,13 @@ describe('initials', () => {
   });
 });
 
+describe('authorUrl', () => {
+  it("gives an author's own site, or nothing", () => {
+    expect(authorUrl('Morgan West')).toBe('https://morganwest.me');
+    expect(authorUrl('Ada Lovelace')).toBeUndefined();
+  });
+});
+
 describe('the posts', () => {
   it(
     'compile with complete meta, newest first',
@@ -86,7 +94,7 @@ describe('the posts', () => {
         url: `${SITE}${postPath(post.slug)}`,
         datePublished: post.meta.date,
         dateModified: post.meta.updated,
-        author: { '@type': 'Person', name: post.meta.author },
+        author: { '@type': 'Person', name: post.meta.author, url: 'https://morganwest.me' },
       });
       expect(crumbs).toMatchObject({ '@type': 'BreadcrumbList' });
       expect(faq).toMatchObject({ '@type': 'FAQPage' });
@@ -100,7 +108,9 @@ describe('the posts', () => {
     expect(twins.map((t) => t.path).sort()).toEqual(postSlugs().map(postPath));
     for (const t of twins) {
       const md = t.markdown();
-      expect(md, t.path).toMatch(/^By .+, published \d{4}-\d{2}-\d{2}/m);
+      expect(md, t.path).toMatch(
+        /^By \[Morgan West\]\(https:\/\/morganwest\.me\), published \d{4}-\d{2}-\d{2}/m,
+      );
       expect(md, t.path).toContain(`## ${FAQ_HEADING}`);
       expect(md, t.path).toContain('This post is from the Weir blog.');
     }

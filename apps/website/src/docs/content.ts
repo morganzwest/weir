@@ -164,6 +164,15 @@ export async function loadGuide(slug: string): Promise<LoadedGuide> {
 /** The heading of a post's questions section, on the page and in its Markdown twin. */
 export const FAQ_HEADING = 'Common questions';
 
+/** Authors' own sites. A byline links to its author's site when there is one here. */
+const AUTHOR_URLS: Readonly<Record<string, string>> = {
+  'Morgan West': 'https://morganwest.me',
+};
+
+export function authorUrl(name: string): string | undefined {
+  return AUTHOR_URLS[name];
+}
+
 export interface PostFaq {
   readonly q: string;
   readonly a: string;
