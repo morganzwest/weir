@@ -67,6 +67,8 @@ services:
       SMTP_URL: smtp://mailpit:1025
       EMAIL_FROM: ${EMAIL_FROM:-Weir <no-reply@weir.localhost>}
       HIBP_ENABLED: ${HIBP_ENABLED:-true}
+      # First-run set-up: the one-time token in the /setup link. Empty keeps set-up closed.
+      WEIR_SETUP_TOKEN: ${WEIR_SETUP_TOKEN:-}
       # D-282: browser alerts appear in Profile > Notifications only when both keys are set.
       WEIR_VAPID_PUBLIC_KEY: ${WEIR_VAPID_PUBLIC_KEY:-}
       WEIR_VAPID_PRIVATE_KEY: ${WEIR_VAPID_PRIVATE_KEY:-}

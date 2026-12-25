@@ -24,6 +24,8 @@ services:
       # stacks only: never set these in a production compose file.
       WEIR_ORGANISATIONS: "many"
       WEIR_ALLOW_MANY_ORGANISATIONS: "true"
+      # Journey 1 opens /setup with this token (the test default in apps/console/e2e/set-up.ts).
+      WEIR_SETUP_TOKEN: e2e-only-setup-token-0123456789abcdef0123456789
   api:
     image: weir-api:gate
   sandbox:
