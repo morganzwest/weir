@@ -93,6 +93,7 @@ jobs:
           mkdir -p "$site/download"
           cp -R "$site/latest/download" "$site/download/$VERSION"
           python3 -m http.server 8099 --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8099/
           sudo WEIR_TEST_THROWAWAY=1 WEIR_RELEASE_URL=http://127.0.0.1:8099 \
             bash infra/scripts/tests/selfhost-install-test.sh
 
