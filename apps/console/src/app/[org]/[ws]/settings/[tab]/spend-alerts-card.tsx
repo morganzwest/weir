@@ -1,6 +1,6 @@
 'use client';
 
-// Settings > Billing and usage, Spend alerts (SPEC FR-47, FR-102, D-284): rules on a workspace or
+// Settings > Usage and spend, Spend alerts (SPEC FR-47, FR-102, D-284): rules on a workspace or
 // one agent that tell owners and admins (bell, and Teams channels that hear spend alerts) the first
 // time spend today or this month reaches an amount, or an agent's spend today reaches a share of
 // its daily budget. Owners and admins add, edit, pause and delete them; everyone else reads them.

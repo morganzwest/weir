@@ -32,7 +32,6 @@ export interface WorkspaceAccess {
     id: OrgId;
     slug: string;
     name: string;
-    plan: string;
     timeZone: string;
     /** "Require two-factor" (FR-10, D-36): the console sends non-compliant sessions to set-up. */
     requireMfa: boolean;
@@ -85,7 +84,6 @@ export function membershipQuery(tx: Tx, userId: UserId, orgSlug?: string) {
       orgId: organisations.id,
       slug: organisations.slug,
       name: organisations.name,
-      plan: organisations.plan,
       timeZone: organisations.timeZone,
       requireMfa: organisations.requireMfa,
       primaryWorkspaceId: organisations.primaryWorkspaceId,
@@ -143,7 +141,6 @@ export async function resolveWorkspaceAccess(
         id: membership.orgId,
         slug: membership.slug,
         name: membership.name,
-        plan: membership.plan,
         timeZone: membership.timeZone,
         requireMfa: membership.requireMfa,
       },

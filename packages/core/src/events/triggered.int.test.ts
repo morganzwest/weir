@@ -57,7 +57,6 @@ beforeAll(async () => {
       email: 'owner@triggered.example',
       password: 'correct horse battery staple',
       organisationName: 'Triggered',
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

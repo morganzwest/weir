@@ -1,9 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
+import { AUTH_COPY } from '@weir/schemas';
 import { countEmails, linkFromEmail } from './mailpit';
+import { SETUP_PATH, SETUP_TOKEN, setUpOrganisation, submitSetUp } from './set-up';
+import { sql } from './sweep-tenant';
 
-// BUILD_PLAN T1.1: sign up, verify through the emailed link (read from Mailpit), sign in, sign
-// out and reset the password; axe clean in light and dark at 360 px and 1440 px.
+// BUILD_PLAN T1.1: first-run set-up (ADR 0004), sign in, verify an address through the emailed
+// link (read from Mailpit), sign out and reset the password; axe clean in light and dark at 360 px and 1440 px.
 // Needs the dev stack: `pnpm db:migrate` against local Postgres, plus Mailpit.
 
 const PASSWORD = 'correct horse battery staple';
@@ -40,19 +43,17 @@ async function expectHome(page: Page) {
   ).toBeVisible(SLOW);
 }
 
-async function signUp(page: Page, email: string, organisation: string) {
-  await page.goto('/sign-up');
+async function setUp(page: Page, email: string, organisation: string) {
+  await setUpOrganisation(page, { name: 'Morgan West', email, password: PASSWORD, organisation });
+}
+
+async function signOut(page: Page) {
+  // The sign-out page (the shell's account menu has its own confirmation, see shell.spec.ts).
+  await page.goto('/sign-out');
   await hydrated(page);
-  await page.getByLabel('Full name').fill('Morgan West');
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('checkbox', { name: 'I agree to the' }).check();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Organisation name').fill(organisation);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Create organisation' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible(SLOW);
+  await expect(page.getByRole('heading', { name: 'Sign out?' })).toBeVisible(SLOW);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to Weir' })).toBeVisible(SLOW);
 }
 
 async function signIn(page: Page, email: string, password = PASSWORD) {
@@ -63,24 +64,71 @@ async function signIn(page: Page, email: string, password = PASSWORD) {
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
-test.describe('sign-up, verification and sign-in', () => {
+test.describe('set-up, verification and sign-in', () => {
   // `next dev` compiles each route and server action on first use; these flows touch many.
   test.describe.configure({ timeout: 90_000 });
-  // Each test is its own client network, so the per-IP sign-up and sign-in limits (D-04) apply
+  // Each test is its own client network, so the per-IP set-up and sign-in limits (D-04) apply
   // per test rather than across runs. Behind Caddy the last X-Forwarded-For hop is the client.
   test.beforeEach(async ({ page }) => {
     const octet = () => Math.floor(Math.random() * 254) + 1;
     await page.setExtraHTTPHeaders({ 'x-forwarded-for': `10.${octet()}.${octet()}.${octet()}` });
   });
 
-  test('creates an organisation, verifies the email and signs in and out', async ({ page }) => {
+  test('sets up the server from the link, signs in and out', async ({ page }) => {
     const email = `owner-${unique()}@nqg.example`;
-    await signUp(page, email, `NQG ${unique()}`);
+    await setUp(page, email, `NQG ${unique()}`);
+    await expectHome(page);
+    // Signed in: the auth pages send you home.
+    await page.goto('/sign-in');
+    await expectHome(page);
 
-    // Unverified: sign-in is refused with a way to resend (D-03).
+    await signOut(page);
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/sign-in$/, SLOW);
+    await signIn(page, email);
+    await expectHome(page);
+  });
+
+  test('shows no form without the right set-up link', async ({ page }) => {
+    // The old sign-up address leads here too.
+    await page.goto('/sign-up');
+    await expect(page).toHaveURL(/\/setup$/, SLOW);
+    await expect(page.getByRole('heading', { name: 'This server is not set up yet' })).toBeVisible(
+      SLOW,
+    );
+    await expect(page.getByRole('textbox')).toHaveCount(0);
+
+    await page.goto(`/setup?token=${SETUP_TOKEN.slice(0, -1)}`);
+    await expect(page.getByRole('heading', { name: 'This set-up link does not work' })).toBeVisible(
+      SLOW,
+    );
+    await expect(page.getByRole('textbox')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(SETUP_TOKEN);
+  });
+
+  test('refuses an email that already has an account', async ({ page }) => {
+    const email = `dupe-${unique()}@nqg.example`;
+    await setUp(page, email, `First ${unique()}`);
+    await signOut(page);
+    await submitSetUp(page, {
+      name: 'Morgan West',
+      email,
+      password: PASSWORD,
+      organisation: `Second ${unique()}`,
+    });
+    await expect(page.getByText(AUTH_COPY.setUpEmailTaken)).toBeVisible(SLOW);
+    await expect(page.getByLabel('Work email')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  test('asks an unverified person to confirm their address first', async ({ page }) => {
+    // Set-up and invitations verify the address, so only an older account can be unverified (D-03).
+    const email = `unverified-${unique()}@nqg.example`;
+    await setUp(page, email, `Unverified ${unique()}`);
+    await signOut(page);
+    sql(`update users set email_verified = false where email = '${email}'`);
+
     await signIn(page, email);
     await expect(page.getByRole('heading', { name: 'Verify your email' })).toBeVisible(SLOW);
-
     const link = await linkFromEmail(email, 'Confirm your email');
     expect(link.pathname).toBe('/verify-email');
     await page.goto(link.pathname + link.search);
@@ -96,27 +144,6 @@ test.describe('sign-up, verification and sign-in', () => {
 
     await signIn(page, email);
     await expectHome(page);
-    // Signed in: the auth pages send you home.
-    await page.goto('/sign-in');
-    await expectHome(page);
-
-    // The sign-out page (the shell's account menu has its own confirmation, see shell.spec.ts).
-    await page.goto('/sign-out');
-    await hydrated(page);
-    await expect(page.getByRole('heading', { name: 'Sign out?' })).toBeVisible(SLOW);
-    await page.getByRole('button', { name: 'Sign out' }).click();
-    await expect(page.getByRole('heading', { name: 'Sign in to Weir' })).toBeVisible(SLOW);
-    await page.goto('/');
-    await expect(page).toHaveURL(/\/sign-in$/, SLOW);
-  });
-
-  test('shows the same screen for an existing email and tells the owner by email', async ({
-    page,
-  }) => {
-    const email = `dupe-${unique()}@nqg.example`;
-    await signUp(page, email, `First ${unique()}`);
-    await signUp(page, email, `Second ${unique()}`);
-    await linkFromEmail(email, 'You already have a Weir account');
   });
 
   test('rejects wrong credentials without saying which part was wrong', async ({ page }) => {
@@ -125,24 +152,22 @@ test.describe('sign-up, verification and sign-in', () => {
   });
 
   test('validates inline and focuses the first invalid field', async ({ page }) => {
-    await page.goto('/sign-up');
+    await page.goto(SETUP_PATH);
     await hydrated(page);
     await page.getByLabel('Work email').fill('not-an-email');
     await page.getByLabel('Password', { exact: true }).fill('short');
-    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('button', { name: 'Create organisation' }).click();
     await expect(page.getByLabel('Full name')).toBeFocused();
     await expect(page.getByLabel('Full name')).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByText('Enter a valid work email.')).toBeVisible();
     await expect(page.getByText('Use at least 12 characters.')).toBeVisible();
-    await expect(page.getByText('You need to accept the terms to continue.')).toBeVisible();
+    await expect(page.getByText('Enter your organisation name.')).toBeVisible();
   });
 
   test('resets a forgotten password with a single-use link', async ({ page }) => {
     const email = `reset-${unique()}@nqg.example`;
-    await signUp(page, email, `Reset ${unique()}`);
-    const verify = await linkFromEmail(email, 'Confirm your email');
-    await page.goto(verify.pathname + verify.search);
-    await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible(SLOW);
+    await setUp(page, email, `Reset ${unique()}`);
+    await signOut(page);
 
     await page.goto('/forgot-password');
     await hydrated(page);
@@ -181,9 +206,8 @@ test.describe('sign-up, verification and sign-in', () => {
 
   test('can be completed with the keyboard alone', async ({ page }) => {
     const email = `keys-${unique()}@nqg.example`;
-    await page.goto('/sign-up');
+    await page.goto(SETUP_PATH);
     await hydrated(page);
-    // Step 1 starts with Full name focused.
     await expect(page.getByLabel('Full name')).toBeFocused();
     await page.keyboard.type('Morgan West');
     await page.keyboard.press('Tab');
@@ -192,39 +216,25 @@ test.describe('sign-up, verification and sign-in', () => {
     await page.keyboard.type(PASSWORD);
     await page.keyboard.press('Tab'); // Show password
     await page.keyboard.press('Tab');
-    await expect(page.getByRole('checkbox', { name: 'I agree to the' })).toBeFocused();
-    await page.keyboard.press('Space');
-    await page.keyboard.press('Tab'); // Terms link
-    await page.keyboard.press('Tab'); // Cancel
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Continue' })).toBeFocused();
-    await page.keyboard.press('Enter');
-    // Step 2: focus is on the step heading; the next stop is the organisation name.
-    await expect(page.getByRole('heading', { name: 'Your organisation' })).toBeFocused();
-    await page.keyboard.press('Tab');
     await expect(page.getByLabel('Organisation name')).toBeFocused();
-    await page.keyboard.type(`Keys ${unique()}`);
-    await page.keyboard.press('Enter');
-    // Step 3: Anthropic is ticked by default; keys are optional.
-    await expect(page.getByRole('heading', { name: 'Connect model providers' })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('checkbox', { name: 'Anthropic' })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.getByLabel('Anthropic API key')).toBeFocused();
-    await page.keyboard.press('Enter');
-    // Step 4: no invites, then create.
-    await expect(page.getByRole('heading', { name: 'Invite your team' })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.getByLabel('Email addresses')).toBeFocused();
-    await page.keyboard.press('Tab'); // Back
+    await page.keyboard.type('Keys and Co');
+    await expect(page.getByText(/Your address will be .*\/keys-and-co\./)).toBeVisible();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Create organisation' })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible(SLOW);
+    await expectHome(page);
   });
 });
 
-const PAGES = ['/sign-in', '/sign-up', '/forgot-password', '/reset-password', '/verify-email'];
+const PAGES = [
+  '/sign-in',
+  SETUP_PATH,
+  '/setup',
+  '/setup?token=wrong',
+  '/forgot-password',
+  '/reset-password',
+  '/verify-email',
+];
 
 for (const colorScheme of ['light', 'dark'] as const) {
   for (const width of [360, 1440]) {
@@ -232,7 +242,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       test.use({ colorScheme, viewport: { width, height: 900 }, reducedMotion: 'reduce' });
 
       test('have no axe violations and no horizontal scroll', async ({ page }) => {
-        // Five page loads and five axe scans: more than the default 30 s under a parallel run.
+        // Seven page loads and seven axe scans: more than the default 30 s under a parallel run.
         test.setTimeout(90_000);
         for (const path of PAGES) {
           await page.goto(path);
@@ -269,9 +279,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       });
 
       test('shows inline errors accessibly', async ({ page }) => {
-        await page.goto('/sign-up');
+        await page.goto(SETUP_PATH);
         await hydrated(page);
-        await page.getByRole('button', { name: 'Continue' }).click();
+        await page.getByRole('button', { name: 'Create organisation' }).click();
         await expect(page.getByText('Enter your full name.')).toBeVisible();
         await expectNoAxeViolations(page);
       });

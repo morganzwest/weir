@@ -2,7 +2,7 @@
 // `next build` never needs database or SMTP settings. Server-only: imported by route handlers,
 // server components and server actions.
 
-import { createAuth, createSmtpSender, type Identity } from '@weir/auth';
+import { createAuth, createSmtpSender, type Identity, type SendEmail } from '@weir/auth';
 import { createLogger } from '@weir/telemetry';
 import { nextCookies } from 'better-auth/next-js';
 
@@ -25,16 +25,23 @@ function secret(): string {
   return value;
 }
 
+/** Null without SMTP_URL: Weir runs without email, and the pages that would send one say so. */
+function emailSender(): SendEmail | null {
+  const url = process.env.SMTP_URL?.trim();
+  if (!url) return null;
+  return createSmtpSender({
+    url,
+    from: process.env.EMAIL_FROM?.trim() || 'Weir <no-reply@weir.localhost>',
+  });
+}
+
 export function getIdentity(): Identity {
   if (!identity) {
     const logger = createLogger({ serviceName: 'weir-console' }).child({ component: 'auth' });
     identity = createAuth({
       baseUrl: required('BETTER_AUTH_URL'),
       secret: secret(),
-      sendEmail: createSmtpSender({
-        url: required('SMTP_URL'),
-        from: process.env.EMAIL_FROM ?? 'Weir <no-reply@weir.localhost>',
-      }),
+      sendEmail: emailSender(),
       logger,
       breachCheck: process.env.HIBP_ENABLED !== 'false',
       // D-160: WebAuthn relying party, by default the host and origin of BETTER_AUTH_URL.

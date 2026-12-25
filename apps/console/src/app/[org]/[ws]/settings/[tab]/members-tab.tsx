@@ -5,9 +5,9 @@
 // roles from the row's select, invite (dialog with several addresses and a role), resend and
 // revoke invitations, reset a member's two-factor and remove members. Owner rows are managed by
 // Owners only, and nobody manages their own row. "Invite a team member" in the command palette
-// opens the dialog (`?invite=1`, D-147).
+// opens the dialog (`?invite=1`, D-147). Without email, inviting shows links to pass on instead.
 
-import type { InvitationRow, MemberRow, MembersView } from '@weir/core';
+import type { InvitationLink, InvitationRow, MemberRow, MembersView } from '@weir/core';
 import {
   INVITE_ROLES,
   type InviteRole,
@@ -52,6 +52,7 @@ import {
 } from '@weir/ui';
 import {
   CircleCheck,
+  Copy,
   Ellipsis,
   Loader2,
   Lock,
@@ -75,12 +76,15 @@ import { inviteToast, sortMembers } from '../../../../../lib/settings/members-vi
 import { usePaletteIntent } from '../../../../../lib/use-palette-intent';
 import { ConfirmDialog } from '../../contracts/_components/confirm-dialog';
 import { FieldError } from '../../contracts/_components/field-error';
+import { EmailNotSetUpNotice, InvitationLinksDialog } from './invitation-links';
 
 export interface MembersTabProps {
   params: { org: string; ws: string };
   view: MembersView;
   canManage: boolean;
   isOwner: boolean;
+  /** False: the install has no SMTP settings, so invitations are links to copy. */
+  emailConfigured: boolean;
   /** Server time when the page rendered, for "Last active". */
   now: number;
   /** The organisation's time zone, for the full time on hover. */
@@ -113,12 +117,22 @@ function Avatar({ name }: { name: string }) {
   );
 }
 
-export function MembersTab({ params, view, canManage, isOwner, now, timeZone }: MembersTabProps) {
+export function MembersTab({
+  params,
+  view,
+  canManage,
+  isOwner,
+  emailConfigured,
+  now,
+  timeZone,
+}: MembersTabProps) {
   const router = useRouter();
   const [inviting, setInviting] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const [busy, setBusy] = useState(false);
   const [roleBusy, setRoleBusy] = useState<string | null>(null);
+  const [linkBusy, setLinkBusy] = useState<string | null>(null);
+  const [links, setLinks] = useState<InvitationLink[]>([]);
 
   usePaletteIntent('invite', () => {
     if (canManage) setInviting(true);
@@ -145,12 +159,15 @@ export function MembersTab({ params, view, canManage, isOwner, now, timeZone }: 
   }
 
   async function resend(invitation: InvitationRow) {
+    setLinkBusy(invitation.invitationId);
     const result = await resendInvitationAction(params, invitation.invitationId);
+    setLinkBusy(null);
     if (!result.ok) {
       toast.error(result.error);
       return;
     }
-    toast.success('Invite resent', { description: invitation.email });
+    if (result.value.link) setLinks([result.value.link]);
+    else toast.success('Invite resent', { description: invitation.email });
     router.refresh();
   }
 
@@ -207,6 +224,8 @@ export function MembersTab({ params, view, canManage, isOwner, now, timeZone }: 
           </Button>
         ) : null}
       </div>
+
+      {canManage && !emailConfigured ? <EmailNotSetUpNotice /> : null}
 
       <div className="min-w-0">
         <Table aria-label="Members">
@@ -342,6 +361,18 @@ export function MembersTab({ params, view, canManage, isOwner, now, timeZone }: 
                   <StatusBadge status={invitation.status} />
                 </TableCell>
                 <TableCell className="text-right max-sm:px-1">
+                  {canManage && !emailConfigured ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`New link for ${invitation.email}`}
+                      disabled={linkBusy === invitation.invitationId}
+                      onClick={() => void resend(invitation)}
+                    >
+                      <Copy aria-hidden="true" />
+                      New link
+                    </Button>
+                  ) : null}
                   {canManage ? (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -354,11 +385,15 @@ export function MembersTab({ params, view, canManage, isOwner, now, timeZone }: 
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onSelect={() => void resend(invitation)}>
-                          <Mail aria-hidden="true" />
-                          Resend invite
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
+                        {emailConfigured ? (
+                          <>
+                            <DropdownMenuItem onSelect={() => void resend(invitation)}>
+                              <Mail aria-hidden="true" />
+                              Resend invite
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                          </>
+                        ) : null}
                         <DropdownMenuItem
                           variant="destructive"
                           onSelect={() => setPending({ kind: 'revoke', invitation })}
@@ -380,14 +415,16 @@ export function MembersTab({ params, view, canManage, isOwner, now, timeZone }: 
         open={inviting}
         onOpenChange={setInviting}
         params={params}
+        emailConfigured={emailConfigured}
         onDone={() => router.refresh()}
       />
+      <InvitationLinksDialog links={links} onClose={() => setLinks([])} />
       <ConfirmDialog
         open={pending?.kind === 'owner'}
         onOpenChange={(open) => !open && setPending(null)}
         busy={busy}
         title={`Make ${pending?.kind === 'owner' ? pending.member.name : ''} an owner?`}
-        description="Owners manage billing and exports and can change or remove other owners, including you."
+        description="Owners can request full exports and change or remove other owners, including you."
         confirm="Make owner"
         onConfirm={() => void confirmPending()}
       />
@@ -415,7 +452,7 @@ export function MembersTab({ params, view, canManage, isOwner, now, timeZone }: 
         onOpenChange={(open) => !open && setPending(null)}
         busy={busy}
         title={`Revoke the invite for ${pending?.kind === 'revoke' ? pending.invitation.email : ''}?`}
-        description="The link in their email stops working. You can invite them again later."
+        description="Their link stops working. You can invite them again later."
         confirm="Revoke invite"
         destructive
         onConfirm={() => void confirmPending()}
@@ -428,16 +465,19 @@ export function InviteDialog({
   open,
   onOpenChange,
   params,
+  emailConfigured,
   onDone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   params: { org: string; ws: string };
+  emailConfigured: boolean;
   onDone: () => void;
 }) {
   const ids = { emails: useId(), role: useId(), error: useId() };
   const [emails, setEmails] = useState('');
   const [role, setRole] = useState<InviteRole>('builder');
+  const [links, setLinks] = useState<InvitationLink[]>([]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -474,15 +514,19 @@ export function InviteDialog({
       setError(result.fieldErrors?.emails ?? result.error);
       return;
     }
-    const { sent, alreadyMembers, failed } = result.value;
+    const { sent, alreadyMembers, failed, links: created } = result.value;
     if (failed > 0) {
       toast.error(
         `${failed} invite${failed === 1 ? '' : 's'} could not be emailed. Use Resend invite to try again.`,
       );
     }
-    const done = inviteToast(sent, alreadyMembers);
-    if (done.tone === 'success') toast.success(done.title, { description: done.description });
-    else toast(done.title, { description: done.description });
+    if (created.length > 0) {
+      setLinks(created);
+    } else {
+      const done = inviteToast(sent, alreadyMembers);
+      if (done.tone === 'success') toast.success(done.title, { description: done.description });
+      else toast(done.title, { description: done.description });
+    }
     setEmails('');
     setRole('builder');
     setError(undefined);
@@ -491,56 +535,61 @@ export function InviteDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={reset}>
-      <DialogContent>
-        <form noValidate onSubmit={(event) => void submit(event)} className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>Invite members</DialogTitle>
-            <DialogDescription>
-              Each person gets an email with a link that works for 7 days.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-1.5">
-            <Label htmlFor={ids.emails}>Email addresses</Label>
-            <Textarea
-              id={ids.emails}
-              rows={3}
-              value={emails}
-              onChange={(event) => setEmails(event.target.value)}
-              placeholder="name@company.com, other@company.com"
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? ids.error : undefined}
-            />
-            <FieldError id={ids.error} message={error} />
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor={ids.role}>Role</Label>
-            <Select value={role} onValueChange={(value) => setRole(value as InviteRole)}>
-              <SelectTrigger id={ids.role} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {INVITE_ROLES.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {ORG_ROLE_LABELS[value]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline" disabled={busy}>
-                Cancel
+    <>
+      <Dialog open={open} onOpenChange={reset}>
+        <DialogContent>
+          <form noValidate onSubmit={(event) => void submit(event)} className="grid gap-4">
+            <DialogHeader>
+              <DialogTitle>Invite members</DialogTitle>
+              <DialogDescription>
+                {emailConfigured
+                  ? 'Each person gets an email with a link that works for 7 days.'
+                  : 'Email is not set up, so you get a link to send to each person. Links work for 7 days.'}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-1.5">
+              <Label htmlFor={ids.emails}>Email addresses</Label>
+              <Textarea
+                id={ids.emails}
+                rows={3}
+                value={emails}
+                onChange={(event) => setEmails(event.target.value)}
+                placeholder="name@company.com, other@company.com"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? ids.error : undefined}
+              />
+              <FieldError id={ids.error} message={error} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={ids.role}>Role</Label>
+              <Select value={role} onValueChange={(value) => setRole(value as InviteRole)}>
+                <SelectTrigger id={ids.role} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {INVITE_ROLES.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {ORG_ROLE_LABELS[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" disabled={busy}>
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button type="submit" disabled={busy} aria-disabled={busy}>
+                {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+                {emailConfigured ? 'Send invites' : 'Create links'}
               </Button>
-            </DialogClose>
-            <Button type="submit" disabled={busy} aria-disabled={busy}>
-              {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
-              Send invites
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <InvitationLinksDialog links={links} onClose={() => setLinks([])} />
+    </>
   );
 }

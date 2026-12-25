@@ -55,7 +55,7 @@ describe('SAML SSO against Keycloak', () => {
   async function signUp(email: string): Promise<{ orgId: OrgId; userId: UserId; ws: WorkspaceId }> {
     const ctx = await identity.auth.$context;
     const result = await signUpOwner(
-      { name: 'Owner Person', email, password: PASSWORD, organisationName: 'Acme', terms: true },
+      { name: 'Owner Person', email, password: PASSWORD, organisationName: 'Acme' },
       { hashPassword: (p) => ctx.password.hash(p) },
     );
     if (result.kind !== 'created') throw new Error('sign-up failed');

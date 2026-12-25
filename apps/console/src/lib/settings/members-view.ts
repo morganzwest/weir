@@ -1,6 +1,6 @@
 // Settings > Members view helpers (T7.5): the prototype's member order and the invite toast copy.
 
-import type { MemberRow } from '@weir/core';
+import type { InvitationLink, MemberRow } from '@weir/core';
 import type { OrgRole } from '@weir/schemas';
 
 /** Prototype member order: by role rank (Owner first), then by name. */
@@ -17,6 +17,11 @@ export function sortMembers(members: readonly MemberRow[]): MemberRow[] {
     (a, b) =>
       (ROLE_RANK[a.role] ?? 9) - (ROLE_RANK[b.role] ?? 9) || a.name.localeCompare(b.name, 'en-GB'),
   );
+}
+
+/** "Copy all": one line per person, their address and then their link. */
+export function linksText(links: readonly InvitationLink[]): string {
+  return links.map((link) => `${link.email}: ${link.url}`).join('\n');
 }
 
 /** "No invites sent" / "2 invites sent" with "1 already a member." or "2 already members." */

@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, type BrowserContext, expect, type Page, test } from '@playwright/test';
-import { linkFromEmail } from './mailpit';
+import { setUpOrganisation } from './set-up';
 
 // BUILD_PLAN T7.2 (FR-10, FR-11, D-04, D-36, D-37, D-160): the organisation's "Require two-factor"
 // with the admin view of who is non-compliant, forced authenticator set-up, the code screen
@@ -145,23 +145,12 @@ test('two-factor: required by the organisation, the code screen, profile and pas
   const orgName = `Two factor ${unique()}`;
 
   // A new owner (this suite's install does not require two-factor for new organisations).
-  await page.goto('/sign-up');
-  await hydrated(page);
-  await page.getByLabel('Full name').fill('Riley Shaw');
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('checkbox', { name: 'I agree to the' }).check();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Organisation name').fill(orgName);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Create organisation' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible(SLOW);
-  const link = await linkFromEmail(email, 'Confirm your email');
-  await page.goto(link.pathname + link.search);
-  await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible(SLOW);
-  await submitSignIn(page, email);
-  await expect(page).toHaveURL(OVERVIEW, SLOW);
+  await setUpOrganisation(page, {
+    name: 'Riley Shaw',
+    email,
+    password: PASSWORD,
+    organisation: orgName,
+  });
   const [, slug = '', ws = ''] = OVERVIEW.exec(new URL(page.url()).pathname) ?? [];
   const base = `/${slug}/${ws}`;
 

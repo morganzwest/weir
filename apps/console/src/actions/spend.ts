@@ -1,7 +1,7 @@
 'use server';
 
 // Spend alert server actions (SPEC FR-47, FR-102, D-284): add, edit, pause or resume and delete a
-// rule on Settings > Billing and usage. Each re-reads the tenant context from the session (D-88)
+// rule on Settings > Usage and spend. Each re-reads the tenant context from the session (D-88)
 // and calls the @weir/core service, which authorises (`org:update`), validates and runs in
 // withTenant(). Domain errors become `{ ok: false, code, error }`; nothing else reaches the browser.
 

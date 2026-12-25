@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, expect, type Page, test } from '@playwright/test';
 import { addMembership } from './db-fixtures';
-import { linkFromEmail } from './mailpit';
+import { setUpOrganisation } from './set-up';
 
 // BUILD_PLAN T3.5: the Agents list and the Agent page (SPEC FR-40, FR-42, FR-47, prototype
 // agents-pages §1, §2, D-120). Providers are connected through the fake adapters
@@ -57,22 +57,12 @@ async function signIn(page: Page, email: string) {
 
 async function createAccount(page: Page, prefix: string): Promise<Account> {
   const email = `${prefix}-${unique()}@nqg.example`;
-  await page.goto('/sign-up');
-  await hydrated(page);
-  await page.getByLabel('Full name').fill('Morgan West');
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('checkbox', { name: 'I agree to the' }).check();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Organisation name').fill(`Agents ${unique()}`);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Create organisation' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible(SLOW);
-  const link = await linkFromEmail(email, 'Confirm your email');
-  await page.goto(link.pathname + link.search);
-  await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible(SLOW);
-  await signIn(page, email);
+  await setUpOrganisation(page, {
+    name: 'Morgan West',
+    email,
+    password: PASSWORD,
+    organisation: `Agents ${unique()}`,
+  });
   const [, slug = '', ws = ''] = OVERVIEW.exec(new URL(page.url()).pathname) ?? [];
   return { email, slug, ws, base: `/${slug}/${ws}` };
 }

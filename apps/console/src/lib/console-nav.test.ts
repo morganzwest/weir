@@ -77,7 +77,7 @@ describe('rail sections and side panel (D-354)', () => {
       'Workspaces',
       'Members',
       'Model providers',
-      'Billing and usage',
+      'Usage and spend',
       'Data and privacy',
     ]);
   });
@@ -219,7 +219,7 @@ describe('breadcrumbsFor (D-354)', () => {
     expect(breadcrumbsFor(`${base}/settings/billing`)).toEqual([
       { label: 'Platform' },
       { label: 'Settings', href: `${base}/settings` },
-      { label: 'Billing and usage' },
+      { label: 'Usage and spend' },
     ]);
     expect(breadcrumbsFor(`${base}/settings`)).toEqual([
       { label: 'Platform' },

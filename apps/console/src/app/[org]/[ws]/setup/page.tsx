@@ -17,6 +17,7 @@ import {
 import type { Metadata } from 'next';
 import { workspaceBase } from '../../../../lib/console-nav';
 import { parseSetupStep } from '../../../../lib/setup/steps';
+import { getIdentity } from '../../../../server/identity';
 import { getTenantContext } from '../../../../server/tenant-context';
 import { SetupScreen } from './setup-screen';
 
@@ -97,6 +98,7 @@ export default async function SetupPage({ params, searchParams }: PageProps<'/[o
       }))}
       flows={flows.flows.map((f) => ({ id: f.id, name: f.name, status: f.status }))}
       triggerOptions={triggerOptions}
+      emailConfigured={getIdentity().emailConfigured}
     />
   );
 }

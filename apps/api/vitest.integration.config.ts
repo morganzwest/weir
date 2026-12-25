@@ -13,5 +13,7 @@ export default defineConfig({
     fileParallelism: false,
     restoreMocks: true,
     unstubEnvs: true,
+    // Tests create one organisation each; a real install allows one (ADR 0004).
+    env: { WEIR_ORGANISATIONS: 'many' },
   },
 });

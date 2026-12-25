@@ -32,8 +32,6 @@ import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFlow, publishFlow } from '../flows/manage';
 import { type SignUpCreated, signUpOwner } from '../identity/sign-up';
-import { getInvoiceDocument } from './invoice-document';
-import { recordInvoice } from './invoices';
 import { createWorkspace, type SettingsActor } from './settings';
 import { getSpendDashboard, rollupOrgSpend } from './spend';
 import {
@@ -67,7 +65,6 @@ async function signUp(organisationName: string): Promise<SignUpCreated> {
       email: `owner${counter}@spend.example`,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );
@@ -543,34 +540,6 @@ describe('spend', () => {
       await expect(deleteSpendAlert(acme.owner, 'spa_nope')).rejects.toBeInstanceOf(NotFound);
       await deleteSpendAlert(acme.owner, monthly.id);
       expect((await listSpendAlerts(acme.owner)).rules.map((r) => r.id)).not.toContain(monthly.id);
-    });
-  });
-
-  describe('invoice download (D-285)', () => {
-    it('draws the stored invoice as a PDF for Owner and Admin only', async () => {
-      await recordInvoice({
-        orgId: acme.created.orgId,
-        number: 'INV-2026-077',
-        amountPence: 120_000,
-        periodStart: '2026-11-01',
-        periodEnd: '2026-11-30',
-        issuedAt: '2026-12-02T09:00:00Z',
-        status: 'issued',
-      });
-      const doc = await getInvoiceDocument(acme.owner, 'INV-2026-077', { clock });
-      expect(doc.fileName).toBe('weir-invoice-INV-2026-077.pdf');
-      expect(doc.contentType).toBe('application/pdf');
-      const text = new TextDecoder('latin1').decode(doc.body);
-      expect(text.startsWith('%PDF-1.4')).toBe(true);
-      expect(text).toContain('(Acme Spend)');
-      expect(text).toContain('(Weir subscription, 1 November 2026 to 30 November 2026)');
-      await expect(
-        getInvoiceDocument(actorOf(acme.created, 'builder'), 'INV-2026-077'),
-      ).rejects.toBeInstanceOf(Forbidden);
-      await expect(getInvoiceDocument(other.owner, 'INV-2026-077')).rejects.toBeInstanceOf(
-        NotFound,
-      );
-      await expect(getInvoiceDocument(acme.owner, '../etc')).rejects.toBeInstanceOf(NotFound);
     });
   });
 });

@@ -74,7 +74,6 @@ async function signUp(organisationName: string): Promise<SignUpCreated> {
       email: `owner${counter}@sharepoint.example`,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     { hashPassword },
   );

@@ -6,7 +6,6 @@ import {
   MEMBERS_COPY,
   nameFromEmail,
   parseEmailList,
-  signUpExtrasSchema,
 } from './members';
 
 describe('parseEmailList', () => {
@@ -57,19 +56,6 @@ describe('changeMemberRoleSchema', () => {
       role: 'owner',
     });
     expect(changeMemberRoleSchema.safeParse({ memberId: 'usr_1', role: 'admin' }).success).toBe(
-      false,
-    );
-  });
-});
-
-describe('signUpExtrasSchema', () => {
-  it('defaults to no providers and no invites', () => {
-    expect(signUpExtrasSchema.parse({})).toEqual({ providers: [], invites: [] });
-  });
-
-  it('accepts an empty invite list and refuses Azure', () => {
-    expect(signUpExtrasSchema.parse({ invites: '' }).invites).toEqual([]);
-    expect(signUpExtrasSchema.safeParse({ providers: [{ provider: 'azure' }] }).success).toBe(
       false,
     );
   });

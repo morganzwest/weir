@@ -118,17 +118,10 @@ describe('reference tenant seed', () => {
     actor: { kind: 'user', id: seed.ownerId, label: 'Morgan West' },
   });
 
-  it('seeds the prototype billing, member activity and a connected PMS connection (D-200)', async () => {
+  it('seeds the prototype usage, member activity and a connected PMS connection (D-200)', async () => {
     const tenant = tenantOf(first);
     const seen = await withTenant(tenant, async (tx) => ({
       usage: await tx.select().from(schema.usageCounters),
-      invoices: await tx
-        .select({
-          number: schema.invoices.number,
-          amountPence: schema.invoices.amountPence,
-          status: schema.invoices.status,
-        })
-        .from(schema.invoices),
       totp: await tx
         .select({ email: schema.users.email })
         .from(schema.users)
@@ -142,11 +135,6 @@ describe('reference tenant seed', () => {
     }));
     expect(seen.usage).toHaveLength(1);
     expect(seen.usage[0]).toMatchObject({ events: 48_210, runs: 12_904, steps: 96_330 });
-    expect(seen.invoices.sort((a, b) => a.number.localeCompare(b.number))).toEqual([
-      { number: 'INV-2026-009', amountPence: 150_510, status: 'paid' },
-      { number: 'INV-2026-010', amountPence: 162_240, status: 'paid' },
-      { number: 'INV-2026-011', amountPence: 184_000, status: 'paid' },
-    ]);
     expect(seen.totp.map((u) => u.email).sort()).toEqual([
       'priya.shah@nqg.example',
       'sam.okafor@nqg.example',
@@ -183,7 +171,7 @@ describe('reference tenant seed', () => {
         await tx.select().from(schema.members).where(eq(schema.members.userId, first.ownerId))
       )[0],
     }));
-    expect(org).toMatchObject({ name: 'Northquay Group', slug: 'nqg', plan: 'enterprise' });
+    expect(org).toMatchObject({ name: 'Northquay Group', slug: 'nqg' });
     expect(org?.primaryWorkspaceId).toBe(first.workspaces.arvel);
     expect(user?.emailVerified).toBe(true);
     expect(member).toMatchObject({ role: 'owner', status: 'active' });

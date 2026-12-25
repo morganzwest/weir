@@ -71,6 +71,8 @@ const nextConfig: NextConfig = {
     'nodemailer',
   ],
   poweredByHeader: false,
+  // The browser tests turn off the `next dev` badge, which sits on top of the account menu button.
+  ...(process.env.WEIR_NEXT_DEV_BADGE === 'off' ? { devIndicators: false as const } : {}),
   // Stop `next dev` from writing an untracked apps/console/AGENTS.md; agent guidance lives in CLAUDE.md.
   agentRules: false,
   experimental: {

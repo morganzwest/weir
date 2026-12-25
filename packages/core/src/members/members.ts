@@ -6,7 +6,8 @@
 //
 // Invite links carry a random secret; only its SHA-256 is stored (D-163). Emails are sent after
 // the transaction commits, through the injected mailer, so a failed send never rolls back a write
-// and an address or body is never logged.
+// and an address or body is never logged. An install without email has no mailer: the links go back
+// to the Owner or Admin who asked, once, to pass on themselves.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { authorize } from '@weir/auth/authz';
@@ -68,11 +69,18 @@ export interface InvitationEmail {
 }
 
 export interface MembersDeps {
-  /** Sends one invite email; throws on failure. */
-  sendInvitation: (email: InvitationEmail) => Promise<void>;
+  /** Sends one invite email; throws on failure. Null when the install cannot send email. */
+  sendInvitation: ((email: InvitationEmail) => Promise<void>) | null;
   /** Public console origin, for the link (BETTER_AUTH_URL). */
   baseUrl: string;
   clock?: { now(): Date };
+}
+
+/** A link to hand over by hand. Shown once: only the hash of its secret is stored. */
+export interface InvitationLink {
+  email: string;
+  roleLabel: string;
+  url: string;
 }
 
 const systemClock = { now: () => new Date() };
@@ -84,12 +92,12 @@ export function invitationTokenHash(token: string): string {
 }
 
 /** A new link secret (32 random bytes, base64url, 43 characters) and its hash. */
-export function newInvitationToken(): { token: string; tokenHash: string } {
+function newInvitationToken(): { token: string; tokenHash: string } {
   const token = randomBytes(32).toString('base64url');
   return { token, tokenHash: invitationTokenHash(token) };
 }
 
-export const invitationUrl = (baseUrl: string, token: string) =>
+const invitationUrl = (baseUrl: string, token: string) =>
   `${baseUrl.replace(/\/+$/, '')}/invite/${token}`;
 
 const roleLabel = (role: string) => ORG_ROLE_LABELS[role as OrgRole] ?? role;
@@ -251,6 +259,8 @@ export interface InviteResult {
   alreadyMembers: number;
   /** Emails that could not be sent; the invitations exist and can be resent. */
   failed: number;
+  /** Without email: a link per invitation, for the inviter to pass on. */
+  links: InvitationLink[];
 }
 
 interface PendingEmail {
@@ -260,14 +270,24 @@ interface PendingEmail {
   expiresAt: string;
 }
 
-async function sendAll(
+/** Emails every link, or returns the links when the install cannot send email. */
+async function deliver(
   emails: PendingEmail[],
   context: { inviterName: string; organisationName: string; orgId: OrgId },
   deps: MembersDeps,
-): Promise<number> {
+): Promise<{ failed: number; links: InvitationLink[] }> {
+  const { sendInvitation } = deps;
+  if (!sendInvitation) {
+    const links = emails.map((email) => ({
+      email: email.to,
+      roleLabel: roleLabel(email.role),
+      url: invitationUrl(deps.baseUrl, email.token),
+    }));
+    return { failed: 0, links };
+  }
   const results = await Promise.allSettled(
     emails.map((email) =>
-      deps.sendInvitation({
+      sendInvitation({
         to: email.to,
         inviterName: context.inviterName,
         organisationName: context.organisationName,
@@ -277,13 +297,14 @@ async function sendAll(
       }),
     ),
   );
-  return results.filter((r) => r.status === 'rejected').length;
+  return { failed: results.filter((r) => r.status === 'rejected').length, links: [] };
 }
 
 /**
  * "Send invites" (FR-14): one invitation per new address with the chosen role (never Owner).
  * Active members are skipped; an open invitation for the same address gets the new role, a new
- * link and a new expiry. Writes `member.invited` per invitation, then emails each link.
+ * link and a new expiry. Writes `member.invited` per invitation, then emails each link, or returns
+ * the links when the install cannot send email.
  */
 export async function inviteMembers(
   actor: MembersActor,
@@ -356,14 +377,14 @@ export async function inviteMembers(
           type: 'member.invited',
           actor: actor.tenant.actor,
           subject: { kind: 'invitation', id },
-          summary: `Invitation sent for the ${role} role`,
+          summary: `Invitation ${deps.sendInvitation ? 'sent' : 'link created'} for the ${role} role`,
           payload: { invitationId: id, role, expiresAt },
         });
         pending.push({ to: email, token, role, expiresAt });
       }
       return { toSend: pending, alreadyMembers: memberEmails.size };
     });
-    const failed = await sendAll(
+    const { failed, links } = await deliver(
       toSend,
       {
         inviterName: actor.user.name,
@@ -372,16 +393,19 @@ export async function inviteMembers(
       },
       deps,
     );
-    return { sent: toSend.length - failed, alreadyMembers, failed };
+    return { sent: toSend.length - failed - links.length, alreadyMembers, failed, links };
   });
 }
 
-/** "Resend invite": a new link (the old one stops working) and a new 7-day expiry. */
+/**
+ * "Resend invite", or "New link" when the install cannot send email: a new link (the old one stops
+ * working) and a new 7-day expiry.
+ */
 export async function resendInvitation(
   actor: MembersActor,
   input: unknown,
   deps: MembersDeps,
-): Promise<{ email: string; expiresAt: string }> {
+): Promise<{ email: string; expiresAt: string; link: InvitationLink | null }> {
   authorize(actor, 'members:manage');
   const { invitationId } = parseInput(invitationRefSchema, input, MEMBERS_COPY.invitationNotFound);
   const now = (deps.clock ?? systemClock).now();
@@ -405,7 +429,9 @@ export async function resendInvitation(
         )
         .for('update');
       if (row?.status !== 'pending') throw new NotFound(MEMBERS_COPY.invitationNotFound);
+      // The cool-down keeps people from being emailed twice; a link to copy emails nobody.
       if (
+        deps.sendInvitation &&
         row.sentAt &&
         now.getTime() - Date.parse(row.sentAt) < INVITE_RESEND_COOLDOWN_SECONDS * 1000
       ) {
@@ -418,7 +444,7 @@ export async function resendInvitation(
         .where(eq(invitations.id, invitationId as InvitationId));
       return { to: row.email, token, role: row.role, expiresAt };
     });
-    const failed = await sendAll(
+    const { failed, links } = await deliver(
       [pending],
       {
         inviterName: actor.user.name,
@@ -428,7 +454,7 @@ export async function resendInvitation(
       deps,
     );
     if (failed) throw new Error('The invite email could not be sent.');
-    return { email: pending.to, expiresAt };
+    return { email: pending.to, expiresAt, link: links[0] ?? null };
   });
 }
 

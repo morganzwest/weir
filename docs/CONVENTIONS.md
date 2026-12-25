@@ -102,7 +102,7 @@ Every package may also use `@weir/config` (tooling) and, in test files only, `@w
 ## 9. Frontend architecture
 
 - Server components fetch initial data through `core` services with the session context. Client components subscribe to `/v1/stream` via `useLiveTopic(topic)` and patch TanStack Query caches.
-- Route map mirrors the prototype: `/[org]/[ws]/overview`, `/events`, `/runs`, `/runs/[id]`, `/approvals`, `/flows`, `/flows/[id]`, `/agents`, `/agents/[id]`, `/contracts`, `/contracts/[id]`, `/knowledge`, `/ledger`, `/guardrails`, `/developers`, `/settings/[tab]`. Auth under `/(auth)/sign-in`, `/two-factor`, `/sign-up`, `/forgot-password`.
+- Route map mirrors the prototype: `/[org]/[ws]/overview`, `/events`, `/runs`, `/runs/[id]`, `/approvals`, `/flows`, `/flows/[id]`, `/agents`, `/agents/[id]`, `/contracts`, `/contracts/[id]`, `/knowledge`, `/ledger`, `/guardrails`, `/developers`, `/settings/[tab]`. Auth under `/(auth)/sign-in`, `/two-factor`, `/setup`, `/forgot-password`.
 - Forms: react-hook-form + zodResolver, the same zod schema as the server action. Errors inline under fields, focus the first invalid field.
 - Long lists: TanStack Table with virtualisation over 200 rows.
 - No global state library. URL search params for filters (shareable), TanStack Query for server state, `useReducer` for the builder (with undo stack).

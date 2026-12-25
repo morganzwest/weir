@@ -30,7 +30,6 @@ async function newOwner(organisationName: string): Promise<SignUpCreated> {
       email: `tenancy${counter}@nqg.example`,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     deps,
   );
@@ -71,7 +70,6 @@ describe('tenancy resolution (T1.2)', () => {
           id: alpha.orgId,
           slug: alpha.slug,
           name: 'Alpha Hotels',
-          plan: 'trial',
           timeZone: 'Europe/London',
           requireMfa: true,
         },
@@ -145,7 +143,6 @@ describe('tenancy resolution (T1.2)', () => {
           id: beta.orgId,
           slug: beta.slug,
           name: 'Beta Resorts',
-          plan: 'trial',
           timeZone: 'Europe/London',
           requireMfa: true,
         },

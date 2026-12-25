@@ -75,7 +75,6 @@ async function world(): Promise<World> {
       email: `owner${counter}@shadow-runs.example`,
       password: 'correct horse battery staple',
       organisationName: `Arvel ${counter}`,
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

@@ -29,7 +29,6 @@ async function newOwner(organisationName: string): Promise<SignUpCreated> {
       email: `live${counter}@nqg.example`,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     deps,
   );

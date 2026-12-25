@@ -89,7 +89,6 @@ beforeAll(async () => {
       email: 'owner@mcp-engine.example',
       password: 'correct horse battery staple',
       organisationName: 'Arvel MCP',
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

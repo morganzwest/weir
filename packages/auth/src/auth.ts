@@ -125,7 +125,11 @@ export interface AuthConfig {
   baseUrl: string;
   /** At least 32 random characters (BETTER_AUTH_SECRET). Signs cookies and tokens. */
   secret: string;
-  sendEmail: SendEmail;
+  /**
+   * Null when the install has no SMTP settings: nothing is sent, and `emailConfigured` is false so
+   * that the console can say so instead of promising an email.
+   */
+  sendEmail: SendEmail | null;
   logger: AuthLogger;
   /** HIBP_ENABLED (D-04). Default true. */
   breachCheck?: boolean;
@@ -310,7 +314,11 @@ export function createAuth(config: AuthConfig) {
     ? config.passkey.origins
     : [new URL(baseUrl).origin];
   const throttle = createThrottle(config.throttleStore ?? postgresThrottleStore, config.secret);
-  const { logger, sendEmail } = config;
+  const { logger } = config;
+  const emailConfigured = config.sendEmail !== null;
+  const sendEmail: SendEmail =
+    config.sendEmail ??
+    (async () => logger.warn({}, 'email is not configured (SMTP_URL); a message was not sent'));
 
   const auth = betterAuth({
     appName: 'Weir',
@@ -437,7 +445,15 @@ export function createAuth(config: AuthConfig) {
     ],
   });
 
-  return { auth, throttle, baseUrl, breachCheck, sendEmail, newOrgRequiresMfa };
+  return {
+    auth,
+    throttle,
+    baseUrl,
+    breachCheck,
+    sendEmail,
+    emailConfigured,
+    newOrgRequiresMfa,
+  };
 }
 
 export type Identity = ReturnType<typeof createAuth>;

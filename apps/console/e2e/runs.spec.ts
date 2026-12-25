@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, expect, type Page, test } from '@playwright/test';
-import { linkFromEmail } from './mailpit';
+import { setUpOrganisation } from './set-up';
 
 // BUILD_PLAN T2.8: the Runs page and the Run page (SPEC FR-74, FR-75, FR-78, prototype
 // main-pages.md §5 and §6, D-105). A run that failed at its second step (made by the engine's
@@ -49,26 +49,12 @@ async function newPage(browser: Browser) {
 
 async function createAccount(page: Page): Promise<Account> {
   const email = `runs-${unique()}@nqg.example`;
-  await page.goto('/sign-up');
-  await hydrated(page);
-  await page.getByLabel('Full name').fill('Morgan West');
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('checkbox', { name: 'I agree to the' }).check();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Organisation name').fill(`Runs ${unique()}`);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Create organisation' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible(SLOW);
-  const link = await linkFromEmail(email, 'Confirm your email');
-  await page.goto(link.pathname + link.search);
-  await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible(SLOW);
-  await page.goto('/sign-in');
-  await hydrated(page);
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  await setUpOrganisation(page, {
+    name: 'Morgan West',
+    email,
+    password: PASSWORD,
+    organisation: `Runs ${unique()}`,
+  });
   await expect(page).toHaveURL(OVERVIEW, SLOW);
   const [, slug = '', ws = ''] = OVERVIEW.exec(new URL(page.url()).pathname) ?? [];
   return { email, slug, ws, base: `/${slug}/${ws}` };

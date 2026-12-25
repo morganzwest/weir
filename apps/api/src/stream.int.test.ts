@@ -44,7 +44,6 @@ async function newOwner(organisationName: string): Promise<SignUpCreated> {
       email: `stream${counter}@arvel.example`,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     { hashPassword: async (password) => `test-hash:${password.length}` },
   );

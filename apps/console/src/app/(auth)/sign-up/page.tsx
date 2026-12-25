@@ -1,11 +1,6 @@
-import type { Metadata } from 'next';
-import { redirectIfSignedIn } from '../_components/redirect-if-signed-in';
-import { SignUpForm } from './sign-up-form';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Create organisation' };
-export const dynamic = 'force-dynamic';
-
-export default async function SignUpPage() {
-  await redirectIfSignedIn();
-  return <SignUpForm />;
+/** The old address of the sign-up form. The install's first account is created at /setup (FR-01). */
+export default function SignUpPage() {
+  redirect('/setup');
 }

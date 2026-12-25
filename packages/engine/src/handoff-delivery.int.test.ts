@@ -70,7 +70,6 @@ async function setUp(): Promise<Tenant> {
       email: `handoff-delivery${counter}@weir.example`,
       password: 'correct horse battery staple',
       organisationName: `Hand-off delivery ${counter}`,
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

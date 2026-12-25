@@ -1,6 +1,6 @@
 // Members and invitations (T7.5, FR-01, FR-14, D-03, D-36, D-163; prototype gov-pages §4.3 and
-// auth.md §7): the invite dialog, role changes, the invitation acceptance form and the sign-up
-// wizard's provider and invite steps. One schema per form, used on both sides of the wire.
+// auth.md §7): the invite dialog, role changes and the invitation acceptance form. One schema per
+// form, used on both sides of the wire.
 
 import * as z from 'zod';
 import { AUTH_COPY, ORG_ROLES, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './auth';
@@ -11,14 +11,10 @@ export type InviteRole = (typeof INVITE_ROLES)[number];
 
 /** How long an invitation link works (D-163). */
 export const INVITATION_TTL_DAYS = 7;
-/** People one invite dialog (or the sign-up wizard) may invite at once (D-163). */
+/** People one invite dialog may invite at once (D-163). */
 export const MAX_INVITES_PER_REQUEST = 50;
 /** A resend is refused within this many seconds of the last email (D-163). */
 export const INVITE_RESEND_COOLDOWN_SECONDS = 60;
-
-/** Providers offered by the sign-up wizard (auth.md §7 step 3; Azure OpenAI only in Settings). */
-export const SIGN_UP_PROVIDERS = ['anthropic', 'openai', 'google', 'mistral'] as const;
-export type SignUpProvider = (typeof SIGN_UP_PROVIDERS)[number];
 
 export const MEMBERS_COPY = {
   emailsRequired: 'Add at least one email.',
@@ -78,7 +74,7 @@ export function invalidEmailsMessage(invalid: readonly string[]): string {
 }
 
 /** An email list field: at least one, all valid, at most MAX_INVITES_PER_REQUEST. */
-function emailListField(options: { required: boolean }) {
+function emailListField() {
   return z
     .string()
     .max(20_000, { message: MEMBERS_COPY.tooManyEmails })
@@ -88,7 +84,7 @@ function emailListField(options: { required: boolean }) {
         ctx.addIssue({ code: 'custom', message: invalidEmailsMessage(invalid) });
         return z.NEVER;
       }
-      if (options.required && emails.length === 0) {
+      if (emails.length === 0) {
         ctx.addIssue({ code: 'custom', message: MEMBERS_COPY.emailsRequired });
         return z.NEVER;
       }
@@ -102,7 +98,7 @@ function emailListField(options: { required: boolean }) {
 
 /** Invite dialog: "Email addresses" and "Role" (Builder by default). */
 export const inviteMembersSchema = z.strictObject({
-  emails: emailListField({ required: true }),
+  emails: emailListField(),
   role: z.enum(INVITE_ROLES, { message: 'Choose a role.' }).default('builder'),
 });
 export type InviteMembersInput = z.input<typeof inviteMembersSchema>;
@@ -141,25 +137,6 @@ export const acceptInvitationNewSchema = z.strictObject({
     .max(PASSWORD_MAX_LENGTH, { message: AUTH_COPY.passwordTooLong }),
 });
 export type AcceptInvitationNewInput = z.input<typeof acceptInvitationNewSchema>;
-
-/**
- * The sign-up wizard's steps 3 and 4 (auth.md §7): providers ticked, each with an optional key,
- * and teammates to invite as Builders. Step 1 and 2 fields are `signUpSchema`'s.
- */
-export const signUpExtrasSchema = z.strictObject({
-  providers: z
-    .array(
-      z.strictObject({
-        provider: z.enum(SIGN_UP_PROVIDERS),
-        apiKey: z.string().trim().max(512, { message: 'Check the key.' }).default(''),
-      }),
-    )
-    .max(SIGN_UP_PROVIDERS.length)
-    .default([]),
-  invites: emailListField({ required: false }).default([]),
-});
-export type SignUpExtrasInput = z.input<typeof signUpExtrasSchema>;
-export type SignUpExtras = z.output<typeof signUpExtrasSchema>;
 
 /** A display name for an invited address (prototype: the local part). */
 export function nameFromEmail(email: string): string {

@@ -1,11 +1,11 @@
 // Settings services (T7.9, SPEC FR-04, FR-120, prototype gov-pages §4, D-09, D-42, D-159):
 // General (organisation name and time zone), Workspaces (list, create with copied policies,
-// rename, archive and restore), Billing and usage (plan, usage counters, manual invoices, plan
-// change request) and the organisation export request. Every database access goes through
+// rename, archive and restore), Usage and spend (usage counters) and the organisation export
+// request. Every database access goes through
 // withTenant() (golden rule 1); organisation-level ledger entries go to the primary workspace's
 // chain (D-09) and summaries never name a person (D-95).
 
-import { authorize, can, type Permission } from '@weir/auth/authz';
+import { authorize, type Permission } from '@weir/auth/authz';
 import {
   agents,
   flows,
@@ -26,14 +26,9 @@ import {
   archiveWorkspaceSchema,
   Conflict,
   createWorkspaceSchema,
-  type InvoiceStatus,
   NotFound,
   ORG_TIME_ZONES,
-  PLAN_LABELS,
-  PLAN_VALUES,
-  type Plan,
   renameWorkspaceSchema,
-  requestPlanChangeSchema,
   SETTINGS_COPY,
   updateOrgGeneralSchema,
   ValidationFailed,
@@ -43,7 +38,7 @@ import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { parseInput } from '../flows/access';
 import { currentUsagePeriod } from './usage';
 
-const { events, invoices, ledgerEntries, policies, usageCounters } = schema;
+const { events, ledgerEntries, policies, usageCounters } = schema;
 const logger = createLogger({ serviceName: 'weir-core' }).child({ component: 'settings' });
 
 /** Who uses the Settings pages: the console request's tenant, role, workspace and user. */
@@ -105,10 +100,8 @@ const CHANGE_WORDS: Record<string, string> = { name: 'name', timeZone: 'time zon
 export interface OrgGeneral {
   name: string;
   slug: string;
-  region: string;
   timeZone: string;
   currency: string;
-  plan: Plan;
   updatedAt: string;
 }
 
@@ -117,9 +110,7 @@ async function readGeneral(tx: Tx, orgId: OrgId, lock = false): Promise<OrgGener
     .select({
       name: organisations.name,
       slug: organisations.slug,
-      region: organisations.region,
       timeZone: organisations.timeZone,
-      plan: organisations.plan,
       updatedAt: organisations.updatedAt,
     })
     .from(organisations)
@@ -130,8 +121,7 @@ async function readGeneral(tx: Tx, orgId: OrgId, lock = false): Promise<OrgGener
   const settings = await tx.execute<{ currency: string }>(
     sql`select currency from org_settings where org_id = ${orgId}`,
   );
-  const plan = (PLAN_VALUES as readonly string[]).includes(row.plan) ? (row.plan as Plan) : 'trial';
-  return { ...row, plan, currency: settings.rows[0]?.currency ?? 'GBP' };
+  return { ...row, currency: settings.rows[0]?.currency ?? 'GBP' };
 }
 
 /** Settings > General. Every member may read it. */
@@ -456,7 +446,7 @@ export async function restoreWorkspace(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Billing and usage
+// Usage and spend
 
 export interface UsageView {
   period: string;
@@ -468,41 +458,23 @@ export interface UsageView {
   computedAt: string;
 }
 
-export interface InvoiceView {
-  number: string;
-  periodStart: string;
-  periodEnd: string;
-  issuedAt: string;
-  amountPence: number;
-  currency: string;
-  status: InvoiceStatus;
-}
-
-export interface BillingView {
-  plan: Plan;
-  planLabel: string;
+export interface MonthlyUsage {
   timeZone: string;
   /** This month's counters; null before the first nightly count. */
   usage: UsageView | null;
-  /** Null when the caller may not see invoices (`org:update`). */
-  invoices: InvoiceView[] | null;
-  lastPlanRequest: { plan: string; at: string } | null;
 }
 
-export const INVOICES_LIMIT = 24;
-
-/** Settings > Billing and usage. Usage and plan for everyone; invoices for Owner and Admin. */
-export async function getBilling(
+/** Settings > Usage and spend, Usage. Every member may read it. */
+export async function getMonthlyUsage(
   actor: SettingsActor,
   deps: SettingsDeps = {},
-): Promise<BillingView> {
+): Promise<MonthlyUsage> {
   check(actor);
   const now = (deps.clock ?? systemClock).now();
-  const { tenant, primaryWorkspaceId } = await orgTenant(actor);
-  const showInvoices = can(actor, 'org:update');
-  return withTenant(tenant, async (tx) => {
-    const general = await readGeneral(tx, tenant.orgId);
-    const period = currentUsagePeriod(now, general.timeZone);
+  const { orgId } = actor.tenant;
+  return withTenant(actor.tenant, async (tx) => {
+    const { timeZone } = await readGeneral(tx, orgId);
+    const period = currentUsagePeriod(now, timeZone);
     const [usage] = await tx
       .select({
         period: usageCounters.period,
@@ -514,76 +486,10 @@ export async function getBilling(
         computedAt: usageCounters.computedAt,
       })
       .from(usageCounters)
-      .where(and(eq(usageCounters.orgId, tenant.orgId), eq(usageCounters.period, period)))
+      .where(and(eq(usageCounters.orgId, orgId), eq(usageCounters.period, period)))
       .limit(1);
-    const bills = showInvoices
-      ? await tx
-          .select({
-            number: invoices.number,
-            periodStart: invoices.periodStart,
-            periodEnd: invoices.periodEnd,
-            issuedAt: invoices.issuedAt,
-            amountPence: invoices.amountPence,
-            currency: invoices.currency,
-            status: invoices.status,
-          })
-          .from(invoices)
-          .where(eq(invoices.orgId, tenant.orgId))
-          .orderBy(desc(invoices.issuedAt), desc(invoices.number))
-          .limit(INVOICES_LIMIT)
-      : null;
-    const [request] = await tx
-      .select({ payload: ledgerEntries.payload, ts: ledgerEntries.ts })
-      .from(ledgerEntries)
-      .where(
-        and(
-          eq(ledgerEntries.workspaceId, primaryWorkspaceId),
-          eq(ledgerEntries.type, 'org.updated'),
-          sql`${ledgerEntries.payload} ? 'planChangeRequested'`,
-        ),
-      )
-      .orderBy(desc(ledgerEntries.seq))
-      .limit(1);
-    const requested = (request?.payload as { planChangeRequested?: unknown } | undefined)
-      ?.planChangeRequested;
-    return {
-      plan: general.plan,
-      planLabel: PLAN_LABELS[general.plan],
-      timeZone: general.timeZone,
-      usage: usage ?? null,
-      invoices: bills,
-      lastPlanRequest:
-        request && typeof requested === 'string'
-          ? { plan: requested, at: new Date(request.ts).toISOString() }
-          : null,
-    };
+    return { timeZone, usage: usage ?? null };
   });
-}
-
-/**
- * "Change plan" (Owner, `org:plan`, D-42): sales-led in v1. Records the request as `org.updated`
- * (`planChangeRequested`) in the primary chain; the plan itself is changed by sales.
- */
-export async function requestPlanChange(actor: SettingsActor, input: unknown): Promise<void> {
-  check(actor, 'org:plan');
-  const parsed = parseInput(requestPlanChangeSchema, input, 'Choose a plan.');
-  const { tenant, primaryWorkspaceId } = await orgTenant(actor);
-  await withTenant(tenant, async (tx) => {
-    const general = await readGeneral(tx, tenant.orgId);
-    await append(tx, tenant, {
-      workspaceId: primaryWorkspaceId,
-      type: 'org.updated',
-      actor: actorOf(actor),
-      subject: { kind: 'org', id: tenant.orgId },
-      summary: `Plan change to ${PLAN_LABELS[parsed.plan]} requested`,
-      payload: { planChangeRequested: parsed.plan, currentPlan: general.plan },
-    });
-  });
-  // The signal for sales (D-168): no personal data; `ops:requests` lists the details.
-  logger.info(
-    { orgId: tenant.orgId, opsRequest: 'plan_change', plan: parsed.plan },
-    'ops request: plan change',
-  );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -619,7 +525,7 @@ export async function getOrgExportStatus(actor: SettingsActor): Promise<OrgExpor
 
 /**
  * "Request export" (Owner, `org:export`, D-159): writes `org.export_requested` in the primary
- * chain; operations prepare the archive (v1 runbook). One request per 24 hours.
+ * chain; whoever runs the install prepares the archive (`ops:requests`). One request per 24 hours.
  */
 export async function requestOrgExport(
   actor: SettingsActor,
@@ -651,7 +557,7 @@ export async function requestOrgExport(
     });
     return { lastRequestedAt: new Date(entry.ts).toISOString() };
   });
-  // The signal for operations (D-168): no personal data; `ops:requests` lists the details.
+  // The signal for whoever runs the install (D-168): no personal data; `ops:requests` lists the details.
   logger.info(
     { orgId: tenant.orgId, opsRequest: 'org_export' },
     'ops request: organisation export',

@@ -1,5 +1,6 @@
 import { SSO_COPY } from '@weir/schemas';
 import type { Metadata } from 'next';
+import { redirectIfNotSetUp } from '../_components/redirect-if-not-set-up';
 import { redirectIfSignedIn } from '../_components/redirect-if-signed-in';
 import { SignInForm } from './sign-in-form';
 
@@ -14,6 +15,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
   const params = await searchParams;
   // A signed-in visitor goes where the link pointed, not always home.
   await redirectIfSignedIn(one(params.next));
+  await redirectIfNotSetUp();
   let notice: { tone: 'success' | 'info'; message: string } | undefined;
   if (one(params.reset)) {
     notice = {

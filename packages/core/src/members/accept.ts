@@ -1,5 +1,4 @@
-// Invitation acceptance and the sign-up wizard's invitations (T7.5, FR-01, FR-14, D-03, D-36,
-// D-163). The accept page is anonymous until the person signs in, so the invitation is found by
+// Invitation acceptance (T7.5, FR-14, D-03, D-36, D-163). The accept page is anonymous until the person signs in, so the invitation is found by
 // its link secret through findInvitationByTokenHash() (SECURITY DEFINER, migration 0032); every
 // other read and write runs under withTenant() for the invitation's organisation, with the row
 // locked and the hash, status and expiry checked again.
@@ -19,14 +18,12 @@ import {
   type UserId,
   type WorkspaceId,
   withTenant,
-  withUser,
 } from '@weir/db';
 import { append } from '@weir/ledger';
 import {
   acceptInvitationNewSchema,
   Conflict,
   Forbidden,
-  INVITATION_TTL_DAYS,
   invitationTokenSchema,
   MEMBERS_COPY,
   NotFound,
@@ -36,20 +33,12 @@ import {
   ValidationFailed,
 } from '@weir/schemas';
 import { span } from '@weir/telemetry';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { parseInput } from '../flows/access';
-import type { SignUpCreated } from '../identity/sign-up';
-import { membershipQuery, userActor } from '../identity/tenancy';
-import {
-  type InvitationEmail,
-  invitationTokenHash,
-  invitationUrl,
-  newInvitationToken,
-  organisationScope,
-} from './members';
+import { userActor } from '../identity/tenancy';
+import { invitationTokenHash, organisationScope } from './members';
 
 const { users, accounts } = schema;
-const DAY_MS = 86_400_000;
 const systemClock = { now: () => new Date() };
 const systemActor = { kind: 'system', id: 'invitations', label: 'Invitations' };
 
@@ -222,7 +211,7 @@ async function orgSlug(tx: Tx, orgId: OrgId): Promise<string> {
 
 /**
  * Accepting as a new person (no account for the invited address): creates the user with the
- * email verified (D-03: the link proves the inbox), their password credential and the membership,
+ * email verified (D-03: the link proves the inbox, or an owner or admin handed it over), their password credential and the membership,
  * and writes `member.joined`, in one transaction. The caller signs them in afterwards.
  */
 export async function acceptInvitationAsNewUser(
@@ -308,118 +297,4 @@ export async function acceptInvitationAsUser(
       };
     }),
   );
-}
-
-// --- Sign-up wizard (auth.md §7 step 4) ------------------------------------------------------
-
-/**
- * Step 4's teammates, inside the sign-up transaction (`afterProvision`): one pending invitation
- * per address with the Builder role and `member.invited`. No link and no email yet: they go out
- * when the owner verifies their address (`sendPendingInvitations`, D-163).
- */
-export async function createSignUpInvitations(
-  tx: Tx,
-  created: SignUpCreated,
-  owner: { name: string; email: string },
-  emails: readonly string[],
-  deps: { clock?: { now(): Date } } = {},
-): Promise<number> {
-  const now = (deps.clock ?? systemClock).now();
-  const expiresAt = new Date(now.getTime() + INVITATION_TTL_DAYS * DAY_MS).toISOString();
-  const ctx: TenantCtx = {
-    orgId: created.orgId,
-    workspaceIds: [created.workspaceId],
-    userId: created.userId,
-    actor: userActor(created.userId, owner.name),
-  };
-  let count = 0;
-  for (const email of new Set(emails)) {
-    if (email === owner.email) continue;
-    const id: InvitationId = newId('inv');
-    await tx.insert(invitations).values({
-      id,
-      orgId: created.orgId,
-      email,
-      role: 'builder',
-      status: 'pending',
-      inviterId: created.userId,
-      expiresAt,
-    });
-    await append(tx, ctx, {
-      workspaceId: created.workspaceId,
-      type: 'member.invited',
-      actor: ctx.actor,
-      subject: { kind: 'invitation', id },
-      summary: 'Invitation sent for the builder role',
-      payload: { invitationId: id, role: 'builder', expiresAt, via: 'sign_up' },
-    });
-    count += 1;
-  }
-  return count;
-}
-
-/**
- * Emails the invitations a newly verified owner made in the sign-up wizard (never sent, inviter
- * is them), in every organisation they own. Safe to call again: sent invitations are skipped.
- * Returns how many emails went out.
- */
-export async function sendPendingInvitations(
-  user: { id: string; name: string },
-  deps: {
-    sendInvitation: (email: InvitationEmail) => Promise<void>;
-    baseUrl: string;
-    clock?: { now(): Date };
-  },
-): Promise<number> {
-  const userId = user.id as UserId;
-  const actor = userActor(userId, user.name);
-  const now = (deps.clock ?? systemClock).now();
-  const expiresAt = new Date(now.getTime() + INVITATION_TTL_DAYS * DAY_MS).toISOString();
-  const owned = (await withUser({ userId, actor }, (tx) => membershipQuery(tx, userId))).filter(
-    (row) => row.role === 'owner',
-  );
-  let sent = 0;
-  for (const org of owned) {
-    const toSend = await withTenant(
-      { orgId: org.orgId, workspaceIds: [], userId, actor },
-      async (tx) => {
-        const rows = await tx
-          .select({ id: invitations.id, email: invitations.email, role: invitations.role })
-          .from(invitations)
-          .where(
-            and(
-              eq(invitations.orgId, org.orgId),
-              eq(invitations.status, 'pending'),
-              eq(invitations.inviterId, userId),
-              isNull(invitations.sentAt),
-            ),
-          )
-          .for('update');
-        const out: { to: string; token: string; role: string }[] = [];
-        for (const row of rows) {
-          const { token, tokenHash } = newInvitationToken();
-          await tx
-            .update(invitations)
-            .set({ tokenHash, sentAt: now.toISOString(), expiresAt })
-            .where(eq(invitations.id, row.id));
-          out.push({ to: row.email, token, role: row.role });
-        }
-        return out;
-      },
-    );
-    const results = await Promise.allSettled(
-      toSend.map((item) =>
-        deps.sendInvitation({
-          to: item.to,
-          inviterName: user.name,
-          organisationName: org.name,
-          roleLabel: ORG_ROLE_LABELS[item.role as OrgRole] ?? item.role,
-          url: invitationUrl(deps.baseUrl, item.token),
-          expiresAt,
-        }),
-      ),
-    );
-    sent += results.filter((r) => r.status === 'fulfilled').length;
-  }
-  return sent;
 }

@@ -80,7 +80,6 @@ import { secretsVaultFromEnv } from '../providers/vault';
 import { createScimGroup, createScimUser } from '../scim/provisioning';
 import { createScimToken } from '../scim/tokens';
 import { type ReferenceTenant, seedReferenceTenant } from '../seed/reference-tenant';
-import { recordInvoice } from '../settings/invoices';
 import { rollupOrgUsage } from '../settings/usage';
 import { addSsoDomain } from '../sso/sso';
 import { createWebhook, receiveWebhookDelivery } from '../webhooks/webhooks';
@@ -736,15 +735,18 @@ async function addIdentityActivity(t: IsolationTenant): Promise<void> {
     base,
   );
   await addSsoDomain(t.actor, { domain });
-  await recordInvoice({
-    orgId: t.orgId,
-    number: 'INV-2026-011',
-    amountPence: 184_000,
-    periodStart: '2026-11-01',
-    periodEnd: '2026-11-30',
-    issuedAt: '2026-12-02T09:00:00Z',
-    status: 'paid',
-  });
+  // Nothing writes invoices any more, but the table stays and older installs hold rows.
+  await withTenant(t.tenant, (tx) =>
+    tx.insert(schema.invoices).values({
+      orgId: t.orgId,
+      number: 'INV-2026-011',
+      amountPence: 184_000,
+      periodStart: '2026-11-01T00:00:00Z',
+      periodEnd: '2026-11-30T00:00:00Z',
+      issuedAt: '2026-12-02T09:00:00Z',
+      status: 'paid',
+    }),
+  );
   await rollupOrgUsage(t.orgId, new Date());
 }
 

@@ -60,13 +60,6 @@ export function setMemberRole(orgSlug: string, email: string, role: string): voi
   );
 }
 
-/** Records a paid invoice for the organisation with this slug (T7.9: finance's manual records). */
-export function addInvoice(orgSlug: string, number: string, amountPence: number): void {
-  sql(
-    `insert into invoices (org_id, number, period_start, period_end, amount_pence, status, issued_at) select id, ${literal(number)}, now() - interval '35 days', now() - interval '5 days', ${Math.trunc(amountPence)}, 'paid', now() - interval '4 days' from organisations where slug = ${literal(orgSlug)};`,
-  );
-}
-
 /** Writes this month's usage counters as the nightly usage.rollup job would (T7.9). */
 export function setUsage(orgSlug: string, events: number, runs: number): void {
   sql(

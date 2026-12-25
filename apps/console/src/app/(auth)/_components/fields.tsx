@@ -165,9 +165,6 @@ export const AUTH_BUTTON = 'wa-btn wa-btn-primary w-full';
 export const AUTH_BUTTON_OUTLINE = 'wa-btn wa-btn-outline w-full';
 /** Quiet text actions such as "Use a different method" and "Back to sign in". */
 export const AUTH_QUIET_LINK = 'wa-quiet rounded-sm text-sm';
-/** Inline links in a sentence, such as "Join the waitlist". */
-export const AUTH_LINK = 'wa-link rounded-sm';
-
 /** A form-level error: danger alert with an icon, focusable so focus can move to it. */
 export function FormError({
   message,

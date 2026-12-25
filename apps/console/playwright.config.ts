@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 import { envOrDotEnv, prepareE2eDatabase, withDatabase } from './e2e/e2e-database';
+import { SETUP_TOKEN } from './e2e/set-up';
 
 /**
  * Playwright for the console (CONVENTIONS §11: E2E and axe in both themes).
@@ -84,6 +85,9 @@ try {
 // Fixture scripts the specs run (e2e-playground.ts connects the fake providers) seal with the
 // same KEK as the console and engine.
 process.env.WEIR_KEK_LOCAL_FILE = kekFile;
+// Every spec sets up its own organisation, and some add the seeded tenant with `pnpm db:seed`; a
+// real install allows one (ADR 0004).
+process.env.WEIR_ORGANISATIONS = 'many';
 
 export default defineConfig({
   testDir: './e2e',
@@ -121,6 +125,8 @@ export default defineConfig({
             // Mailpit (docker-compose.dev.yml). Values from the environment or .env win.
             env: {
               NEXT_TELEMETRY_DISABLED: '1',
+              // Next.js's badge covers the account menu button.
+              WEIR_NEXT_DEV_BADGE: 'off',
               DATABASE_URL: databaseUrl,
               BETTER_AUTH_URL: baseURL,
               BETTER_AUTH_SECRET: authSecret,
@@ -132,10 +138,12 @@ export default defineConfig({
               WEIR_API_URL: apiUrl,
               WEIR_KEK_LOCAL_FILE: kekFile,
               WEIR_MODEL_PROVIDERS: 'fake',
-              // T7.2, D-160: new organisations from the specs' sign-ups do not require two-factor
+              // T7.2, D-160: the specs' new organisations do not require two-factor
               // (two-factor.spec.ts turns it on); passkeys need a host name, not 127.0.0.1, as
               // the WebAuthn relying party, so two-factor.spec.ts uses localhost.
               WEIR_NEW_ORG_REQUIRE_MFA: 'false',
+              WEIR_ORGANISATIONS: 'many',
+              WEIR_SETUP_TOKEN: SETUP_TOKEN,
               PASSKEY_RP_ID: 'localhost',
               PASSKEY_ORIGINS: `http://localhost:${port}`,
               // T7.10: the stub PMS MCP server listens on 127.0.0.1 (development flag only).

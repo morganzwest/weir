@@ -22,7 +22,6 @@ export interface SwitcherOrganisation {
   id: OrgId;
   slug: string;
   name: string;
-  plan: string;
 }
 
 export interface SwitcherWorkspace {
@@ -44,7 +43,7 @@ export async function listMemberOrganisations(user: SessionUser): Promise<Switch
       membershipQuery(tx, userId),
     );
     return rows
-      .map(({ orgId, slug, name, plan }) => ({ id: orgId, slug, name, plan }))
+      .map(({ orgId, slug, name }) => ({ id: orgId, slug, name }))
       .sort((a, b) => byName.compare(a.name, b.name) || a.slug.localeCompare(b.slug));
   });
 }

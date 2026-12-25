@@ -9,7 +9,6 @@ import { signInAction } from '../../../actions/auth';
 import { EnvelopeIcon } from '../_components/auth-icons';
 import {
   AUTH_BUTTON_OUTLINE,
-  AUTH_LINK,
   AuthDivider,
   AuthHeading,
   AuthIcon,
@@ -188,10 +187,7 @@ export function SignInForm({
         <PasskeySignIn next={next} onError={form.setFormError} />
       </div>
       <p className="mt-[22px] text-[var(--wa-muted)] text-sm">
-        No account yet?{' '}
-        <Link href="/sign-up" className={AUTH_LINK}>
-          Create an organisation
-        </Link>
+        No account? Ask an owner or admin for an invitation.
       </p>
     </AuthStep>
   );

@@ -1,9 +1,8 @@
 // Settings tabs (T7.9, SPEC FR-04, FR-120, prototype gov-pages §4, D-42, D-159): the inputs of
-// General, Workspaces, Billing and Data and privacy, the time zone list, plan labels and copy.
+// General, Workspaces and Data and privacy, the time zone list and copy.
 // Shared by @weir/core (validation) and apps/console (forms).
 
 import { z } from 'zod';
-import { typeIdString } from './event';
 
 export {
   USAGE_ROLLUP_CRON,
@@ -87,30 +86,6 @@ export const archiveWorkspaceSchema = z.strictObject({
   confirmName: z.string().max(200),
 });
 
-export const PLAN_VALUES = ['trial', 'team', 'business', 'enterprise'] as const;
-export type Plan = (typeof PLAN_VALUES)[number];
-
-export const PLAN_LABELS: Record<Plan, string> = {
-  trial: 'Trial',
-  team: 'Team',
-  business: 'Business',
-  enterprise: 'Enterprise',
-};
-
-/** Plans offered in "Talk to us about your plan" (D-42: no prices, sales-led). */
-export const PLAN_OPTIONS: readonly { value: Exclude<Plan, 'trial'>; description: string }[] = [
-  { value: 'team', description: '5 workspaces, 100k runs, email support' },
-  { value: 'business', description: 'Unlimited workspaces, 500k runs, SSO' },
-  { value: 'enterprise', description: 'Residency, SLA, DSAR tooling' },
-];
-
-export const requestPlanChangeSchema = z.strictObject({
-  plan: z.enum(['team', 'business', 'enterprise']),
-});
-
-export const INVOICE_STATUS_VALUES = ['issued', 'paid', 'void'] as const;
-export type InvoiceStatus = (typeof INVOICE_STATUS_VALUES)[number];
-
 /** `YYYY-MM` of a calendar month. */
 export const USAGE_PERIOD_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -125,24 +100,3 @@ export const SETTINGS_COPY = {
   archivedWorkspace: 'This workspace is archived. Restore it in Settings to send events.',
   exportTooSoon: 'An export was already requested in the last 24 hours.',
 } as const;
-
-const invoiceDate = z.iso
-  .datetime({ offset: true })
-  .or(z.iso.date().transform((day) => `${day}T00:00:00Z`));
-
-/** Input of the `invoice:record` ops script (D-42, D-159). */
-export const recordInvoiceSchema = z
-  .strictObject({
-    orgId: typeIdString('org'),
-    number: z.string().regex(/^[A-Z0-9][A-Z0-9-]{2,39}$/, 'Use capitals, digits and hyphens'),
-    amountPence: z.number().int().min(0),
-    periodStart: invoiceDate,
-    periodEnd: invoiceDate,
-    issuedAt: invoiceDate,
-    status: z.enum(INVOICE_STATUS_VALUES).default('issued'),
-  })
-  .refine((v) => Date.parse(v.periodEnd) >= Date.parse(v.periodStart), {
-    path: ['periodEnd'],
-    message: 'The period must end after it starts',
-  });
-export type RecordInvoice = z.input<typeof recordInvoiceSchema>;

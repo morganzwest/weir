@@ -30,7 +30,6 @@ async function newOwner(organisationName: string): Promise<SignUpCreated> {
       email: `switcher${counter}@nqg.example`,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     deps,
   );
@@ -96,7 +95,7 @@ describe('switcher listings (T1.3)', () => {
   describe('listMemberOrganisations', () => {
     it("lists only the user's own organisation for a new owner", async () => {
       expect(await listMemberOrganisations(userOf(zeta))).toEqual([
-        { id: zeta.orgId, slug: zeta.slug, name: 'Zeta Lodges', plan: 'trial' },
+        { id: zeta.orgId, slug: zeta.slug, name: 'Zeta Lodges' },
       ]);
     });
 

@@ -112,7 +112,6 @@ beforeAll(async () => {
       email: 'owner@hubspot-actions.example',
       password: 'correct horse battery staple',
       organisationName: 'Arvel CRM',
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );

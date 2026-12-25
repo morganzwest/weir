@@ -231,7 +231,7 @@ export const SETTINGS_NAV: readonly RailGroup<SettingsTab>[] = [
       {
         key: 'general',
         label: 'General',
-        description: 'Your organisation’s name, address in Weir and data region.',
+        description: 'Your organisation’s name, address in Weir and time zone.',
         keywords: ['organisation', 'name', 'slug', 'region', 'time zone'],
       },
       {
@@ -278,9 +278,9 @@ export const SETTINGS_NAV: readonly RailGroup<SettingsTab>[] = [
       },
       {
         key: 'billing',
-        label: 'Billing and usage',
-        description: 'Your plan, usage, invoices, model spend and spend alerts.',
-        keywords: ['plan', 'invoice', 'usage', 'spend', 'alerts', 'cost'],
+        label: 'Usage and spend',
+        description: 'This month’s usage, model spend and spend alerts.',
+        keywords: ['usage', 'billing', 'spend', 'alerts', 'cost'],
       },
       {
         key: 'privacy',

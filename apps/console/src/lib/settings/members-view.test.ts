@@ -1,6 +1,6 @@
 import type { MemberRow } from '@weir/core';
 import { describe, expect, it } from 'vitest';
-import { inviteToast, sortMembers } from './members-view';
+import { inviteToast, linksText, sortMembers } from './members-view';
 
 const row = (name: string, role: MemberRow['role']) => ({ name, role }) as MemberRow;
 
@@ -22,6 +22,17 @@ describe('sortMembers', () => {
       'Lena Madsen',
       'Sam Okafor',
     ]);
+  });
+});
+
+describe('linksText', () => {
+  it('puts each person on their own line with their link', () => {
+    expect(
+      linksText([
+        { email: 'a@x.test', roleLabel: 'Admin', url: 'https://w.test/invite/1' },
+        { email: 'b@x.test', roleLabel: 'Viewer', url: 'https://w.test/invite/2' },
+      ]),
+    ).toBe('a@x.test: https://w.test/invite/1\nb@x.test: https://w.test/invite/2');
   });
 });
 

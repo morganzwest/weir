@@ -20,13 +20,7 @@ import { startPostgres, type TestPostgres } from '@weir/testing';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type SignUpCreated, signUpOwner } from '../identity/sign-up';
-import {
-  acceptInvitationAsNewUser,
-  acceptInvitationAsUser,
-  createSignUpInvitations,
-  sendPendingInvitations,
-  viewInvitation,
-} from './accept';
+import { acceptInvitationAsNewUser, acceptInvitationAsUser, viewInvitation } from './accept';
 import {
   changeMemberRole,
   type InvitationEmail,
@@ -46,7 +40,7 @@ interface Org extends SignUpCreated {
   ownerName: string;
 }
 
-async function newOrg(extraInvites: string[] = []): Promise<Org> {
+async function newOrg(): Promise<Org> {
   counter += 1;
   const ownerName = `Owner ${counter}`;
   const email = `owner${counter}-${Date.now()}@nqg.example`;
@@ -56,14 +50,8 @@ async function newOrg(extraInvites: string[] = []): Promise<Org> {
       email,
       password: 'correct horse battery staple',
       organisationName: `Org ${counter}`,
-      terms: true,
     }),
-    {
-      hashPassword,
-      afterProvision: async (tx, created) => {
-        await createSignUpInvitations(tx, created, { name: ownerName, email }, extraInvites);
-      },
-    },
+    { hashPassword },
   );
   if (result.kind !== 'created') throw new Error('expected a new organisation');
   return { ...result, ownerName };
@@ -238,7 +226,7 @@ describe('members and invitations (T7.5)', () => {
       { emails: `new.person@acme.test, ${member.email}`, role: 'approver' },
       mail.deps,
     );
-    expect(first).toEqual({ sent: 1, alreadyMembers: 1, failed: 0 });
+    expect(first).toEqual({ sent: 1, alreadyMembers: 1, failed: 0, links: [] });
     expect(mail.sent[0]).toMatchObject({
       to: 'new.person@acme.test',
       inviterName: org.ownerName,
@@ -434,24 +422,49 @@ describe('members and invitations (T7.5)', () => {
     expect(entries.find((e) => e.type === 'member.removed')?.summary).toBe('Member removed');
   });
 
-  it('holds the sign-up wizard invitations until the owner verifies, then sends them once', async () => {
-    const org = await newOrg(['team.mate@acme.test', 'other@acme.test']);
+  it('hands the links to the inviter when the install cannot send email', async () => {
+    const org = await newOrg();
     const owner = ownerOf(org);
-    const listed = await listMembers(owner);
-    expect(listed.invitations.map((i) => [i.email, i.role, i.sentAt])).toEqual([
-      ['team.mate@acme.test', 'builder', null],
-      ['other@acme.test', 'builder', null],
+    const deps = { baseUrl: 'https://console.test/', sendInvitation: null };
+    const invited = await inviteMembers(
+      owner,
+      { emails: 'first@acme.test, second@acme.test', role: 'approver' },
+      deps,
+    );
+    expect(invited).toMatchObject({ sent: 0, failed: 0, alreadyMembers: 0 });
+    expect(invited.links.map((link) => [link.email, link.roleLabel])).toEqual([
+      ['first@acme.test', 'Approver'],
+      ['second@acme.test', 'Approver'],
     ]);
-    const mail = mailbox();
-    expect(await sendPendingInvitations({ id: org.userId, name: org.ownerName }, mail.deps)).toBe(
-      2,
-    );
-    expect(await sendPendingInvitations({ id: org.userId, name: org.ownerName }, mail.deps)).toBe(
-      0,
-    );
-    expect(await viewInvitation(mail.tokenOf('team.mate@acme.test'))).toMatchObject({
+    const tokenIn = (url = '') => url.split('https://console.test/invite/')[1] ?? '';
+    const firstToken = tokenIn(invited.links[0]?.url);
+    expect(await viewInvitation(firstToken)).toMatchObject({
       state: 'valid',
-      organisationName: expect.stringMatching(/^Org /),
+      email: 'first@acme.test',
     });
+
+    // A new link straight away: no cool-down, and the old link stops working.
+    const invitationId = (await listMembers(owner)).invitations[0]?.invitationId ?? '';
+    const again = await resendInvitation(owner, { invitationId }, deps);
+    expect(again.link).toMatchObject({ email: 'first@acme.test', roleLabel: 'Approver' });
+    expect(await viewInvitation(firstToken)).toBeNull();
+    expect(await viewInvitation(tokenIn(again.link?.url))).toMatchObject({ state: 'valid' });
+
+    // The ledger says a link was made, without the address or the link.
+    const entries = await ledgerTypes(org);
+    expect(entries.filter((e) => e.type === 'member.invited').map((e) => e.summary)).toEqual([
+      'Invitation link created for the approver role',
+      'Invitation link created for the approver role',
+    ]);
+    expect(JSON.stringify(entries)).not.toMatch(/acme\.test|invite\//);
+
+    // Only people who may invite get links.
+    const builder = await addMember(org, 'builder');
+    const builderActor = actorFor(org, builder.userId, 'builder');
+    await rejects(
+      inviteMembers(builderActor, { emails: 'x@acme.test', role: 'viewer' }, deps),
+      Forbidden,
+    );
+    await rejects(resendInvitation(builderActor, { invitationId }, deps), Forbidden);
   });
 });

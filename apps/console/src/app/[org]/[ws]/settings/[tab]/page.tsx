@@ -2,15 +2,15 @@
 // what it changes. This workspace: Integrations and Hand-offs (moved from Developers). The
 // organisation: General, Workspaces, Members (members and covers, D-280), Security (two-factor
 // T7.2, SSO T7.3 and SCIM T7.4, moved from General and Members), Model providers (with the
-// decision engines, D-307), Billing and usage (plan, model spend D-283 and spend alerts D-284),
+// decision engines, D-307), Usage and spend (usage, model spend D-283 and spend alerts D-284),
 // and Data and privacy (T7.9, D-159). Pages that hold more than one kind of thing show one view at
-// a time with `?view=` (`rail-views.ts`); Billing's filters and a notification's rule still arrive
+// a time with `?view=` (`rail-views.ts`); the spend filters and a notification's rule still arrive
 // as `?range=90&workspace=ws_…&alert=spa_…` and open the right view.
 
 import { can } from '@weir/auth';
 import {
-  getBilling,
   getHandoffSettings,
+  getMonthlyUsage,
   getOrgExportStatus,
   getOrgGeneral,
   getSpendDashboard,
@@ -43,11 +43,11 @@ import {
   type RailView,
   viewHref,
 } from '../../../../../lib/rail-views';
+import { getIdentity } from '../../../../../server/identity';
 import { publicApiUrl } from '../../../../../server/public-api-url';
 import { getTenantContext } from '../../../../../server/tenant-context';
 import { RailLayout } from '../../_components/rail-layout';
 import { HandoffsTab, IntegrationsTab } from '../../developers/_components/integrations-tab';
-import { BillingTab } from './billing-tab';
 import { CoversSection } from './covers-section';
 import { DecisionEnginesSection } from './decision-engines';
 import { GeneralTab } from './general-tab';
@@ -59,7 +59,11 @@ import { SpendAlertsCard } from './spend-alerts-card';
 import { SpendSection } from './spend-section';
 import { SsoSection } from './sso-section';
 import { TwoFactorPolicySection } from './two-factor-policy-section';
+import { UsageTab } from './usage-tab';
 import { WorkspacesTab } from './workspaces-tab';
+
+/** Where the server keeps its data, in the install's own words; absent unless it is set. */
+const dataRegion = () => process.env.WEIR_DATA_REGION?.trim() || undefined;
 
 export const metadata: Metadata = { title: 'Settings' };
 
@@ -134,6 +138,7 @@ export default async function SettingsPage({
           params={tenantParams}
           initial={await getOrgGeneral(ctx)}
           canEdit={can(ctx, 'org:update')}
+          dataRegion={dataRegion()}
         />
       );
       break;
@@ -167,6 +172,7 @@ export default async function SettingsPage({
               view={await listMembers({ tenant: ctx.tenant, role: ctx.role, user })}
               canManage={canManage}
               isOwner={ctx.role === 'owner'}
+              emailConfigured={getIdentity().emailConfigured}
               now={Date.now()}
               timeZone={ctx.org.timeZone}
             />
@@ -221,14 +227,9 @@ export default async function SettingsPage({
       });
       body = (
         <>
-          {viewTabs('Billing and usage', BILLING_VIEWS, view)}
-          {view === 'plan' ? (
-            <BillingTab
-              params={tenantParams}
-              billing={await getBilling(ctx)}
-              canChangePlan={can(ctx, 'org:plan')}
-              salesEmail={process.env.SALES_EMAIL || 'sales@weirlabs.ai'}
-            />
+          {viewTabs('Usage and spend', BILLING_VIEWS, view)}
+          {view === 'usage' ? (
+            <UsageTab monthly={await getMonthlyUsage(ctx)} />
           ) : view === 'spend' ? (
             <SpendSection
               dashboard={
@@ -257,7 +258,7 @@ export default async function SettingsPage({
         <PrivacyTab
           params={tenantParams}
           base={workspace}
-          region={(await getOrgGeneral(ctx)).region}
+          dataRegion={dataRegion()}
           timeZone={ctx.org.timeZone}
           initialExport={await getOrgExportStatus(ctx)}
           canExport={can(ctx, 'org:export')}

@@ -53,15 +53,17 @@ const apiMessage = (error: unknown) =>
 const apiCode = (error: unknown) =>
   isAPIError(error) && typeof error.body?.code === 'string' ? error.body.code : undefined;
 
-// Sign-up is the four-step wizard's action in ./sign-up.ts (T7.5, D-163).
+// The first account is created by ./set-up.ts, everyone else's by ./invitations.ts.
 
 // --- Resend verification (D-03) --------------------------------------------------------------
 
 export async function resendVerificationAction(input: unknown): Promise<ActionResult> {
   const parsed = resendVerificationSchema.safeParse(input);
   if (!parsed.success) return { ok: false, formError: AUTH_COPY.somethingWentWrong };
+  const { auth, emailConfigured } = getIdentity();
+  if (!emailConfigured) return { ok: false, formError: AUTH_COPY.emailNotConfigured };
   try {
-    await getIdentity().auth.api.sendVerificationEmail({
+    await auth.api.sendVerificationEmail({
       body: { email: parsed.data.email },
       headers: await headers(),
     });
@@ -83,7 +85,7 @@ export async function signInAction(
   const parsed = signInSchema.safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: fieldErrors(parsed.error) };
   const { email, password } = parsed.data;
-  const { auth } = getIdentity();
+  const { auth, emailConfigured } = getIdentity();
   const requestHeaders = await headers();
 
   let twoFactor = false;
@@ -106,6 +108,7 @@ export async function signInAction(
       }
       if (error.statusCode === 403 && apiCode(error) === 'EMAIL_NOT_VERIFIED') {
         // The password was right, so saying the address is unverified reveals nothing new.
+        if (!emailConfigured) return { ok: false, formError: AUTH_COPY.emailNotConfigured };
         try {
           await auth.api.sendVerificationEmail({ body: { email }, headers: requestHeaders });
         } catch (sendError) {
@@ -148,8 +151,10 @@ export type ForgotPasswordResult = ActionResult<{ email: string }>;
 export async function forgotPasswordAction(input: unknown): Promise<ForgotPasswordResult> {
   const parsed = forgotPasswordSchema.safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: fieldErrors(parsed.error) };
+  const { auth, emailConfigured } = getIdentity();
+  if (!emailConfigured) return { ok: false, formError: AUTH_COPY.emailNotConfigured };
   try {
-    await getIdentity().auth.api.requestPasswordReset({
+    await auth.api.requestPasswordReset({
       body: { email: parsed.data.email, redirectTo: '/reset-password' },
       headers: await headers(),
     });

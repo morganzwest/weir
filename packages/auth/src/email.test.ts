@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  existingAccountEmail,
-  passwordChangedEmail,
-  resetPasswordEmail,
-  verificationEmail,
-} from './email';
+import { passwordChangedEmail, resetPasswordEmail, verificationEmail } from './email';
 
 describe('email templates (D-67)', () => {
   it('puts the same link in the text and HTML parts', () => {
@@ -40,12 +35,6 @@ describe('email templates (D-67)', () => {
       verificationEmail({ to: 'a@x.test', name: 'A', url: 'https://x.test/v' }),
       resetPasswordEmail({ to: 'a@x.test', name: 'A', url: 'https://x.test/r' }),
       passwordChangedEmail({ to: 'a@x.test', name: 'A', forgotUrl: 'https://x.test/f' }),
-      existingAccountEmail({
-        to: 'a@x.test',
-        name: 'A',
-        signInUrl: 'https://x.test/s',
-        forgotUrl: 'https://x.test/f',
-      }),
     ];
     for (const message of messages) {
       expect(message.html).not.toMatch(/<img/i);

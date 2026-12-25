@@ -28,7 +28,7 @@ export function ledgerTypeTone(type: string): LedgerTypeTone {
  * Voices (D-230), API keys, webhooks,
  * MCP connections and integrations (HubSpot connections and Teams channels, D-218, D-219) their
  * Developers tab, members, invitations and model providers their
- * Settings tab, spend alerts the Billing and usage tab with the alert selected (D-284). Workspace, ledger, policy, DSAR, organisation and SSO subjects stay plain text.
+ * Settings tab, spend alerts the Usage and spend tab with the alert selected (D-284). Workspace, ledger, policy, DSAR, organisation and SSO subjects stay plain text.
  */
 export function ledgerSubjectHref(
   workspaceBase: string,

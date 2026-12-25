@@ -19,7 +19,7 @@ export const PROVIDERS_VIEWS = [
 ] as const satisfies readonly RailView[];
 
 export const BILLING_VIEWS = [
-  { key: 'plan', label: 'Plan and invoices' },
+  { key: 'usage', label: 'Usage' },
   { key: 'spend', label: 'Model spend' },
   { key: 'alerts', label: 'Spend alerts' },
 ] as const satisfies readonly RailView[];
@@ -41,7 +41,7 @@ export function pickView<V extends readonly [RailView, ...RailView[]]>(
 }
 
 /**
- * Billing and usage: an explicit `view` wins; a spend alert link (`?alert=`, from notifications)
+ * Usage and spend (`/settings/billing`): an explicit `view` wins; a spend alert link (`?alert=`, from notifications)
  * opens Spend alerts; spend filters (`?range=`, `?workspace=`) open Model spend.
  */
 export function billingView(query: {
@@ -55,7 +55,7 @@ export function billingView(query: {
   }
   if (query.alert) return 'alerts';
   if (query.range || query.workspace) return 'spend';
-  return 'plan';
+  return 'usage';
 }
 
 /** The link to one view of a page. */

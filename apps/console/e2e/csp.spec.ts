@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { SETUP_PATH } from './set-up';
 
 // BUILD_PLAN T8.4, SPEC SEC-07, D-175: the console sends a Content Security Policy with a fresh
 // nonce on every document, and none of the main pages trips it. Every `securitypolicyviolation`
@@ -69,7 +70,7 @@ async function visit(page: Page, path: string, collect: () => Promise<string[]>)
 }
 
 test.describe('Content Security Policy (SEC-07)', () => {
-  test('sign-in and sign-up have a nonce policy and no violations', async ({ browser }) => {
+  test('sign-in and set-up have a nonce policy and no violations', async ({ browser }) => {
     const context = await browser.newContext();
     const collect = await watchCsp(context);
     const page = await context.newPage();
@@ -89,7 +90,7 @@ test.describe('Content Security Policy (SEC-07)', () => {
     expect(tags.length).toBeGreaterThan(0);
     expect(tags.filter((tag) => !/\snonce="[^"]+"/.test(tag))).toEqual([]);
     await visit(page, '/sign-in', collect);
-    await visit(page, '/sign-up', collect);
+    await visit(page, SETUP_PATH, collect);
     await context.close();
   });
 

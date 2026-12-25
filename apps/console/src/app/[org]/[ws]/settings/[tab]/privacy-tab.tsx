@@ -29,7 +29,8 @@ import { requestOrgExportAction } from '../../../../../actions/settings';
 export interface PrivacyTabProps {
   params: { org: string; ws: string };
   base: string;
-  region: string;
+  /** From WEIR_DATA_REGION; the row is left out when the install does not set it. */
+  dataRegion: string | undefined;
   timeZone: string;
   initialExport: OrgExportStatus;
   canExport: boolean;
@@ -51,13 +52,13 @@ function dateIn(iso: string, timeZone: string): string {
 }
 
 export function PrivacyTab(props: PrivacyTabProps) {
-  const { params, base, region, timeZone, canExport } = props;
+  const { params, base, dataRegion, timeZone, canExport } = props;
   const [exportStatus, setExportStatus] = useState(props.initialExport);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const isolation = [
-    ['Data region', region === 'uk' ? 'Ireland (EU)' : region],
+    ...(dataRegion ? [['Data region', dataRegion] as const] : []),
     ['Encryption', 'AES-256-GCM at rest with a per-organisation data key'],
     ['Model training', 'Never. Prompts go to providers under your keys and their terms.'],
     ['Code sandbox', 'V8 isolates with no database or internet access'],
@@ -78,7 +79,9 @@ export function PrivacyTab(props: PrivacyTabProps) {
       return;
     }
     setExportStatus(result.value);
-    toast.success('Export requested', { description: 'Owners will be emailed when it is ready.' });
+    toast.success('Export requested', {
+      description: 'Whoever runs your Weir server prepares the archive.',
+    });
   }
 
   return (
@@ -137,7 +140,7 @@ export function PrivacyTab(props: PrivacyTabProps) {
                   {exportStatus.lastRequestedAt
                     ? `Last requested ${dateIn(exportStatus.lastRequestedAt, timeZone)}`
                     : canExport
-                      ? 'An encrypted archive of every workspace.'
+                      ? 'An archive of every workspace.'
                       : 'Only owners can request a full export.'}
                 </span>
               </span>
@@ -155,8 +158,9 @@ export function PrivacyTab(props: PrivacyTabProps) {
           <DialogHeader>
             <DialogTitle>Request a full export?</DialogTitle>
             <DialogDescription>
-              We prepare an encrypted archive of every workspace’s agents, flows, contracts, events,
-              runs and ledger. Owners get a download link by email within 24 hours.
+              This records a request for whoever runs your Weir server. They prepare an archive of
+              every workspace’s agents, flows, contracts, events, runs and ledger, and send the
+              owners a download link.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

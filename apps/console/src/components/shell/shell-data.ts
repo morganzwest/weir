@@ -7,8 +7,6 @@ import type { PaletteAbilities } from '../../lib/palette';
 interface ShellOrganisation {
   slug: string;
   name: string;
-  /** Display label, for example "Trial" (D-42). */
-  plan: string;
 }
 
 interface ShellWorkspace {

@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { type Browser, expect, type Locator, type Page, test } from '@playwright/test';
 import { freshTotp } from '../e2e-gate/gate';
-import { linkFromEmail } from './mailpit';
+import { SETUP_PATH } from './set-up';
 import {
   DESKTOP,
   forwardedFor,
@@ -17,8 +17,7 @@ import {
 // e2e-gate/01..04) and the flow canvas (FR-62, D-157), on the E2E stack with the populated sweep
 // tenant. Every control is reached with Tab (never clicked or focused by the test), menus and tabs
 // are driven with the arrow keys, Enter, Space, Escape and Shift+F10, and each control reached
-// shows a visible focus indicator. Typing a URL or opening the email link stands in for the
-// address bar. The engine side of each journey (contract call, policy decision, resumption,
+// shows a visible focus indicator. Typing a URL stands in for the address bar. The engine side of each journey (contract call, policy decision, resumption,
 // ledger) is the gate's job; this proves a keyboard user can do every step a person does.
 
 const PASSWORD = 'correct horse battery staple';
@@ -138,12 +137,12 @@ test.describe('keyboard-only walkthrough of the release-gate journeys', () => {
     tenant = await sweepTenant(browser);
   });
 
-  test('journey 1: sign up, set up two-factor, sign out and back in with a code', async ({
+  test('journey 1: set up the server and two-factor, sign out and back in with a code', async ({
     browser,
   }) => {
     const page = await newPage(browser);
     const email = `keyboard-${unique()}@nqg.example`;
-    await page.goto('/sign-up');
+    await page.goto(SETUP_PATH);
     await hydrated(page);
     await tabTo(page, page.getByLabel('Full name'));
     await page.keyboard.type('Riley Keys');
@@ -151,27 +150,11 @@ test.describe('keyboard-only walkthrough of the release-gate journeys', () => {
     await page.keyboard.type(email);
     await tabTo(page, page.getByLabel('Password', { exact: true }));
     await page.keyboard.type(PASSWORD);
-    const terms = page.getByRole('checkbox', { name: 'I agree to the' });
-    await tabTo(page, terms);
-    await page.keyboard.press('Space');
-    await expect(terms).toBeChecked();
-    await tabTo(page, page.getByRole('button', { name: 'Continue' }));
-    await page.keyboard.press('Enter');
     await tabTo(page, page.getByLabel('Organisation name'));
     await page.keyboard.type(`Keyboard ${unique()}`);
-    await page.keyboard.press('Enter');
-    const next = page.getByRole('button', { name: 'Continue' });
-    await expect(next).toBeVisible();
-    await tabTo(page, next);
-    await page.keyboard.press('Enter');
     await tabTo(page, page.getByRole('button', { name: 'Create organisation' }));
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible(SLOW);
-    const link = await linkFromEmail(email, 'Confirm your email');
-    await page.goto(link.pathname + link.search);
-    await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible(SLOW);
-
-    await keyboardSignIn(page, email, PASSWORD);
+    // The owner is signed in straight away.
     await expect(page).toHaveURL(/\/overview$/, SIGN_IN);
 
     // Two-factor set-up: password, the key, the first code, recovery codes.

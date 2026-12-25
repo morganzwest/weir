@@ -49,7 +49,7 @@ describe('spend formatting (D-283, D-284)', () => {
 
   it('keeps the default range out of the URL', () => {
     const base = '/nqg/ws_1/settings/billing';
-    // D-338: spend is the Model spend tab of Billing and usage, so every link names it.
+    // D-338: spend is the Model spend tab of Usage and spend, so every link names it.
     expect(spendViewHref(base, { days: 30, workspaceId: null })).toBe(`${base}?view=spend`);
     expect(spendViewHref(base, { days: 90, workspaceId: 'ws_2' })).toBe(
       `${base}?view=spend&range=90&workspace=ws_2`,

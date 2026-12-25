@@ -49,7 +49,7 @@ const MATRIX: [Permission[], [boolean, boolean, boolean, boolean, boolean]][] = 
     [true, true, false, false, false],
   ],
   [
-    ['org:delete', 'org:plan', 'org:export'],
+    ['org:delete', 'org:export'],
     [true, false, false, false, false],
   ],
 ];

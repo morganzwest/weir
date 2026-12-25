@@ -23,18 +23,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type SignUpCreated, signUpOwner } from '../identity/sign-up';
 import { listOrganisationWorkspaces } from '../identity/switcher';
 import { resolveWorkspaceAccess } from '../identity/tenancy';
-import { recordInvoice } from './invoices';
 import { listOpsRequests } from './ops-requests';
 import {
   archiveWorkspace,
   createWorkspace,
-  getBilling,
+  getMonthlyUsage,
   getOrgExportStatus,
   getOrgGeneral,
   listWorkspaceCards,
   renameWorkspace,
   requestOrgExport,
-  requestPlanChange,
   restoreWorkspace,
   type SettingsActor,
   updateOrgGeneral,
@@ -51,7 +49,6 @@ async function signUp(organisationName: string, email: string): Promise<SignUpCr
       email,
       password: 'correct horse battery staple',
       organisationName,
-      terms: true,
     }),
     { hashPassword: async (p: string) => `test-hash:${p.length}` },
   );
@@ -124,10 +121,8 @@ describe('settings services', () => {
     const before = await getOrgGeneral(owner);
     expect(before).toMatchObject({
       name: 'Acme Hotels',
-      region: 'uk',
       timeZone: 'Europe/London',
       currency: 'GBP',
-      plan: 'trial',
     });
     const result = await updateOrgGeneral(owner, {
       name: '  Acme   Hotels Group ',
@@ -282,47 +277,10 @@ describe('settings services', () => {
     await expect(restoreWorkspace(owner, staging)).rejects.toBeInstanceOf(Conflict);
   });
 
-  it('records a plan change request (Owner only) and shows plan and invoices', async () => {
-    await expect(
-      requestPlanChange(actorOf(acme, 'admin'), { plan: 'team' }),
-    ).rejects.toBeInstanceOf(Forbidden);
-    await requestPlanChange(owner, { plan: 'business' });
-    expect(
-      await recordInvoice({
-        orgId: acme.orgId,
-        number: 'INV-2026-011',
-        amountPence: 184_000,
-        periodStart: '2026-11-01',
-        periodEnd: '2026-11-30',
-        issuedAt: '2026-12-02T09:00:00Z',
-        status: 'paid',
-      }),
-    ).toEqual({ created: true });
-    expect(
-      await recordInvoice({
-        orgId: acme.orgId,
-        number: 'INV-2026-011',
-        amountPence: 184_000,
-        periodStart: '2026-11-01',
-        periodEnd: '2026-11-30',
-        issuedAt: '2026-12-02T09:00:00Z',
-        status: 'paid',
-      }),
-    ).toEqual({ created: false });
-    await expect(
-      recordInvoice({ orgId: acme.orgId, number: 'bad', amountPence: -1 }),
-    ).rejects.toBeInstanceOf(ValidationFailed);
-    const billing = await getBilling(owner, { clock });
-    expect(billing).toMatchObject({ plan: 'trial', planLabel: 'Trial', usage: null });
-    expect(billing.lastPlanRequest?.plan).toBe('business');
-    expect(billing.invoices).toEqual([
-      expect.objectContaining({ number: 'INV-2026-011', amountPence: 184_000, status: 'paid' }),
-    ]);
-    expect((await getBilling(actorOf(acme, 'viewer'), { clock })).invoices).toBeNull();
-    // Another organisation sees none of it.
-    const bravo = await getBilling(actorOf(other), { clock });
-    expect(bravo.invoices).toEqual([]);
-    expect(bravo.lastPlanRequest).toBeNull();
+  it('shows no usage before the first count, to every role', async () => {
+    const empty = { timeZone: expect.any(String), usage: null };
+    expect(await getMonthlyUsage(owner, { clock })).toEqual(empty);
+    expect(await getMonthlyUsage(actorOf(acme, 'viewer'), { clock })).toEqual(empty);
   });
 
   it('requests the organisation export once per 24 hours (Owner only)', async () => {
@@ -339,13 +297,10 @@ describe('settings services', () => {
     );
   });
 
-  it('lists export and plan requests across organisations for operations (D-168)', async () => {
+  it('lists export requests across organisations for operations (D-168)', async () => {
     const requests = await listOpsRequests(new Date('2000-01-01T00:00:00Z'));
     const acmeRequests = requests.filter((r) => r.orgId === acme.orgId);
-    expect(acmeRequests.map((r) => [r.kind, r.plan])).toEqual([
-      ['plan_change', 'business'],
-      ['org_export', null],
-    ]);
+    expect(acmeRequests.map((r) => r.kind)).toEqual(['org_export']);
     expect(acmeRequests[0]?.entry.split('#')[0]).toBe(acme.workspaceId);
     expect(acmeRequests[0]?.entry).toMatch(/#\d+$/);
     expect(requests.some((r) => r.orgId === other.orgId)).toBe(false);
@@ -396,8 +351,8 @@ describe('usage roll-up', () => {
       tx.select().from(usageCounters).where(eq(usageCounters.orgId, acme.orgId)),
     );
     expect(rows).toHaveLength(2);
-    const billing = await getBilling(owner, { clock: { now: () => now } });
-    expect(billing.usage).toMatchObject({ period, events: 3 });
+    const monthly = await getMonthlyUsage(owner, { clock: { now: () => now } });
+    expect(monthly.usage).toMatchObject({ period, events: 3 });
 
     const [bravo] = await rollupOrgUsage(other.orgId, now);
     expect(bravo?.events).toBe(1);

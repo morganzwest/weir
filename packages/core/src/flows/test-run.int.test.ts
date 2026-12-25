@@ -89,7 +89,6 @@ describe('flow test runs and list rows', () => {
         email: 'owner@test-run.example',
         password: 'correct horse battery staple',
         organisationName: 'Acme Hotels',
-        terms: true,
       }),
       { hashPassword },
     );

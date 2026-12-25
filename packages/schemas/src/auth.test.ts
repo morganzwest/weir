@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AUTH_COPY,
   isReservedSlug,
-  ORG_PLANS,
   ORG_ROLES,
-  orgPlanLabel,
   orgSlugCandidates,
   passwordIssue,
   RESERVED_SLUGS,
@@ -76,6 +74,7 @@ describe('orgSlugCandidates (D-02)', () => {
 describe('reserved slugs', () => {
   it('contains the D-02 list', () => {
     expect(RESERVED_SLUGS).toContain('sign-in');
+    expect(RESERVED_SLUGS).toContain('setup');
     expect(RESERVED_SLUGS).toContain('_ui');
     expect(isReservedSlug('api')).toBe(true);
     expect(isReservedSlug('acme')).toBe(false);
@@ -106,7 +105,6 @@ describe('signUpSchema', () => {
     email: 'Morgan.West@NQG.example',
     password: 'correct horse battery',
     organisationName: 'Northquay Group',
-    terms: true,
   };
 
   it('normalises email and trims text', () => {
@@ -126,7 +124,6 @@ describe('signUpSchema', () => {
       email: 'not-an-email',
       password: 'short',
       organisationName: 'Q',
-      terms: false,
     });
     expect(result.success).toBe(false);
     const messages = Object.fromEntries(
@@ -137,7 +134,6 @@ describe('signUpSchema', () => {
       email: 'Enter a valid work email.',
       password: 'Use at least 12 characters.',
       organisationName: 'Enter your organisation name.',
-      terms: 'You need to accept the terms to continue.',
     });
   });
 
@@ -171,17 +167,6 @@ describe('resetPasswordSchema', () => {
 describe('ORG_ROLES', () => {
   it('lists the SPEC §2 roles from most to least privileged', () => {
     expect(ORG_ROLES).toEqual(['owner', 'admin', 'builder', 'approver', 'viewer']);
-  });
-});
-
-describe('organisation plans (D-42)', () => {
-  it('matches the organisations.plan check constraint', () => {
-    expect(ORG_PLANS).toEqual(['trial', 'team', 'business', 'enterprise']);
-  });
-
-  it('labels each plan in sentence case and passes unknown values through', () => {
-    expect(ORG_PLANS.map(orgPlanLabel)).toEqual(['Trial', 'Team', 'Business', 'Enterprise']);
-    expect(orgPlanLabel('legacy')).toBe('legacy');
   });
 });
 
