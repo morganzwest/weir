@@ -7,7 +7,7 @@ This page explains who can do what in Weir. It is for Owners and Admins who set 
 
 Weir separates people and data at two levels:
 
-- An **organisation** is your company's account. It owns the members, the model provider keys, single sign-on and billing.
+- An **organisation** is your company's account. It owns the members, the model provider keys and single sign-on.
 - A **workspace** holds the work: agents, contracts, flows, knowledge, events, runs, the audit ledger, guardrail policies, API keys and webhooks.
 
 Each member has one role for the whole organisation. The role applies in every workspace they open.
@@ -57,7 +57,7 @@ Every member has exactly one of five roles. Give each person the least access th
 
 | Role | Who it is for |
 |---|---|
-| **Owner** | The people accountable for the account: billing contact, plan, full data exports and other Owners. |
+| **Owner** | The people accountable for the account: full data exports and other Owners. |
 | **Admin** | People who run the organisation day to day: members, single sign-on, model providers, API keys, guardrails, retention and privacy requests. |
 | **Builder** | People who build and operate automation: agents, contracts, flows, knowledge, test runs and run recovery. |
 | **Approver** | People who decide approvals, for example a duty manager or someone in finance. They can read everything else. |
@@ -87,8 +87,8 @@ The following table is the role matrix that the console and the API enforce. Eve
 | Manage API keys, webhooks, connections and integrations ([HubSpot](/docs/hubspot), including its CRM actions, [Microsoft Teams](/docs/microsoft-teams) and [hand-off settings](/docs/hand-offs#hand-off-points)) | Yes | Yes | No | No | No |
 | Allow MCP clients through [sign-in with Weir](/docs/mcp-server#sign-in-with-weir-oauth), and see and revoke them | Yes | Yes | No | No | No |
 | Create, rename, archive and restore workspaces | Yes | Yes | No | No | No |
-| Edit organisation settings, see and download invoices, and manage [spend alerts](/docs/monitoring#spend-alerts) | Yes | Yes | No | No | No |
-| Change plan and request a full organisation export | Yes | No | No | No | No |
+| Edit organisation settings and manage [spend alerts](/docs/monitoring#spend-alerts) | Yes | Yes | No | No | No |
+| Request a full organisation export | Yes | No | No | No | No |
 
 Two rules are deliberate:
 

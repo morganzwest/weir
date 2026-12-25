@@ -321,11 +321,11 @@ Weir shows what your automation consumes at three levels: per run, per agent and
 
 Each agent has a daily budget, and test runs count towards it. When an agent's spend for the day reaches its budget, the gateway refuses its further contract calls until midnight in your organisation's time zone. Owners, Admins and Builders can change budgets on the **Guardrails** page.
 
-**Per organisation.** **Settings > Billing and usage** shows **Usage this month**: events received, runs, step executions, model tokens (including How this sounds samples) and ledger storage. Usage is counted nightly, so the figures can be up to a day old. It resets on the 1st of the month in your organisation's time zone. Test traffic isn't counted. Your providers bill model tokens on your own keys; Weir shows the count so that you can reconcile.
+**Per organisation.** **Settings > Usage and spend** shows **Usage this month**: events received, runs, step executions, model tokens (including How this sounds samples) and ledger storage. Usage is counted nightly, so the figures can be up to a day old. It resets on the 1st of the month in your organisation's time zone. Test traffic isn't counted. Your providers bill model tokens on your own keys; Weir shows the count so that you can reconcile.
 
 ### Model spend
 
-**Model spend**, a tab of **Settings > Billing and usage**, shows what agent conversations and flow agent steps cost on your providers' keys, by day in your organisation's time zone. Every member can see it.
+**Model spend**, a tab of **Settings > Usage and spend**, shows what agent conversations and flow agent steps cost on your providers' keys, by day in your organisation's time zone. Every member can see it.
 
 Model spend counts what daily budgets count: agent turns and flow agent steps (including test runs and the Playground), [How this sounds](/docs/agents#how-this-sounds) samples, and [agent tests](/docs/agents#agent-tests). **Usage this month** leaves test traffic out, so the two figures can differ.
 
@@ -346,11 +346,11 @@ Today and the two days before are read live from agent turns and runs, so today'
 
 ### Spend alerts
 
-A spend alert tells Owners and Admins when spend runs high, before a daily budget stops an agent or a provider's bill surprises you. Alerts are on the **Spend alerts** tab of **Settings > Billing and usage**. Owners and Admins add, edit, pause and delete them. Every member can see them and where they stand.
+A spend alert tells Owners and Admins when spend runs high, before a daily budget stops an agent or a provider's bill surprises you. Alerts are on the **Spend alerts** tab of **Settings > Usage and spend**. Owners and Admins add, edit, pause and delete them. Every member can see them and where they stand.
 
 To add a spend alert:
 
-1. In **Settings > Billing and usage**, open the **Spend alerts** tab and click **Add spend alert**.
+1. In **Settings > Usage and spend**, open the **Spend alerts** tab and click **Add spend alert**.
 2. In **Workspace**, select the workspace.
 3. In **Agent**, select **All agents in the workspace** or one agent.
 4. Select when to tell, from the options in the following table.
@@ -370,7 +370,7 @@ Weir checks active alerts every five minutes, so a notification can arrive up to
 - Every active Owner and Admin gets a **Spend alert** notification in the bell. It's titled with the agent or workspace, such as "Spend alert: Concierge", and says, for example, "Spend today reached £52.10. The alert is set at £50.00 a day." A budget share says, for example, "Spend today reached £8.15, 81% of the £10.00 daily budget. The alert is set at 80%."
 - Teams channels in the alert's workspace that hear **Spend alert reached** get a card with the same text. See [Microsoft Teams](/docs/microsoft-teams).
 
-Selecting the notification opens **Settings > Billing and usage** with the alert highlighted.
+Selecting the notification opens **Settings > Usage and spend** with the alert highlighted.
 
 Each alert in the list shows what it watches, the spend so far today or this month (or against the agent's daily budget), when it was last reached, and a status: **Active**, **Reached**, **Paused** or **Agent deleted**. To manage an alert, use these actions:
 
@@ -379,12 +379,6 @@ Each alert in the list shows what it watches, the spend so far today or this mon
 - **Delete** asks for confirmation. Notifications the alert already sent stay in the bell.
 
 Paused alerts, alerts on archived workspaces, and alerts whose agent was deleted never tell. Adding, changing, pausing, resuming and deleting an alert are recorded on the [audit trail](/docs/audit-trail) as `spend_alert.created`, `spend_alert.updated` and `spend_alert.deleted`. The entries name the agent or workspace, never a person.
-
-### Invoices
-
-Owners and Admins see **Invoices** on **Settings > Billing and usage**. Each invoice shows its number, issue date, amount and status: **Issued**, **Paid** or **Void**. Finance emails each invoice to the Owners.
-
-To save a PDF copy of an invoice, click the download button on its row. The file is named `weir-invoice-{number}.pdf`. Weir makes it when you ask, from the invoice record. It holds your organisation's name, the invoice number, issue date and status, one line for the Weir subscription and its period, the total, and the amount due (nothing when the invoice is paid or void). Amounts are in pounds sterling. The emailed invoice remains the document of record.
 
 ## API limits for monitoring tools
 
