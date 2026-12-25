@@ -7,7 +7,9 @@ import { accountFor, EncryptedFileBackend } from './credentials';
 import { withLock } from './lock';
 
 describe('encrypted credentials file', () => {
-  it('round-trips secrets and never writes them in plaintext', async () => {
+  // Every read and write derives the key with scrypt, which is slow on purpose. A busy two-core CI
+  // runner needs more than the default 5 seconds.
+  it('round-trips secrets and never writes them in plaintext', { timeout: 30_000 }, async () => {
     const dir = tempDir();
     const store = new EncryptedFileBackend(dir, 'correct horse battery');
     const account = accountFor('default', 'https://api.weir.example.test');
