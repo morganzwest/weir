@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, expect, type Page, test } from '@playwright/test';
-import { linkFromEmail } from './mailpit';
+import { setUpOrganisation } from './set-up';
 
 // BUILD_PLAN T1.2: the console lives under /[org]/[ws]; another organisation's URL, a foreign
 // workspace and unknown IDs all answer 404 with the prototype's not-found page (SEC-01, D-88).
@@ -38,35 +38,15 @@ async function newPage(browser: Browser, options: Parameters<Browser['newContext
   return context.newPage();
 }
 
-async function signIn(page: Page, email: string) {
-  await page.goto('/sign-in');
-  await hydrated(page);
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-}
-
-/** Signs up, verifies the email, signs in and returns where `/` landed. */
+/** Creates an organisation and returns where its Owner landed. */
 async function createAccount(page: Page, label: string): Promise<Account> {
   const email = `${label}-${unique()}@nqg.example`;
-  await page.goto('/sign-up');
-  await hydrated(page);
-  await page.getByLabel('Full name').fill('Morgan West');
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('checkbox', { name: 'I agree to the' }).check();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Organisation name').fill(`${label} ${unique()}`);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Create organisation' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible(SLOW);
-  const link = await linkFromEmail(email, 'Confirm your email');
-  await page.goto(link.pathname + link.search);
-  await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible(SLOW);
-
-  await signIn(page, email);
-  await expect(page).toHaveURL(OVERVIEW, SLOW);
+  await setUpOrganisation(page, {
+    name: 'Morgan West',
+    email,
+    password: PASSWORD,
+    organisation: `${label} ${unique()}`,
+  });
   // A new Owner sees the setup welcome on Overview first (R4, D-210).
   await expect(
     page.getByRole('heading', {

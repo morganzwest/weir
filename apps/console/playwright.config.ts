@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 import { envOrDotEnv, prepareE2eDatabase, withDatabase } from './e2e/e2e-database';
+import { SETUP_TOKEN } from './e2e/set-up';
 
 /**
  * Playwright for the console (CONVENTIONS §11: E2E and axe in both themes).
@@ -132,12 +133,13 @@ export default defineConfig({
               WEIR_API_URL: apiUrl,
               WEIR_KEK_LOCAL_FILE: kekFile,
               WEIR_MODEL_PROVIDERS: 'fake',
-              // T7.2, D-160: new organisations from the specs' sign-ups do not require two-factor
+              // T7.2, D-160: the specs' new organisations do not require two-factor
               // (two-factor.spec.ts turns it on); passkeys need a host name, not 127.0.0.1, as
               // the WebAuthn relying party, so two-factor.spec.ts uses localhost.
               WEIR_NEW_ORG_REQUIRE_MFA: 'false',
-              // Every spec signs up its own organisation; a real install allows one (ADR 0004).
+              // Every spec sets up its own organisation; a real install allows one (ADR 0004).
               WEIR_ORGANISATIONS: 'many',
+              WEIR_SETUP_TOKEN: SETUP_TOKEN,
               PASSKEY_RP_ID: 'localhost',
               PASSKEY_ORIGINS: `http://localhost:${port}`,
               // T7.10: the stub PMS MCP server listens on 127.0.0.1 (development flag only).

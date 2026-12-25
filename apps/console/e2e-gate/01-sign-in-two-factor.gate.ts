@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { SETUP_PATH } from '../e2e/set-up';
 import {
   DESKTOP,
   expectNoAxeViolations,
   freshTotp,
   hydrated,
-  linkFromEmail,
   literal,
   MOBILE,
   newPage,
@@ -17,7 +17,7 @@ import {
 } from './gate';
 
 // Release gate journey 1 (SPEC §12 item 1, FR-10, D-36, D-137): sign-in with two-factor. A new
-// owner signs up and verifies the email, is sent to set up an authenticator by the organisation's
+// owner opens the installer's set-up link, creates the organisation, is sent to set up an authenticator by the organisation's
 // "Require two-factor" (password, QR and key, first code, recovery codes), signs out, and signs back in with the password and a
 // TOTP code; a wrong code is refused; a recovery code works once. The code screen and the setup
 // steps pass axe in light and dark at 1440 px and 360 px.
@@ -29,25 +29,16 @@ test('journey 1: sign-in with two-factor (TOTP and a recovery code)', async ({ b
   const page = await newPage(browser);
   const email = `gate-2fa-${unique()}@nqg.example`;
 
-  // Sign up and verify the email (FR-01, D-03).
-  await page.goto('/sign-up');
+  // Set up with the installer's link, which signs the owner in (FR-01, ADR 0004).
+  await page.goto(SETUP_PATH);
   await hydrated(page);
   await page.getByLabel('Full name').fill('Riley Gate');
   await page.getByLabel('Work email').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('checkbox', { name: 'I agree to the' }).check();
-  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByLabel('Organisation name').fill(`Gate ${unique()}`);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Create organisation' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible(SLOW);
-  const link = await linkFromEmail(email, 'Confirm your email');
-  await page.goto(link.pathname + link.search);
-  await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible(SLOW);
-  // FR-10, D-36 (T7.2): a new organisation requires two-factor, so the first sign-in goes straight
-  // to set-up and names the organisation; the console stays closed until it is done.
-  await submitSignIn(page, email, PASSWORD);
+  // FR-10, D-36 (T7.2): a new organisation requires two-factor, so set-up leads straight to it
+  // and names the organisation; the console stays closed until it is done.
   await expect(page).toHaveURL(/\/two-factor\/setup\?next=/, SLOW);
   const next = new URL(page.url()).searchParams.get('next') ?? '';
   const [, slug = '', ws = ''] = OVERVIEW.exec(next) ?? [];

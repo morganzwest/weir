@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, expect, type Page, test } from '@playwright/test';
-import { linkFromEmail } from './mailpit';
+import { setUpOrganisation } from './set-up';
 
 // BUILD_PLAN T6.4: the Overview (SPEC FR-05, prototype main-pages.md §1, D-69, D-146). A new
 // organisation's empty workspace shows the onboarding checklist computed from real data; the
@@ -53,22 +53,14 @@ async function signIn(page: Page, email: string, password: string): Promise<stri
 
 async function signUp(page: Page): Promise<string> {
   const email = `overview-${unique()}@nqg.example`;
-  await page.goto('/sign-up');
-  await hydrated(page);
-  await page.getByLabel('Full name').fill('Morgan West');
-  await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await page.getByRole('checkbox', { name: 'I agree to the' }).check();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Organisation name').fill(`Overview ${unique()}`);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('button', { name: 'Create organisation' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible(SLOW);
-  const link = await linkFromEmail(email, 'Confirm your email');
-  await page.goto(link.pathname + link.search);
-  await expect(page.getByRole('heading', { name: 'Email verified' })).toBeVisible(SLOW);
-  return signIn(page, email, PASSWORD);
+  await setUpOrganisation(page, {
+    name: 'Morgan West',
+    email,
+    password: PASSWORD,
+    organisation: `Overview ${unique()}`,
+  });
+  const [, slug = '', ws = ''] = OVERVIEW.exec(new URL(page.url()).pathname) ?? [];
+  return `/${slug}/${ws}`;
 }
 
 function core(args: string[], env: Record<string, string> = {}): string {

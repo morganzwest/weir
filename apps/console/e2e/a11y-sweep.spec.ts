@@ -54,6 +54,8 @@ interface Visit {
 
 const SIGNED_OUT = new Set([
   '/sign-in',
+  '/setup',
+  // Only redirects to /setup.
   '/sign-up',
   '/forgot-password',
   '/reset-password',
