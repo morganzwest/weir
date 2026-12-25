@@ -6,7 +6,7 @@
  * once a release with install.sh is out: the bar at the top, the home page, the Install page and
  * the questions change together.
  */
-export const INSTALLER_LIVE: boolean = false;
+export const INSTALLER_LIVE: boolean = true;
 
 /** Served by the /install.sh redirect in next.config.ts, which points at the latest release. */
 export const INSTALL_COMMAND = 'curl -fsSL https://weir.morganwest.me/install.sh | sudo sh';

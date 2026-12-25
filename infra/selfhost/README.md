@@ -2,7 +2,7 @@
 
 Everything runs on one Linux server with Docker. All features are free; there are no licence keys.
 
-> **Early preview.** The command below works once the first version is published.
+> **Early preview.** Weir is new. Keep backups away from the server, and try it before you depend on it.
 
 ## What you need
 

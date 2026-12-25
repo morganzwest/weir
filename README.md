@@ -24,8 +24,8 @@ Run AI agents and workflows on your own server, with every action checked, appro
 </picture>
 
 > [!NOTE]
-> **Early preview.** You can read the code and run it from source today. The one-command installer and
-> ready-made images are still being built, so do not rely on Weir in production yet.
+> **Early preview.** Weir installs with one command, from ready-made images, and updates itself with a
+> backup first. It is still new: keep your own backups, and try it before you depend on it.
 
 ## Why Weir
 
@@ -69,6 +69,19 @@ and a public API. **Sign-in** covers passwords, passkeys, two-factor, SAML singl
 
 ## Get started
 
+On a fresh Ubuntu or Debian server with 8 GB of memory:
+
+```sh
+curl -fsSL https://weir.morganwest.me/install.sh | sudo sh
+```
+
+It checks the server, asks for your domain, creates every password and prints a link to create the
+first account. Add `-s -- --local` after `sudo sh` to try it without a domain, and run
+`sudo weirctl update` to move to a new version. Requirements, backups and every option are in the
+[self-hosting guide](infra/selfhost/README.md).
+
+### Run it from source
+
 You need Node.js 22, pnpm, OpenSSL and Docker with Compose v2.
 
 ```sh
@@ -94,6 +107,7 @@ Open http://127.0.0.1:3000 and sign in as `morgan.west@nqg.example` with the pas
 
 | Guide | What is inside |
 |---|---|
+| [Self-hosting](infra/selfhost/README.md) | Install, update, back up and restore on your own server |
 | [Development](docs/DEVELOPMENT.md) | Commands, repository map and how the pieces fit |
 | [Specification](SPEC.md) | What the system does, requirement by requirement |
 | [Architecture decisions](docs/adr) | The big choices and why |
