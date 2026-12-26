@@ -118,8 +118,8 @@ check "the nightly timer is on" systemctl is-active --quiet weir-backup.timer
 check "a nightly backup runs from systemd" systemctl start weir-backup.service
 check "it leaves a backup" test "$(find /opt/weir/backups -name 'weir-*-nightly.tar' | wc -l)" = 1
 start_stores >/dev/null
-check "a wrong secret key is not connected" not connect_s3 wrong-secret
-check "it says why" grep -q "signature" "${LOG}"
+refused_with_reason() { local said; if said="$(connect_s3 wrong-secret 2>&1)"; then return 1; fi; printf '%s\n' "${said}"; grep -q signature <<<"${said}"; }
+check "a wrong secret key is not connected, and it says why" refused_with_reason
 check "connecting S3 storage" connect_s3
 check "the store holds nothing readable" not docker exec weir-test-s3 grep -rqaE 'PGDMP|WEIR_VERSION|selfhost_test' /store
 sql 'insert into selfhost_test values (42)' >/dev/null
