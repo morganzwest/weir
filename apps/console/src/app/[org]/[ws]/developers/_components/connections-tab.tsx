@@ -96,6 +96,7 @@ import { textMatches } from '../../../../../lib/browse';
 import { mcpConnectionEntry } from '../../../../../lib/developers/browse-entries';
 import type { TenantParams } from '../../../../../server/tenant-context';
 import { ConfirmDialog } from '../../contracts/_components/confirm-dialog';
+import { focusFirstInvalid } from './integration-form';
 import { ToolPoliciesSheet } from './tool-policies-sheet';
 import { policySummary } from './tool-policy-form';
 
@@ -190,13 +191,6 @@ function hints(tool: McpToolView): string[] {
   if (tool.annotations.destructiveHint) out.push('Destructive');
   if (tool.annotations.idempotentHint) out.push('Idempotent');
   return out;
-}
-
-/** Moves focus to the first invalid field of a form after its errors render. */
-function focusFirstInvalid(formId: string) {
-  requestAnimationFrame(() => {
-    document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  });
 }
 
 type ToolChange = { enabled?: boolean; riskOverride?: Risk | null; requireApproval?: boolean };

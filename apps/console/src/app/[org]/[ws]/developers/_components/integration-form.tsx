@@ -19,11 +19,20 @@ export function FieldError({ id, message }: { id: string; message: string | unde
   );
 }
 
+/** Frames to wait for the errors to render: React may commit them after the next frame. */
+const FOCUS_FRAMES = 30;
+
 /** Moves focus to the first invalid field of a form after its errors render. */
 export function focusFirstInvalid(formId: string) {
-  requestAnimationFrame(() => {
-    document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  });
+  let left = FOCUS_FRAMES;
+  const attempt = () => {
+    const field = document
+      .getElementById(formId)
+      ?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
+    if (field) field.focus();
+    else if (left-- > 0) requestAnimationFrame(attempt);
+  };
+  requestAnimationFrame(attempt);
 }
 
 /** `errors` without `name`, or the same object when it had none (for clearing on edit). */
