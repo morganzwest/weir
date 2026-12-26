@@ -99,6 +99,7 @@ jobs:
 
       # The published version, installed the way people install it, then updated to this one with its
       # data (weirctl update). The first version of all has nothing to update from.
+      # The step before leaves the machine without Weir, so there is nothing to uninstall here.
       - name: Upgrade from the version before
         run: |
           set -euo pipefail
@@ -107,7 +108,6 @@ jobs:
             echo "::notice::no published version to upgrade from"
             exit 0
           fi
-          sudo weirctl uninstall --delete-data --confirm localhost
           sudo WEIR_TEST_THROWAWAY=1 WEIR_RELEASE_URL="$releases" UPDATE_RELEASE_URL=http://127.0.0.1:8099 \
             bash infra/scripts/tests/selfhost-install-test.sh
 
