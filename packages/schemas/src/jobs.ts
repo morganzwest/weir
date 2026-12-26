@@ -47,6 +47,9 @@ export const QUEUE_NAMES = {
   spendAlertsCheckOrg: 'spend_alerts.check_org',
   // D-276: the guest's line and HubSpot's assignment and comment of one hand-off.
   handoffDeliver: 'handoff.deliver',
+  // ADR 0006: whether the backups of a self-hosted install work, and the emails about it.
+  backupsCheck: 'backups.check',
+  backupsEmail: 'backups.email',
 } as const;
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
 
@@ -536,5 +539,23 @@ export const QUEUE_DEFINITIONS: readonly QueueDefinition[] = [
     retryDelayMaxSeconds: 600,
     expireInSeconds: 120,
     notify: true,
+  },
+  // ADR 0006: reads the status file weirctl writes. The next tick is the retry.
+  {
+    name: QUEUE_NAMES.backupsCheck,
+    retryLimit: 0,
+    retryDelaySeconds: 0,
+    retryBackoff: false,
+    retryDelayMaxSeconds: 0,
+    expireInSeconds: 60,
+  },
+  // ADR 0006: one email to one Owner or Admin, retried for hours: nothing repeats it later.
+  {
+    name: QUEUE_NAMES.backupsEmail,
+    retryLimit: 10,
+    retryDelaySeconds: 30,
+    retryBackoff: true,
+    retryDelayMaxSeconds: 3600,
+    expireInSeconds: 60,
   },
 ];

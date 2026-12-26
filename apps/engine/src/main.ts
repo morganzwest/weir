@@ -28,6 +28,7 @@ import {
 import { initTelemetry } from '@weir/telemetry';
 import { PgBoss } from 'pg-boss';
 import { registerAlertsWorker } from './alerts-worker';
+import { registerBackupsWorker } from './backups-worker';
 import { loadConfig } from './config';
 import { createEngine } from './engine';
 import { close, createHealthServer, listen } from './health-server';
@@ -140,6 +141,8 @@ const engine = createEngine({
     await registerMcpSyncWorker(boss, { logger });
     // notification.email and notification.push (D-281, D-282): personal approval alerts.
     await registerAlertsWorker(boss, { clock: systemClock, logger, consoleUrl });
+    // backups.check and backups.email (ADR 0006): whether the server's own backups still work.
+    await registerBackupsWorker(boss, { clock: systemClock, logger });
     // knowledge.sync and knowledge.sync_source (D-250): SharePoint knowledge sources.
     await registerKnowledgeSyncWorker(boss, { clock: systemClock, logger });
     // handoff.deliver (D-276): the guest's line and the HubSpot assignment and comment.

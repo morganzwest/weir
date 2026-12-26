@@ -25,6 +25,7 @@ import {
   listStripeConnections,
   listTeamsTargets,
   listWorkspaceCards,
+  readBackupStatus,
 } from '@weir/core';
 import { parseSpendView } from '@weir/schemas';
 import type { Metadata } from 'next';
@@ -48,6 +49,7 @@ import { publicApiUrl } from '../../../../../server/public-api-url';
 import { getTenantContext } from '../../../../../server/tenant-context';
 import { RailLayout } from '../../_components/rail-layout';
 import { HandoffsTab, IntegrationsTab } from '../../developers/_components/integrations-tab';
+import { BackupsCard } from './backups-card';
 import { CoversSection } from './covers-section';
 import { DecisionEnginesSection } from './decision-engines';
 import { GeneralTab } from './general-tab';
@@ -132,16 +134,28 @@ export default async function SettingsPage({
         />
       );
       break;
-    case 'general':
+    case 'general': {
+      // ADR 0006: only on a server whose backups weirctl makes, for Owners and Admins.
+      const canEdit = can(ctx, 'org:update');
+      const [general, backups] = await Promise.all([
+        getOrgGeneral(ctx),
+        canEdit ? readBackupStatus() : null,
+      ]);
       body = (
-        <GeneralTab
-          params={tenantParams}
-          initial={await getOrgGeneral(ctx)}
-          canEdit={can(ctx, 'org:update')}
-          dataRegion={dataRegion()}
-        />
+        <div className="space-y-6">
+          <GeneralTab
+            params={tenantParams}
+            initial={general}
+            canEdit={canEdit}
+            dataRegion={dataRegion()}
+          />
+          {backups ? (
+            <BackupsCard status={backups} timeZone={general.timeZone} now={new Date()} />
+          ) : null}
+        </div>
       );
       break;
+    }
     case 'workspaces':
       body = (
         <WorkspacesTab

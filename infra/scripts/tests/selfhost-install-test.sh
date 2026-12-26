@@ -57,6 +57,15 @@ run_code() {
     }).then(async (r) => { const t = await r.text(); console.log(r.status, t); process.exit(t.includes("\"value\":42") ? 0 : 1); });
   ' </dev/null)
 }
+# The console and the engine can read how the backups went. $1 is a condition on the status, s.
+apps_are_told() {
+  local app
+  for app in web engine; do
+    (cd /opt/weir && docker compose exec -T "${app}" /nodejs/bin/node -e "
+      const s = JSON.parse(require('fs').readFileSync(process.env.WEIR_BACKUP_STATUS_FILE, 'utf8'));
+      console.log(JSON.stringify(s)); process.exit($1 ? 0 : 1)" </dev/null) || return 1
+  done
+}
 # Versity Gateway (Apache-2.0), an S3-compatible store that keeps each object as a file.
 STORE_IMAGE=versity/versitygw@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
 start_stores() {
@@ -92,6 +101,7 @@ marker() { [[ "$(sql "select to_regclass('public.selfhost_test') is not null")" 
 check "the installer succeeds" install_weir "$@"
 check "it is quick to look healthy" weirctl status
 check "doctor finds no problem" weirctl doctor
+check "the console and the engine know there is no backup yet" apps_are_told 's.nightly && s.local.since && !s.local.okAt'
 check "the console answers" curl -fsS "$(value WEIR_CONSOLE_URL)/health"
 check "the api answers" curl -fsS "$(value WEIR_PUBLIC_API_URL)/health"
 check "the database is migrated" test "$(sql 'select count(*) > 50 from pg_tables')" = t
@@ -132,9 +142,11 @@ docker stop weir-test-s3 >/dev/null
 check "a store that is down does not stop the backup here" not env WEIR_COPY_LIMIT_S=20 weirctl nightly-backup
 check "the backup here is made all the same" test "$(find /opt/weir/backups -name 'weir-*-nightly.tar' | wc -l)" = 3
 check "doctor reports it" not weirctl doctor
+check "the console and the engine are told" apps_are_told 's.offServer.failedAt && !s.local.failedAt'
 docker start weir-test-s3 >/dev/null
 check "the next backup clears it" weirctl backup
 check "doctor is content again" weirctl doctor
+check "the console and the engine are told that it works" apps_are_told 's.offServer.okAt && !s.offServer.failedAt'
 
 check "SFTP shows its key and is refused until it is allowed" not connect_sftp
 allow_ssh_key

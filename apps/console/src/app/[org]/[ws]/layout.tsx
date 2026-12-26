@@ -13,7 +13,9 @@ import {
   getNotificationMenu,
   listMemberOrganisations,
   listOrganisationWorkspaces,
+  readBackupStatus,
 } from '@weir/core';
+import { backupProblems } from '@weir/schemas';
 import { cookies, headers } from 'next/headers';
 import { Suspense } from 'react';
 import { ConversationDrawerHost } from '../../../components/conversation/conversation-drawer';
@@ -21,6 +23,7 @@ import { LiveProvider } from '../../../components/live/live-provider';
 import { QueryProvider } from '../../../components/live/query-provider';
 import { ShadowSheetHost } from '../../../components/shadow/shadow-sheet';
 import { AppShell } from '../../../components/shell/app-shell';
+import { BackupNotice } from '../../../components/shell/backup-notice';
 import type { ShellData } from '../../../components/shell/shell-data';
 import { workspaceBase } from '../../../lib/console-nav';
 import { isApplePlatform, parseSidebarCookie, SIDEBAR_COOKIE } from '../../../lib/shell-prefs';
@@ -46,6 +49,7 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
     openHandoffs,
     failedRuns,
     notifications,
+    backups,
   ] = await Promise.all([
     listMemberOrganisations({ id: ctx.user.id, name: ctx.user.name }),
     listOrganisationWorkspaces(ctx.tenant),
@@ -61,6 +65,8 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
     readRuns ? countRecentFailedRuns(ctx) : Promise.resolve(undefined),
     // The bell degrades to a client fetch rather than failing the whole console.
     getNotificationMenu(ctx).catch(() => undefined),
+    // ADR 0006: null unless weirctl makes this server's backups.
+    can(ctx, 'org:update') ? readBackupStatus() : null,
   ]);
 
   const data: ShellData = {
@@ -103,6 +109,12 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
           data={data}
           initialCollapsed={parseSidebarCookie(cookieStore.get(SIDEBAR_COOKIE)?.value)}
         >
+          {backups ? (
+            <BackupNotice
+              problems={backupProblems(backups, new Date())}
+              timeZone={ctx.org.timeZone}
+            />
+          ) : null}
           {children}
         </AppShell>
         {readConversations ? (

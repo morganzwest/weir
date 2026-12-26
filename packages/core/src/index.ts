@@ -934,6 +934,12 @@ export {
 } from './scim/tokens';
 export { type PaletteSearchResults, searchPalette } from './search/palette';
 export {
+  type BackupCheckOutcome,
+  checkOrgBackups,
+  deliverBackupEmail,
+  readBackupStatus,
+} from './settings/backups';
+export {
   archiveWorkspace,
   createWorkspace,
   getMonthlyUsage,

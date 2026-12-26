@@ -78,6 +78,9 @@ const NOT_CALLER_SCOPED: Record<string, string> = {
   spendAlertTargets: 'spend_alerts.check worker (D-284)',
   checkOrgSpendAlerts:
     'spend_alerts.check_org worker, for an organisation spendAlertTargets listed',
+  readBackupStatus: 'reads the server’s backup status file, no tenant data (ADR 0006)',
+  checkOrgBackups: 'backups.check worker (ADR 0006)',
+  deliverBackupEmail: 'backups.email worker, for a job checkOrgBackups queued (ADR 0006)',
   sweepRetention: 'retention worker',
   sweepWorkspace: 'retention worker',
   retentionSweepTargets: 'retention worker',

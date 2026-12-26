@@ -5,6 +5,7 @@
 #   app.env    yours: email (SMTP) and other optional settings, passed to web, api and engine
 #   kek/kek    the encryption key for saved connections. Written once and never replaced
 #   data/      the database; backups/ holds what `weirctl backup` writes
+#   status/    how the last backups went, for the console and its emails. No secrets
 #   storage/   the address and secrets of the storage backups are copied to, if you connected one
 # `weirctl update` replaces this file. Put your own changes in docker-compose.override.yml.
 #
@@ -53,6 +54,11 @@ x-app-env-file: &app-env-file
 x-kek-volumes: &kek-volumes
   - ./kek:/run/weir-kek:ro
 
+# For the console and the engine, which warn when backups stop (ADR 0006 section 7).
+x-kek-and-status-volumes: &kek-and-status-volumes
+  - ./kek:/run/weir-kek:ro
+  - ./status:/run/weir-status:ro
+
 services:
   caddy:
     image: caddy:2.11.9-alpine
@@ -98,7 +104,8 @@ services:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run weirctl install}
       # The one-time set-up link's token (SH2.2). Only the console gets it.
       WEIR_SETUP_TOKEN: ${WEIR_SETUP_TOKEN:-}
-    volumes: *kek-volumes
+      WEIR_BACKUP_STATUS_FILE: /run/weir-status/backups.json
+    volumes: *kek-and-status-volumes
     networks: [edge, internal, egress]
     depends_on:
       postgres:
@@ -153,7 +160,8 @@ services:
       ENGINE_CALLBACK_URL: http://engine:3003/v1/capability/fetch
       # Signs the tokens code steps call back with; never given to the sandbox.
       ENGINE_CAPABILITY_SECRET: ${ENGINE_CAPABILITY_SECRET:?run weirctl install}
-    volumes: *kek-volumes
+      WEIR_BACKUP_STATUS_FILE: /run/weir-status/backups.json
+    volumes: *kek-and-status-volumes
     stop_grace_period: 60s
     networks: [internal, sandbox_net, egress]
     depends_on:

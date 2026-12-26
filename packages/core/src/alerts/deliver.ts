@@ -236,7 +236,7 @@ export async function deliverAlertEmail(
  * address, and the span and the job record keep the message, so only the reply code survives
  * (golden rule 8, D-281).
  */
-function smtpFailure(error: unknown): Error {
+export function smtpFailure(error: unknown): Error {
   const responseCode =
     error && typeof error === 'object' && 'responseCode' in error ? error.responseCode : null;
   const code = typeof responseCode === 'number' ? ` (SMTP ${responseCode})` : '';

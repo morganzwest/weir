@@ -347,6 +347,7 @@ check "the replaced key is kept" grep -rqx "WEIR_KEK=${own_key}" "${WEIR_DIR}/ke
 state() { sed -n "s/^$1=//p" "${WEIR_DIR}/backups/state.env"; }
 age_state() { sed -i "s/^$1=.*/$1=$(($(date +%s) - $2 * 3600))/" "${WEIR_DIR}/backups/state.env"; }
 nightly_files() { find "${WEIR_DIR}/backups" -name 'weir-*-nightly.tar' | sort; }
+reported() { jq -r "$1" "${WEIR_DIR}/status/backups.json"; } # what the console and the engine are told
 leftovers() { find "${WEIR_DIR}/backups" -mindepth 1 -name '.*' | grep .; }
 
 new_host nightly
@@ -354,6 +355,8 @@ install_weir --local >/dev/null 2>&1
 check "installing turns nightly backups on" called "systemctl enable --quiet --now weir-backup.timer"
 check "the timer runs weirctl" grep -qx "ExecStart=${WEIR_DIR}/weirctl nightly-backup" "${WEIR_SYSTEMD_DIR}/weir-backup.service"
 check "a missed night is made up" grep -qx "Persistent=true" "${WEIR_SYSTEMD_DIR}/weir-backup.timer"
+check "the apps can read the backup status, and nobody else" test "$(stat -c '%a %u:%g' "${WEIR_DIR}/status/backups.json") $(stat -c '%u:%g' "${WEIR_DIR}/status")" = "640 0:65532 0:65532"
+check "a new install reports no backup and no failure" test "$(reported '[.format, .nightly, .local.okAt, .local.failedAt, .offServer, (.local.since | type)] | tostring')" = '[1,true,null,null,null,"number"]'
 expect_ok "a new install has nothing to complain about" weirctl doctor
 check "doctor says backups are only on this server" output_has "backups are only on this server"
 expect_ok "a backup by hand" weirctl backup
@@ -361,13 +364,17 @@ by_hand="$(find "${WEIR_DIR}/backups" -name 'weir-*.tar')"
 touch "${WEIR_DIR}/backups/weir-20200101T000000Z-v0.9.0-before-update.tar"
 for day in 1 2 3 4 5 6 7 8 9; do touch "${WEIR_DIR}/backups/weir-2020010${day}T021500Z-v1.0.0-nightly.tar"; done
 FAIL_DUMP=true expect_error "a failed nightly backup says so" "not every backup was made" weirctl nightly-backup
+check "the failure is reported to the console" test "$(reported '[(.local.failedAt | type), .local.reason] | tostring')" = '["number","the database could not be saved"]'
+sed -i 's/^LOCAL_FAILED_AT=.*/LOCAL_FAILED_AT=1000/' "${WEIR_DIR}/backups/state.env"
 check "a failed backup cleans nothing up" test "$(nightly_files | wc -l)" = 9
 expect_error "doctor reports the failure" "the last backup failed: the database could not be saved" weirctl doctor
 expect_ok "status still works" weirctl status
 check "status reports the failure" output_has "the last backup failed"
 WEIR_DISK_RESERVE_MB=999999999 expect_error "a backup never fills the disk" "not enough free disk space" weirctl nightly-backup
 DATABASE_DOWN=true expect_error "a database that is down is reported" "the database did not answer" weirctl nightly-backup
+check "a failure that goes on keeps its first day" test "$(reported '[.local.failedAt, .local.reason] | tostring')" = '[1000,"the database did not answer"]'
 expect_ok "a nightly backup succeeds" weirctl nightly-backup
+check "success is reported to the console" test "$(reported '[(.local.okAt | type), .local.failedAt, .local.reason] | tostring')" = '["number",null,null]'
 check "the newest seven nightly backups are kept" test "$(nightly_files | wc -l) $(nightly_files | head -1 | grep -c 20200104)" = "7 1"
 check "other backups are never cleaned up" test -f "${by_hand}" -a -f "${WEIR_DIR}/backups/weir-20200101T000000Z-v0.9.0-before-update.tar"
 check "no half-made files are left" not leftovers
@@ -378,6 +385,7 @@ expect_error "doctor notices that backups stopped" "no backup has been made for 
 rm "${WEIR_SYSTEMD_DIR}/on"
 expect_ok "turning the timer off is respected" weirctl doctor
 check "doctor says that it is off" output_has "nightly backups are off"
+check "the console is told that it is off" test "$(reported .nightly)" = false
 WEIR_SYSTEMD_RUN=/nowhere expect_error "without systemd, doctor gives the cron line" "15 2 * * * ${WEIR_DIR}/weirctl nightly-backup" weirctl doctor
 
 # --- Off-server copies ----------------------------------------------------------------------------
@@ -400,6 +408,7 @@ BACKUP_S3_SECRET_KEY="a'b" expect_error "a strange secret is refused" "not valid
 DUMP="the data" expect_ok "connecting storage" weirctl backup connect
 check "it makes the first copy" grep -rqx "the data" "${WORK}/store"
 check "it says to save the keys" output_has "weirctl backup --keys"
+check "the console is told where the copies go" test "$(reported '[.offServer.storage, (.offServer.okAt | type), .offServer.failedAt] | tostring')" = '["bucket my-backups at s3.test","number",null]'
 check "the storage settings are private" test "$(stat -c '%a' "${WEIR_DIR}/storage/storage.env") $(stat -c '%a' "${WEIR_DIR}/storage")" = "600 700"
 password="$(value WEIR_BACKUP_PASSWORD)"
 check "no storage secret is printed or put on a command line" not grep -qF -e 'secret/key+1' -e "${password}" "${CALLS}" "${WORK}/out.log"
@@ -409,6 +418,8 @@ model="$(cd "${WEIR_DIR}" && WEIR_STORAGE_FILE="${WEIR_DIR}/storage/storage.env"
 check "the restic container reads the secrets as they were typed" test "$(jq -r '.services.restic.environment.AWS_SECRET_ACCESS_KEY' <<<"${model}")" = 'secret/key+1'
 check "the restic container cannot reach Postgres" test "$(jq -c '.services.restic.networks | keys' <<<"${model}")" = '["egress"]'
 check "the restic container is locked down" test "$(jq -c '.services.restic | [.read_only, .cap_drop, .security_opt, .privileged, .ports]' <<<"${model}")" = '[true,["ALL"],["no-new-privileges:true"],null,null]'
+check "the status holds no secret" not grep -qF -e 'secret/key+1' -e access-key-1 -e "${password}" "${WEIR_DIR}/status/backups.json"
+check "only the console and the engine read the status" test "$(jq -r '[.services | to_entries[] | select(any(.value.volumes[]?; .target == "/run/weir-status" and .read_only)) | .key] | sort | join(",")' <<<"${model}")" = engine,web
 check "no other service gets the storage secrets" test "$(jq -r '[.services | to_entries[] | select(.value.environment.RESTIC_PASSWORD) | .key] | join(",")' <<<"${model}")" = restic
 expect_ok "doctor with storage" weirctl doctor
 check "doctor asks for the keys to be saved" output_has "you have not saved this server's keys"
@@ -418,6 +429,7 @@ check "the keys file does not hold the storage's access key" not grep -qF -e acc
 expect_ok "doctor after saving the keys" weirctl doctor
 check "doctor no longer asks" not output_has "you have not saved"
 FAIL_COPY=true expect_error "a copy that fails is reported" "the off-server copy failed" weirctl nightly-backup
+check "the console is told which copy failed" test "$(reported '[.local.failedAt, (.offServer.failedAt | type), .offServer.reason] | tostring')" = '[null,"number","the storage did not answer or refused the copy"]'
 check "the backup on this server is still made" test "$(nightly_files | wc -l) $(state LOCAL_ERROR)" = "1 "
 expect_error "doctor reports the failed copy" "the last off-server copy failed: the storage did not answer" weirctl doctor
 FAIL_DUMP=true expect_error "a failed dump sends nothing" "not every backup was made" weirctl nightly-backup
@@ -456,6 +468,7 @@ export BACKUP_S3_ENDPOINT=https://s3.test BACKUP_S3_BUCKET=my-backups
 expect_ok "it can go on with the same storage" weirctl backup connect
 check "it finds the earlier copies" output_has "found Weir backups there already"
 expect_ok "disconnecting" weirctl backup disconnect --yes
+check "the console is told that nothing is connected" test "$(reported .offServer)" = null
 check "disconnecting forgets the secrets" not grep -rqF 'secret/key+1' "${WEIR_DIR}"
 check "disconnecting keeps the copies" grep -rqx "newer data" "${WORK}/store"
 expect_ok "uninstalling" weirctl uninstall --yes

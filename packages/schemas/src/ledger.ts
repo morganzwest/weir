@@ -143,6 +143,9 @@ const LATER_TYPES = [
   'agent.draft_discarded',
   // D-323: a shadow batch started (IDs and counts only).
   'agent.shadow_batch_started',
+  // ADR 0006: the backups of this install stopped working, and work again.
+  'backup.failed',
+  'backup.recovered',
 ] as const;
 
 /** Every ledger entry type the application may write (SPEC §6.6 plus D-09 and later addenda). */

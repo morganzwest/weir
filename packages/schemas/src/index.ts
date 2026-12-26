@@ -350,6 +350,8 @@ export {
   twoFactorPasswordSchema,
   twoFactorVerifySchema,
 } from './auth';
+// ADR 0006: how the backups of a self-hosted install went.
+export * from './backup-status';
 export {
   CONNECTION_KINDS,
   CONNECTION_LIMITS,

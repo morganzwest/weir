@@ -24,8 +24,8 @@ describe('ledger entry types', () => {
     // decision_engine.enabled and decision_engine.disabled, D-309 decision_engine.key_set and
     // decision_engine.updated, D-320 agent.shadow_ran and agent.shadow_verdict_changed, D-322
     // agent.draft_saved, agent.draft_published and agent.draft_discarded, D-323
-    // agent.shadow_batch_started.
-    expect(LEDGER_ENTRY_TYPES).toHaveLength(106);
+    // agent.shadow_batch_started, ADR 0006 backup.failed and backup.recovered.
+    expect(LEDGER_ENTRY_TYPES).toHaveLength(108);
     expect(new Set(LEDGER_ENTRY_TYPES).size).toBe(LEDGER_ENTRY_TYPES.length);
     for (const type of [
       'decision_engine.key_set',

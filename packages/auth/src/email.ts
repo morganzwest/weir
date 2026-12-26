@@ -48,6 +48,8 @@ interface Paragraph {
   href?: string;
   /** The button's label, such as "Verify email". */
   action?: string;
+  /** Text to type exactly, such as a command. */
+  code?: boolean;
 }
 
 // Weir brand (D-204, D-AUTH): Carbon, Fog and Lime, the wordmark drawn in HTML (no images, so
@@ -76,6 +78,9 @@ const WORDMARK = [
 ].join('');
 
 function paragraphHtml(p: Paragraph): string {
+  if (p.code) {
+    return `<p style="margin:0 0 16px"><code style="font-family:'Space Mono',Consolas,Menlo,monospace;font-size:14px">${escapeHtml(p.text)}</code></p>`;
+  }
   if (!p.href) return `<p style="margin:0 0 16px">${escapeHtml(p.text)}</p>`;
   const href = escapeHtml(p.href);
   return [
@@ -205,5 +210,19 @@ export function approvalAlertEmail(input: {
     {
       text: 'You get these emails because you turned them on in Profile, Notifications. Turn them off there at any time.',
     },
+  ]);
+}
+
+/** ADR 0006: the backups of this install stopped working, or work again. No secret or address. */
+export function backupAlertEmail(input: {
+  to: string;
+  subject: string;
+  paragraphs: readonly string[];
+  /** A command to run on the server, shown last. */
+  command: string | null;
+}): EmailMessage {
+  return render(input.to, input.subject, [
+    ...input.paragraphs.map((text) => ({ text })),
+    ...(input.command ? [{ text: input.command, code: true }] : []),
   ]);
 }

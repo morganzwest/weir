@@ -149,7 +149,10 @@ sudo weirctl backup --keys /root/weir-keys.env
 - A backup never contains the keys, and the keys file does not contain the access key of your storage, so
   one leaked file does not reveal your secrets.
 
-`weirctl status` and `weirctl doctor` warn when a backup failed or is more than 26 hours old.
+`weirctl status` and `weirctl doctor` warn when a backup failed or is more than 26 hours old. Owners and
+Admins also see it in Weir, on every page and under Settings, General. If you set up email, they get one
+message when backups stop and one when they work again. A server that is down cannot warn anyone; for that,
+have a monitor somewhere else watch `https://app.<your domain>/health`.
 
 #### Restore on another server
 

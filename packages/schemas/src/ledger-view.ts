@@ -141,6 +141,8 @@ export const LEDGER_TYPE_GROUPS = [
       'spend_alert.created',
       'spend_alert.updated',
       'spend_alert.deleted',
+      'backup.failed',
+      'backup.recovered',
     ],
   },
   {

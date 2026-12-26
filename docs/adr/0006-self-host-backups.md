@@ -4,8 +4,9 @@
 - **Date:** 2026-12-26
 - **Requirements:** NFR-05 (backups), NFR-06 (availability), SEC-03 (secrets at rest), FR-95 (redaction), FR-96 (retention)
 - **Builds on:** ADR 0001 (egress), ADR 0005 section 6 (one-file backups, keys kept apart)
-- **Implemented in:** `infra/selfhost/`, `infra/scripts/tests/selfhost-*.sh`. The console and email
-  warnings of section 7 are still to be built
+- **Implemented in:** `infra/selfhost/`, `infra/scripts/tests/selfhost-*.sh`,
+  `packages/schemas/src/backup-status.ts`, `packages/core/src/settings/backups.ts`,
+  `apps/engine/src/backups-worker.ts`
 
 ## Context
 
@@ -148,9 +149,22 @@ same folder: they would share the 35 days.
 ## 7. Knowing when it stops
 
 `status` and `doctor` show the age and result of the last local and off-server backup, and warn after a
-failure or after 26 hours. Nobody runs those commands daily, so Admins are also told in the console and by
-email. `weirctl` writes a small status file without secrets, mounted read-only into the console and the
-engine. The console part needs an approved mock-up first.
+failure or after 26 hours. Nobody runs those commands daily, so Owners and Admins are also told in the
+console and by email.
+
+- **One source.** `weirctl` writes `/opt/weir/status/backups.json`: times, a short fixed reason and the
+  name of the storage, never a secret. It has a folder of its own because the backups folder is closed to
+  the apps. It is mounted read-only into the console and the engine, and exists on no other profile, where
+  nothing is shown.
+- **Console.** A card on Settings, General, and a red notice on every page until a backup works again.
+  There are no buttons: the console cannot start a backup or change storage, because that would need
+  control of the server.
+- **Email.** The engine checks every 15 minutes. One email when something new stops working, one when
+  everything works again, no daily repeats. Without SMTP it does not check, so people are told once email
+  is set up.
+- **What was already told** is the last `backup.failed` or `backup.recovered` entry in the ledger of the
+  primary workspace. A table would be one more thing to migrate and isolate, and memory would repeat the
+  email after every restart. These two entry types are an addition to SPEC §6.6.
 
 A server that is completely down cannot send a warning. That needs a monitor somewhere else.
 

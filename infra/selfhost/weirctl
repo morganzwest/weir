@@ -35,6 +35,7 @@ readonly DISK_RESERVE_MB="${WEIR_DISK_RESERVE_MB:-2048}" # a backup never fills 
 readonly SYSTEMD_DIR="${WEIR_SYSTEMD_DIR:-/etc/systemd/system}"
 readonly STATE_FILE=backups/state.env
 readonly STORAGE_FILE=storage/storage.env
+readonly STATUS_FILE=status/backups.json # read by the console and the engine
 # Files a release owns, relative to WEIR_DIR. Everything else there belongs to this server.
 readonly MANAGED_FILES=(
   docker-compose.yml
@@ -441,6 +442,7 @@ install_files() { # install_files <bundle dir>
   local file mode
   install -d -m 0755 "${WEIR_DIR}" "${WEIR_DIR}/caddy"
   install -d -m 0700 "${WEIR_DIR}/backups"
+  prepare_status
   install -d -m 0755 "${WEIR_DIR}/data" "${WEIR_DIR}/data/postgres"
   for file in "${MANAGED_FILES[@]}"; do
     [[ -f "$1/${file}" ]] || die "the release bundle has no ${file}"
@@ -685,6 +687,7 @@ A new key could not read the secrets saved in it. Put your copy of the key back.
   ok "all services running"
   printf '%s\n' "${NEW_VERSION}" | write_atomic "${WEIR_DIR}/VERSION" 0644
   enable_nightly
+  publish_status
 
   if [[ "${local_mode}" == false ]]; then
     say "  waiting for the HTTPS certificate (up to two minutes)"
@@ -859,8 +862,41 @@ readonly UNFINISHED="it did not finish"
 # record <LOCAL or OFF_SERVER> <reason it failed, or nothing>
 record() {
   state_set "$1_ERROR" "$2"
-  [[ -n "$2" ]] || state_set "$1_OK_AT" "$(date +%s)"
+  if [[ -z "$2" ]]; then
+    state_set "$1_OK_AT" "$(date +%s)"
+    state_set "$1_FAILED_AT" ""
+  elif [[ -z "$(state "$1_FAILED_AT")" ]]; then
+    state_set "$1_FAILED_AT" "$(date +%s)"
+  fi
+  publish_status
 }
+
+# The same for the console and the engine, which warn Owners and Admins: they cannot read the backups
+# folder. New files take the group of the folder, the one the apps run as.
+prepare_status() { install -d -m 0750 -o root -g "${APP_UID}" "${WEIR_DIR}/status" && chmod g+s "${WEIR_DIR}/status"; }
+json_text() { if [[ -n "$1" ]]; then printf '"%s"' "$(tr -d '"\\[:cntrl:]' <<<"$1")"; else printf null; fi; }
+json_part() { # json_part <LOCAL or OFF_SERVER> <since when backups are expected>
+  local failed reason=""
+  failed="$(state "$1_FAILED_AT")"
+  [[ -z "${failed}" ]] || reason="$(state "$1_ERROR")"
+  printf '"okAt":%s,"failedAt":%s,"reason":%s,"since":%s' \
+    "$(json_number "$(state "$1_OK_AT")")" "$(json_number "${failed}")" "$(json_text "${reason}")" "$(json_number "$2")"
+}
+json_number() { if [[ "$1" =~ ^[0-9]+$ ]]; then printf '%s' "$1"; else printf null; fi; }
+publish_status() {
+  local nightly=true off_server=null since
+  since="$(state NIGHTLY_SINCE)"
+  nightly_expected || nightly=false
+  if storage_connected; then
+    off_server="{$(json_part OFF_SERVER "$(newest "${since}" "$(state CONNECTED_AT)")"),\"storage\":$(json_text "$(storage_name)")}"
+  fi
+  { prepare_status && printf '{"format":1,"nightly":%s,"local":{%s},"offServer":%s}\n' \
+    "${nightly}" "$(json_part LOCAL "${since}")" "${off_server}" | write_atomic "${WEIR_DIR}/${STATUS_FILE}" 0640; } ||
+    warn "could not tell the console how the backups went"
+}
+newest() { printf '%s\n' "$@" | sort -n | tail -n 1; }
+# False for somebody who turned the timer off: they have been told so and miss no nightly backup.
+nightly_expected() { ! has_systemd || systemctl is-active --quiet weir-backup.timer; }
 hours_since() { echo $((($(date +%s) - ${1:-0}) / 3600)); }
 ago() {
   local hours
@@ -877,8 +913,7 @@ backup_problems() {
   local kind what error since running=false expected=true
   BACKUP_PROBLEMS=()
   flock -n "${LOCK_FILE}" true || running=true
-  # Somebody who turned the timer off has been told so; do not also complain about old backups.
-  if has_systemd && ! systemctl is-active --quiet weir-backup.timer; then expected=false; fi
+  nightly_expected || expected=false
   for kind in LOCAL OFF_SERVER; do
     what="backup"
     if [[ "${kind}" == OFF_SERVER ]]; then
@@ -888,7 +923,7 @@ backup_problems() {
     error="$(state "${kind}_ERROR")"
     [[ "${error}" != "${UNFINISHED}" || "${running}" == false ]] || continue
     # The first night after installing or connecting has yet to come, so count from there.
-    since="$(printf '%s\n' "$(state "${kind}_OK_AT")" "$(state NIGHTLY_SINCE)" "$([[ "${kind}" == LOCAL ]] || state CONNECTED_AT)" | sort -n | tail -n 1)"
+    since="$(newest "$(state "${kind}_OK_AT")" "$(state NIGHTLY_SINCE)" "$([[ "${kind}" == LOCAL ]] || state CONNECTED_AT)")"
     if [[ -n "${error}" ]]; then
       BACKUP_PROBLEMS+=("the last ${what} failed: ${error}. See: journalctl -u weir-backup. Try again with: sudo weirctl backup")
     elif [[ "${expected}" == true && -n "${since}" ]] && (($(hours_since "${since}") >= BACKUP_MAX_HOURS)); then
@@ -1304,6 +1339,7 @@ cmd_backup_connect() {
   STORAGE_IN_USE="${WEIR_DIR}/${STORAGE_FILE}"
   state_set CONNECTED_AT "$(date +%s)"
   state_set OFF_SERVER_OK_AT ""
+  state_set OFF_SERVER_FAILED_AT ""
   state_set CHECKED_AT ""
 
   step "Making the first copy"
@@ -1327,6 +1363,8 @@ cmd_backup_disconnect() {
     die "nothing was changed. Add --yes to disconnect without a question"
   rm -f "${WEIR_DIR:?}/${STORAGE_FILE:?}"
   state_set OFF_SERVER_ERROR ""
+  state_set OFF_SERVER_FAILED_AT ""
+  publish_status
   say "Disconnected. Backups are now only on this server. You can revoke the access key at your storage."
 }
 
@@ -1660,6 +1698,7 @@ cmd_apply_update() {
   rm -rf "${snapshot}"
   remove_old_images "${NEW_VERSION}"
   enable_nightly
+  publish_status
   ok "Weir ${NEW_VERSION} is running"
 }
 
@@ -1699,6 +1738,8 @@ doctor_backups() {
   if [[ "$(state KEYS_SAVED)" != "$(keys_fingerprint)" ]]; then
     warn "you have not saved this server's keys since they last changed. Run: sudo weirctl backup --keys <file>"
   fi
+  # The console cannot see that the timer was turned off or on by hand, so tell it now.
+  publish_status
   backup_problems
   for problem in "${BACKUP_PROBLEMS[@]}"; do check_fail "${problem}"; done
 }
@@ -1814,7 +1855,7 @@ cmd_uninstall() {
   disable_nightly
   if [[ -L "${BIN_LINK}" && "$(readlink "${BIN_LINK}")" == "${WEIR_DIR}/weirctl" ]]; then rm -f "${BIN_LINK}"; fi
   if [[ "${delete}" == true ]]; then
-    for file in data backups storage kek caddy; do rm -rf "${WEIR_DIR:?}/${file}"; done
+    for file in data backups status storage kek caddy; do rm -rf "${WEIR_DIR:?}/${file}"; done
     for file in "${MANAGED_FILES[@]}" .env app.env VERSION; do rm -f "${WEIR_DIR}/${file}"; done
     rmdir "${WEIR_DIR}" 2>/dev/null || say "Other files in ${WEIR_DIR} were left alone."
     ok "Weir and all its data are gone from this server"
