@@ -8,6 +8,7 @@ before 1.0, a minor version may change the API.
 ### Changed
 
 - The licence is now MIT.
+- The examples use `https://api.your-domain.example` in place of your own server's API address.
 
 ## 0.2.0
 

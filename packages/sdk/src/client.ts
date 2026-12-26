@@ -380,7 +380,7 @@ export interface WaitForRunOptions {
 export interface WeirClientOptions {
   /** A workspace API key (`cdt_…`). Keep it on the server. */
   apiKey: string;
-  /** The API origin, for example `https://api.weir.morganwest.me`. */
+  /** The API origin, for example `https://api.your-domain.example`. */
   baseUrl: string;
   /** Retries after a 429 or 503 (default 2, so at most 3 attempts). */
   maxRetries?: number;

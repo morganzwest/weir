@@ -19,7 +19,7 @@ import { WeirApiError, WeirClient } from "@weirlabs/sdk";
 
 const weir = new WeirClient({
   apiKey: process.env.WEIR_API_KEY!,
-  baseUrl: "https://api.weir.morganwest.me",
+  baseUrl: "https://api.your-domain.example",
 });
 
 // Publish an event. The idempotency key makes a retry safe: the same key is blocked as a duplicate.
