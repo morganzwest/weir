@@ -76,7 +76,9 @@ export function AccountMenu({
               <span className="sr-only">{user.name}, account menu</span>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent side="right">{user.name}</TooltipContent>
+          <TooltipContent side="right" container={landmark.container}>
+            {user.name}
+          </TooltipContent>
         </Tooltip>
       ) : (
         <DropdownMenuTrigger

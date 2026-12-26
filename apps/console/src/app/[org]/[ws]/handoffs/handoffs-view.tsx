@@ -29,6 +29,7 @@ import {
   TableHeader,
   TableRow,
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger,
   toast,
@@ -190,73 +191,77 @@ export function HandoffsView({
             </TabsTrigger>
           ))}
         </TabsList>
-      </Tabs>
-      {!canGiveBack ? (
-        <Alert variant="info" className="mb-4">
-          <Info aria-hidden="true" />
-          <AlertDescription>{COPY.page.readOnly}</AlertDescription>
-        </Alert>
-      ) : null}
-      {loading ? (
-        <p
-          className="flex items-center justify-center gap-2 rounded-xl border py-12 text-muted-foreground"
-          role="status"
-        >
-          <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-          Loading hand-offs
-        </p>
-      ) : items.length === 0 ? (
-        <EmptyState
-          icon={tab === 'open' ? CircleCheck : Headset}
-          headingLevel={2}
-          title={empty.title}
-          description={empty.description}
-        />
-      ) : (
-        <Table aria-label="Hand-offs">
-          <TableHeader>
-            <TableRow>
-              <TableHead>{COPY.page.columns.reason}</TableHead>
-              <TableHead className="max-md:hidden">{COPY.page.columns.by}</TableHead>
-              <TableHead className="max-md:hidden">{COPY.page.columns.channel}</TableHead>
-              <TableHead>{COPY.page.columns.status}</TableHead>
-              <TableHead className="text-right">When</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {items.map((item) => {
-              const badge = handoffStatusBadge(item.status);
-              return (
-                <TableRow
-                  key={item.id}
-                  data-state={selected?.id === item.id ? 'selected' : undefined}
-                  className={cn(fresh.has(item.id) && 'animate-flash motion-reduce:animate-none')}
-                >
-                  <TableCell className="max-w-[420px] whitespace-normal">
-                    <button
-                      type="button"
-                      className="line-clamp-2 text-left font-medium hover:underline focus-visible:underline"
-                      onClick={() => open(item)}
-                    >
-                      {item.reason}
-                    </button>
-                  </TableCell>
-                  <TableCell className="max-md:hidden">{item.by.label}</TableCell>
-                  <TableCell className="max-md:hidden">
-                    {channelLabel(item.channel) || COPY.page.noConversation}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={badge.status} label={badge.label} />
-                  </TableCell>
-                  <TableCell className="text-right text-muted-foreground">
-                    <Ago iso={item.createdAt} now={now} timeZone={timeZone} />
-                  </TableCell>
+        <TabsContent value={tab}>
+          {!canGiveBack ? (
+            <Alert variant="info" className="mb-4">
+              <Info aria-hidden="true" />
+              <AlertDescription>{COPY.page.readOnly}</AlertDescription>
+            </Alert>
+          ) : null}
+          {loading ? (
+            <p
+              className="flex items-center justify-center gap-2 rounded-xl border py-12 text-muted-foreground"
+              role="status"
+            >
+              <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+              Loading hand-offs
+            </p>
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={tab === 'open' ? CircleCheck : Headset}
+              headingLevel={2}
+              title={empty.title}
+              description={empty.description}
+            />
+          ) : (
+            <Table aria-label="Hand-offs">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{COPY.page.columns.reason}</TableHead>
+                  <TableHead className="max-md:hidden">{COPY.page.columns.by}</TableHead>
+                  <TableHead className="max-md:hidden">{COPY.page.columns.channel}</TableHead>
+                  <TableHead>{COPY.page.columns.status}</TableHead>
+                  <TableHead className="text-right">When</TableHead>
                 </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      )}
+              </TableHeader>
+              <TableBody>
+                {items.map((item) => {
+                  const badge = handoffStatusBadge(item.status);
+                  return (
+                    <TableRow
+                      key={item.id}
+                      data-state={selected?.id === item.id ? 'selected' : undefined}
+                      className={cn(
+                        fresh.has(item.id) && 'animate-flash motion-reduce:animate-none',
+                      )}
+                    >
+                      <TableCell className="max-w-[420px] whitespace-normal">
+                        <button
+                          type="button"
+                          className="line-clamp-2 text-left font-medium hover:underline focus-visible:underline"
+                          onClick={() => open(item)}
+                        >
+                          {item.reason}
+                        </button>
+                      </TableCell>
+                      <TableCell className="max-md:hidden">{item.by.label}</TableCell>
+                      <TableCell className="max-md:hidden">
+                        {channelLabel(item.channel) || COPY.page.noConversation}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={badge.status} label={badge.label} />
+                      </TableCell>
+                      <TableCell className="text-right text-muted-foreground">
+                        <Ago iso={item.createdAt} now={now} timeZone={timeZone} />
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </TabsContent>
+      </Tabs>
       <HandoffSheet
         params={{ org, ws }}
         base={base}

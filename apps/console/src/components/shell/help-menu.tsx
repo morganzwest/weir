@@ -92,7 +92,9 @@ export function HelpMenu({
             <CircleHelp aria-hidden="true" className="size-[18px]" />
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent side="right">Help and docs</TooltipContent>
+        <TooltipContent side="right" container={landmark.container}>
+          Help and docs
+        </TooltipContent>
       </Tooltip>
       <DropdownMenuContent
         container={landmark.container}

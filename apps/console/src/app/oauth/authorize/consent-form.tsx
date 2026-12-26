@@ -48,7 +48,9 @@ export function ConsentError({ message }: { message: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-heading text-xl">This client cannot connect</CardTitle>
+        <CardTitle className="font-heading text-xl">
+          <h1>This client cannot connect</h1>
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <Alert variant="danger" role="alert">
@@ -135,7 +137,7 @@ export function ConsentForm({
     <Card>
       <CardHeader>
         <CardTitle className="font-heading text-xl">
-          {cli ? cli.title : MCP_OAUTH_COPY.consentTitle(clientName)}
+          <h1>{cli ? cli.title : MCP_OAUTH_COPY.consentTitle(clientName)}</h1>
         </CardTitle>
         <CardDescription>
           {cli ? (

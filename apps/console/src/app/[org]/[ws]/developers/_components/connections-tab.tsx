@@ -675,7 +675,7 @@ export function ConnectionsTab({
                                   disabled: busy !== null,
                                   busy: busy === `test:${connection.id}`,
                                   onSelect: () => void test(connection),
-                                  ariaLabel: `Sync ${connection.name} now`,
+                                  ariaLabel: `Sync now: ${connection.name}`,
                                 },
                             {
                               key: 'edit',

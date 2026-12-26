@@ -163,7 +163,9 @@ export function NotificationsButton({
               )}
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent side="right">{NOTIFICATION_COPY.heading}</TooltipContent>
+          <TooltipContent side="right" container={landmark.container}>
+            {NOTIFICATION_COPY.heading}
+          </TooltipContent>
         </Tooltip>
       ) : (
         <DropdownMenuTrigger asChild>

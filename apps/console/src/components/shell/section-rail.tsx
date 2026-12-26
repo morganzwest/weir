@@ -13,6 +13,7 @@ import { NAV_SECTIONS, type NavSectionKey } from '../../lib/console-nav';
 import { AccountMenu } from './account-menu';
 import { type AttentionCounts, needsYouTotal } from './attention-counts';
 import { HelpMenu } from './help-menu';
+import { useLandmarkContainer } from './landmark-container';
 import { NotificationsButton } from './notifications-button';
 import type { ShellData } from './shell-data';
 
@@ -54,8 +55,12 @@ export function SectionRail({
 }) {
   const base = `/${encodeURIComponent(data.org.slug)}/${encodeURIComponent(data.workspace.id)}`;
   const waiting = needsYouTotal(counts);
+  const landmark = useLandmarkContainer();
   return (
-    <div className="flex h-full w-16 flex-col items-center border-rail-border border-r bg-rail text-rail-foreground">
+    <div
+      ref={landmark.ref}
+      className="flex h-full w-16 flex-col items-center border-rail-border border-r bg-rail text-rail-foreground"
+    >
       <div className="grid h-[52px] flex-none place-items-center">
         <Tooltip>
           <TooltipTrigger asChild>
@@ -69,7 +74,9 @@ export function SectionRail({
               </span>
             </Link>
           </TooltipTrigger>
-          <TooltipContent side="right">Overview</TooltipContent>
+          <TooltipContent side="right" container={landmark.container}>
+            Overview
+          </TooltipContent>
         </Tooltip>
       </div>
       <nav aria-label="Sections" className="flex flex-col items-center gap-1.5 pt-2">
@@ -119,7 +126,7 @@ export function SectionRail({
                       ) : null}
                     </button>
                   </TooltipTrigger>
-                  <TooltipContent side="right">
+                  <TooltipContent side="right" container={landmark.container}>
                     {count > 0
                       ? `${section.label}, ${numbers.format(count)} need you`
                       : section.label}

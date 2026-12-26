@@ -25,6 +25,7 @@ import {
   visitRecord,
 } from '../../lib/recent-records';
 import { useBreadcrumbLabel } from './breadcrumb-label';
+import { useLandmarkContainer } from './landmark-container';
 
 /** Same-tab writes do not fire `storage`, so the store announces its own. */
 const CHANGED = 'weir:records';
@@ -112,6 +113,7 @@ function RecordRow({
   const href = `${base}/${record.path}`;
   const current = pathname === href;
   const showId = record.label !== record.id;
+  const landmark = useLandmarkContainer();
   const action = pinned ? `Unpin ${record.label}` : `Pin ${record.label}`;
   return (
     <li className="group/record relative">
@@ -150,6 +152,7 @@ function RecordRow({
       <Tooltip>
         <TooltipTrigger asChild>
           <button
+            ref={landmark.ref}
             type="button"
             aria-label={action}
             onClick={onToggle}
@@ -162,7 +165,9 @@ function RecordRow({
             )}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="right">{pinned ? 'Unpin' : 'Pin'}</TooltipContent>
+        <TooltipContent side="right" container={landmark.container}>
+          {pinned ? 'Unpin' : 'Pin'}
+        </TooltipContent>
       </Tooltip>
     </li>
   );
