@@ -1,4 +1,0 @@
-# Built from design/*.dc.html by scripts/compile-design.mjs (run by dev, build, typecheck and test).
-src/generated/
-next-env.d.ts
-*.tsbuildinfo

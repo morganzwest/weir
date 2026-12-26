@@ -115,8 +115,6 @@ services:
         condition: service_started
       api:
         condition: service_started
-      website:
-        condition: service_started
     deploy:
       resources:
         limits:
@@ -152,29 +150,6 @@ services:
       resources:
         limits:
           memory: 1g
-    logging: *logging
-    restart: always
-
-  # The marketing website and its docs (D-215, D-328): every page is prerendered, so it needs no
-  # database, secrets or outbound internet; only Caddy reaches it (network `edge`). "Sign in" goes to
-  # the console URL baked in at build time (repository variable WEBSITE_APP_URL, ci.yml).
-  website:
-    image: ${IMAGE_PREFIX:?IMAGE_PREFIX is required}/weir-website:${TAG:?TAG is required}
-    <<: *hardening
-    read_only: true
-    # Next.js may still write its cache at run time; it lives in memory and is rebuilt on restart.
-    tmpfs:
-      - /tmp:size=16m,mode=1777
-      - /app/apps/website/.next/cache:size=64m,mode=1777
-    environment:
-      NODE_ENV: production
-      HOSTNAME: 0.0.0.0
-      PORT: "3010"
-    networks: [edge]
-    deploy:
-      resources:
-        limits:
-          memory: 384m
     logging: *logging
     restart: always
 
@@ -437,7 +412,7 @@ services:
     restart: "no"
 
 networks:
-  # Caddy and the HTTP apps (web, api, website). Not internal: Docker needs a gateway to publish Caddy's ports, so
+  # Caddy and the HTTP apps (web, api). Not internal: Docker needs a gateway to publish Caddy's ports, so
   # members can reach the internet (Caddy's ACME) but not instance metadata (host firewall).
   edge: {}
   # The network that grants the services outbound internet (ADR 0001, ADR 0002). Its fixed bridge

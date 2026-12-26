@@ -23,15 +23,6 @@
         "@fontsource/space-mono"
       ]
     },
-    "apps/website": {
-      "entry": [
-        "src/app/**/{page,layout,route,not-found}.tsx",
-        "src/app/**/route.ts",
-        "scripts/*.mjs",
-        "content/api/examples.ts"
-      ],
-      "project": ["src/**/*.{ts,tsx}", "scripts/*.mjs", "content/**/*.ts"]
-    },
     "packages/*": {
       "project": ["src/**/*.{ts,tsx}"]
     },

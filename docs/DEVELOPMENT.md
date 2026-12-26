@@ -60,7 +60,6 @@ apps/console        console: Next.js App Router, server components and actions, 
 apps/api            public API v1, webhooks, MCP server, live updates (SSE), SCIM, OpenAPI
 apps/engine         pg-boss workers: routing, run advancement, agent turns, ingestion, retention
 apps/sandbox        code step executor (isolated-vm, no database, no internet)
-apps/website        marketing website and public docs (Next.js, static pages)
 packages/db         Drizzle schema, migrations, withTenant, row-level security helpers
 packages/schemas    zod schemas shared by everything (events, flow definition, API, errors)
 packages/core       domain services (agents, contracts, flows, runs, approvals, members, ...)
@@ -81,8 +80,7 @@ infra/              Docker Compose, Caddy, Terraform, WAL-G, demo kits, load tes
 docs/               spec companions, decisions, runbooks, prototype and its notes
 ```
 
-The product console lives in `apps/console` (package `@weir/console`). `apps/website` is the marketing site and docs, served on the stack's own domain
-.
+The product console lives in `apps/console` (package `@weir/console`). The website and its docs live in a separate repository.
 
 ## Rules that keep the system safe
 

@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="apps/website/public/brand/weir-logo-on-dark.svg">
-  <img src="apps/website/public/brand/weir-logo-on-light.svg" alt="Weir" height="64">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/weir-logo-on-dark.svg">
+  <img src="docs/brand/weir-logo-on-light.svg" alt="Weir" height="64">
 </picture>
 
 ### The control layer for AI agents

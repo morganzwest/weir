@@ -30,7 +30,7 @@
     "prepare": "node infra/scripts/install-git-hooks.mjs",
     "lint": "pnpm run lint:biome && pnpm run lint:deps",
     "lint:biome": "biome check .",
-    "lint:deps": "pnpm --filter @weir/website run design && depcruise apps packages --config .dependency-cruiser.cjs",
+    "lint:deps": "depcruise apps packages --config .dependency-cruiser.cjs",
     "lint:unused": "knip",
     "format": "biome check --write .",
     "typecheck": "turbo run typecheck",

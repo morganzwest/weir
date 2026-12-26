@@ -91,24 +91,6 @@ services:
     ports:
       - "${APPS_BIND:-127.0.0.1}:${WEB_HOST_PORT:-3000}:3000"
 
-  # The marketing website and its docs (D-215, D-216): static pages, no database. "Sign in" goes
-  # to the console on its host port, fixed at build time.
-  website:
-    <<: *app
-    build:
-      context: ../..
-      dockerfile: apps/website/Dockerfile
-      args:
-        NEXT_PUBLIC_APP_URL: http://127.0.0.1:${WEB_HOST_PORT:-3000}
-    image: weir-website:dev
-    environment:
-      NODE_ENV: production
-      HOSTNAME: 0.0.0.0
-      PORT: "3010"
-    depends_on: {}
-    ports:
-      - "${APPS_BIND:-127.0.0.1}:${WEBSITE_HOST_PORT:-3010}:3010"
-
   api:
     <<: *app
     build:

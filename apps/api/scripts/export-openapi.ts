@@ -1,9 +1,9 @@
-// Writes the API's OpenAPI document (GET /v1/openapi.json) to the website, where the API reference
-// is generated from it (D-216). Run after changing a route's schema, then commit the result:
+// Writes the API's OpenAPI document (GET /v1/openapi.json) to apps/api/openapi.json, which the
+// published API reference is generated from (D-216). Run after changing a route's schema, then commit the result:
 //
 //   pnpm --filter @weir/app-api openapi:export
 //
-// src/openapi-snapshot.test.ts fails while the website's copy differs from the live document.
+// src/openapi-snapshot.test.ts fails while the committed copy differs from the live document.
 
 import { writeFileSync } from 'node:fs';
 import { createLogger } from '@weir/telemetry';

@@ -18,7 +18,7 @@ provider neutral; this directory only needs the cloud resources below.
 | Tenant KEK (SEC-03) | AWS KMS via instance role | a remote KMS (AWS KMS with a scoped IAM user, GCP KMS, Azure Key Vault) or OpenBao transit; see ADR 0002 |
 | Config and secrets | SSM Parameter Store (`config_source = "ssm"`) | `/opt/weir/config/*` (`config_source = "file"`), written by the operator or a secret manager |
 | Deploys | SSM Run Command | SSH (`DEPLOY_MODE=ssh`, forced-command deploy key) |
-| DNS | Route 53 | any DNS (`hcloud` DNS, Cloudflare, ...): A records for the domain itself (website), `app.`, `api.`, `hooks.`, `mcp.` and a CAA record |
+| DNS | Route 53 | any DNS (`hcloud` DNS, Cloudflare, ...): A records for the domain itself, `app.`, `api.`, `hooks.`, `mcp.` and a CAA record |
 | Admin access | SSM Session Manager | SSH with personal keys (`hcloud_ssh_key`), port 22 limited by the firewall |
 
 ## Sketch

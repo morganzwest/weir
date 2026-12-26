@@ -119,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [web, api, engine, sandbox, migrate, postgres, embeddings, website]
+        image: [web, api, engine, sandbox, migrate, postgres, embeddings]
         arch: [amd64, arm64]
         # Adds the build settings to every combination above with the same image.
         include:
@@ -145,11 +145,6 @@ jobs:
           - image: embeddings
             context: infra/embeddings
             file: infra/embeddings/Dockerfile
-          # The marketing website (D-328): built and scanned here, never published, because nobody who
-          # installs Weir runs it. WEBSITE_APP_URL, a repository variable, sets where /sign-in goes.
-          - image: website
-            context: .
-            file: apps/website/Dockerfile
     env:
       LOCAL_TAG: weir-${{ matrix.image }}:ci
       IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || 'ghcr.io' }}
@@ -169,7 +164,6 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           load: true
           tags: ${{ env.LOCAL_TAG }}
-          build-args: ${{ matrix.image == 'website' && vars.WEBSITE_APP_URL != '' && format('NEXT_PUBLIC_APP_URL={0}', vars.WEBSITE_APP_URL) || '' }}
           cache-from: type=gha,scope=image-${{ matrix.image }}-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=image-${{ matrix.image }}-${{ matrix.arch }}
 
@@ -220,7 +214,7 @@ jobs:
           trivyignores: .github/.trivyignore.yaml
 
       - name: Log in to GHCR
-        if: inputs.push-images && matrix.image != 'website' && env.IMAGE_REGISTRY == 'ghcr.io'
+        if: inputs.push-images && env.IMAGE_REGISTRY == 'ghcr.io'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -228,7 +222,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Log in to ${{ env.IMAGE_REGISTRY }}
-        if: inputs.push-images && matrix.image != 'website' && env.IMAGE_REGISTRY != 'ghcr.io'
+        if: inputs.push-images && env.IMAGE_REGISTRY != 'ghcr.io'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.IMAGE_REGISTRY }}
@@ -237,7 +231,7 @@ jobs:
 
       # What is inside the image: a CycloneDX bill of materials, published with the release.
       - name: Bill of materials
-        if: inputs.push-images && matrix.image != 'website'
+        if: inputs.push-images
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
@@ -246,7 +240,7 @@ jobs:
           output: weir-${{ matrix.image }}-${{ matrix.arch }}.cdx.json
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.push-images && matrix.image != 'website'
+        if: inputs.push-images
         with:
           name: sbom-${{ matrix.image }}-${{ matrix.arch }}
           path: weir-${{ matrix.image }}-${{ matrix.arch }}.cdx.json
@@ -256,7 +250,7 @@ jobs:
       # the apps and `16-v1.2.3-arm64` for Postgres. Nobody installs these tags: release.yml joins
       # them into `v1.2.3` and `16-v1.2.3` once a real install with them has passed.
       - name: Push to ${{ env.IMAGE_REGISTRY }}
-        if: inputs.push-images && matrix.image != 'website'
+        if: inputs.push-images
         env:
           IMAGE: ${{ matrix.image }}
           ARCH: ${{ matrix.arch }}

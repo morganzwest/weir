@@ -1,2 +1,2 @@
-/** The website's copy of the OpenAPI document, which its API reference renders (D-216). */
-export const OPENAPI_SNAPSHOT = new URL('../../website/content/api/openapi.json', import.meta.url);
+/** The committed copy of the OpenAPI document (D-216). */
+export const OPENAPI_SNAPSHOT = new URL('../openapi.json', import.meta.url);

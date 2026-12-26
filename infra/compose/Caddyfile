@@ -1,12 +1,12 @@
 # Weir edge proxy (SPEC §7.1, BUILD_PLAN §3.5 and T0.6).
 #
 # TLS from Let's Encrypt for the domain itself and four hosts under WEIR_DOMAIN (e.g. staging.example.com):
-#   <domain>        marketing website and docs (D-328)
+#   <domain>        redirects to the console
 #   app.<domain>    web console
 #   api.<domain>    public API v1, SSE stream
 #   hooks.<domain>  inbound webhooks (api, path unchanged)
 #   mcp.<domain>    MCP Streamable HTTP (api, path unchanged)
-# Caddy reaches only web, api and website (network `edge`, docs/adr/0001-egress.md).
+# Caddy reaches only web and api (network `edge`, docs/adr/0001-egress.md).
 # Reload after editing: docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
 {
 	email {$ACME_EMAIL}
@@ -51,13 +51,11 @@
 	reverse_proxy api:3001
 }
 
-# The marketing website and its docs (D-215, D-328): static pages, no database, no API calls.
+# The domain itself has nothing of its own to serve: send people to the console.
 {$WEIR_DOMAIN} {
 	import security_headers
 	import access_log
-	header X-Frame-Options "DENY"
-	encode zstd gzip
-	reverse_proxy website:3010
+	redir https://app.{$WEIR_DOMAIN}{uri} 302
 }
 
 app.{$WEIR_DOMAIN} {

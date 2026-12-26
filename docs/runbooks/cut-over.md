@@ -147,7 +147,7 @@ Secrets never enter Terraform state or the repository.
 
 ## 3. DNS (OWNER)
 
-Caddy needs `$DOMAIN` itself (the website) and `app.`, `api.`, `hooks.` and `mcp.$DOMAIN` to resolve to the Elastic IP before it can
+Caddy needs `$DOMAIN` itself and `app.`, `api.`, `hooks.` and `mcp.$DOMAIN` to resolve to the Elastic IP before it can
 get certificates (HTTP-01 and TLS-ALPN-01).
 
 - `manage_dns = true`: Terraform created the A records (TTL 300) and the CAA record. Nothing to do.
@@ -253,7 +253,7 @@ What it checks, one worker, no retries:
 | Check | Evidence |
 |---|---|
 | `app.`, `api.`, `hooks.`, `mcp.` healthy over TLS with a valid certificate | `/health` 200 on each |
-| The website on `$DOMAIN` over TLS | home page 200; "Sign in" goes to `app.$DOMAIN` |
+| `$DOMAIN` over TLS | redirects to `app.$DOMAIN` |
 | Edge headers | HSTS, `nosniff`, no `Server`, JSON-only CSP on api and hooks |
 | Port 80 only redirects | `http://` answers 308 to `https://` |
 | Public API and MCP refuse anonymous calls | 401 problem details with `WWW-Authenticate: Bearer` |

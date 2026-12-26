@@ -8,9 +8,9 @@ on-premises).
 | Path | What it is |
 |---|---|
 | `compose/docker-compose.dev.yml`, `compose/docker-compose.apps.yml` | Local development (`pnpm infra:up`, `pnpm apps:up`) |
-| `compose/docker-compose.yml` | Production stack: Caddy, website, web, api, engine, embeddings, sandbox, Postgres, WAL-G, OTel collector |
+| `compose/docker-compose.yml` | Production stack: Caddy, web, api, engine, embeddings, sandbox, Postgres, WAL-G, OTel collector |
 | `compose/production.env.example` | Template for the host's `/opt/weir/.env`: registry, domain, passwords, backup storage, telemetry |
-| `compose/Caddyfile` | TLS (Let's Encrypt, any DNS) and routing for the domain itself (website) and `app.`, `api.`, `hooks.`, `mcp.` |
+| `compose/Caddyfile` | TLS (Let's Encrypt, any DNS) and routing for the domain itself (a redirect to the console) and `app.`, `api.`, `hooks.`, `mcp.` |
 | `compose/otel-collector.yaml`, `compose/otel-collector.otlp.yaml` | Collector: local only (default) or export to any OTLP/HTTP backend |
 | `compose/walg/backup.sh`, `systemd/` | Nightly WAL-G base backup and 35-day retention (NFR-05); the units are installed by host-bootstrap |
 | `selfhost/` | One-command install for one 8 GB server (ADR 0005): `install.sh`, `weirctl`, its own compose file and Caddyfiles. Guide: `selfhost/README.md` |
@@ -53,10 +53,9 @@ on-premises).
    the CI deploy public key in `/etc/weir/deploy_authorized_key`.
 3. Write `/opt/weir/config/compose-env` (mode 0600) from `compose/production.env.example`, with
    a bucket on any S3-compatible store for WAL-G, and `registry-pull` if the images are private.
-4. Point your domain itself (the website) and `app.`, `api.`, `hooks.`, `mcp.` under it at
+4. Point your domain itself and `app.`, `api.`, `hooks.`, `mcp.` under it at
    the VM (any DNS provider).
 5. Send the host a release bundle as described above, from your own private pipeline or by hand.
-   Build the website image with your console's address (`NEXT_PUBLIC_APP_URL`).
 
 On AWS, use `terraform/providers/aws` instead; its README has the full procedure.
 

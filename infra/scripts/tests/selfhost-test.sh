@@ -247,7 +247,7 @@ cp "${REPO}/infra/compose/production.env.example" "${WORK}/prod.env"
 printf 'TAG=v1.0.0\n' >>"${WORK}/prod.env"
 prod="$(env -u WEIR_DOMAIN "${REAL_DOCKER}" compose --env-file "${WORK}/prod.env" -f "${REPO}/infra/compose/docker-compose.yml" --profile tools config --format json --no-env-resolution)"
 self="$(cd "${WEIR_DIR}" && "${REAL_DOCKER}" compose --profile tools config --format json --no-env-resolution)"
-hardening='.services | del(.website, ."otel-collector", .walg, .postgres) | map_values({cap_add, cap_drop, security_opt, read_only, user, privileged, init, tmpfs, networks: (.networks | keys)})'
+hardening='.services | del(."otel-collector", .walg, .postgres) | map_values({cap_add, cap_drop, security_opt, read_only, user, privileged, init, tmpfs, networks: (.networks | keys)})'
 check "hardening and networks match production" diff <(jq -S "${hardening}" <<<"${prod}") <(jq -S "${hardening}" <<<"${self}")
 # Settings production has and this profile leaves out on purpose: AWS, and the telemetry collector.
 missing="$(jq -rn --argjson prod "${prod}" --argjson self "${self}" '

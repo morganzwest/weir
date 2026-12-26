@@ -19,7 +19,6 @@ apps/console        console UI (server components, server actions, Better Auth r
 apps/api        public API v1, webhooks, MCP, SSE, SCIM
 apps/engine     pg-boss workers: routing, run advancement, agent turns, ingestion, retention
 apps/sandbox    code step executor (no DB, no internet)
-apps/website        marketing website and public docs (Next.js, static)
 packages/db         Drizzle schema, migrations, withTenant, RLS helpers
 packages/schemas    zod schemas shared by everything (events, flow definition, API)
 packages/core       domain services (agents, contracts, flows, runs, approvals, policies, members)
@@ -50,7 +49,7 @@ pnpm check                     everything CI runs; must pass before you say a ta
 ```
 
 ## Hosting
-- The production stack is Docker Compose and Caddy on one Linux VM (`infra/compose/docker-compose.yml`, `infra/README.md`). Caddy serves `app.` console, `api.` API v1 and SSE, `hooks.` webhooks, `mcp.` MCP and the bare domain for the website, all under `WEIR_DOMAIN`.
+- The production stack is Docker Compose and Caddy on one Linux VM (`infra/compose/docker-compose.yml`, `infra/README.md`). Caddy serves `app.` console, `api.` API v1 and SSE, `hooks.` webhooks, `mcp.` MCP, and redirects the bare domain to the console, all under `WEIR_DOMAIN`.
 - This repository never deploys to a server. CI checks every pull request and push to `main`; a version tag builds and publishes images.
 - Configuration and secrets live on the host, never in the repository.
 - People install Weir on their own 8 GB server with `infra/selfhost` (`install.sh`, `weirctl`, ADR 0005).

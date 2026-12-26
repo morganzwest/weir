@@ -23,7 +23,7 @@ identical on every provider and configured through `/opt/weir/.env` (template:
 
 To add a provider, copy the shape of `providers/aws`: create the VM with
 `user_data = module.host_bootstrap.cloud_init` (or `cloud_init_gzip_base64` where user data is limited to 16 KiB, as on AWS), attach a data volume and pass its stable device path
-as `data_device`, open 80/443 (and 22 for SSH deploys), point the domain itself (the website), `app.`, `api.`, `hooks.` and `mcp.`
+as `data_device`, open 80/443 (and 22 for SSH deploys), point the domain itself, `app.`, `api.`, `hooks.` and `mcp.`
 at the VM, and output the values compose-env needs.
 
 Each provider directory has its own state (`backend.hcl`, `*.tfvars`, both git-ignored).
