@@ -884,7 +884,12 @@ json_part() { # json_part <LOCAL or OFF_SERVER> <since when backups are expected
 }
 json_number() { if [[ "$1" =~ ^[0-9]+$ ]]; then printf '%s' "$1"; else printf null; fi; }
 publish_status() {
-  local nightly=true off_server=null since
+  local nightly=true off_server=null since kind
+  # A run that was cut off, by a restart for example, could not say so itself.
+  for kind in LOCAL OFF_SERVER; do
+    [[ "$(state "${kind}_ERROR")" == "${UNFINISHED}" && -z "$(state "${kind}_FAILED_AT")" ]] || continue
+    ! flock -n "${LOCK_FILE}" true || state_set "${kind}_FAILED_AT" "$(date +%s)"
+  done
   since="$(state NIGHTLY_SINCE)"
   nightly_expected || nightly=false
   if storage_connected; then

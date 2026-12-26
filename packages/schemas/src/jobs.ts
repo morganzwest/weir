@@ -549,10 +549,11 @@ export const QUEUE_DEFINITIONS: readonly QueueDefinition[] = [
     retryDelayMaxSeconds: 0,
     expireInSeconds: 60,
   },
-  // ADR 0006: one email to one Owner or Admin, retried for hours: nothing repeats it later.
+  // ADR 0006: one email to one Owner or Admin. Nothing repeats it later, so it is retried hourly for
+  // about three days; one that is out of date by then is not sent.
   {
     name: QUEUE_NAMES.backupsEmail,
-    retryLimit: 10,
+    retryLimit: 80,
     retryDelaySeconds: 30,
     retryBackoff: true,
     retryDelayMaxSeconds: 3600,

@@ -4,15 +4,20 @@
 // words for that in the console and in the email.
 
 import { z } from 'zod';
+import { dayInZone } from './alerts';
 import { typeIdString } from './event';
 
-/** Older than this and a nightly backup was missed. `weirctl` uses the same limit. */
-export const BACKUP_MAX_HOURS = 26;
+/**
+ * Older than this and a nightly backup was missed. `weirctl` uses 26 hours for both, but knows when a
+ * run is still going. Here an off-server copy gets the 8 hours a run may take on top.
+ */
+const MAX_HOURS = { local: 26, off_server: 34 } as const;
 
 /** Cron of `backups.check`: every 15 minutes, in UTC. */
 export const BACKUPS_CHECK_CRON = '*/15 * * * *';
 
-const seconds = z.number().int().nonnegative().nullable();
+// The highest time a Date can hold, so a damaged file is refused instead of breaking a page.
+const seconds = z.number().int().nonnegative().max(8_640_000_000_000).nullable();
 const partShape = {
   /** When it last worked, in seconds since 1970, like every time in the file. */
   okAt: seconds,
@@ -62,28 +67,51 @@ export const backupsEmailJobSchema = z.strictObject({
   orgId: typeIdString('org'),
   userId: typeIdString('usr'),
   problems: z.array(backupProblemSchema).max(BACKUP_PARTS.length),
-  /** Whether storage is connected, so the email can say which copy still works. */
-  offServer: z.boolean(),
+  /** The parts that do work, so the email can say so. */
+  working: z.array(z.enum(BACKUP_PARTS)).max(BACKUP_PARTS.length),
+  /** The ledger entry this email is about: a newer one can make it out of date. */
+  seq: z.number().int().positive(),
 });
 export type BackupsEmailJob = z.infer<typeof backupsEmailJobSchema>;
 
 const isoOf = (epochSeconds: number) => new Date(epochSeconds * 1000).toISOString();
 
-/** What is wrong with the backups at `now`; empty while they work. */
+const partsOf = (status: BackupStatus) => [
+  { part: 'local' as const, state: status.local },
+  ...(status.offServer ? [{ part: 'off_server' as const, state: status.offServer }] : []),
+];
+
+/** What is wrong with the backups at `now`. Nothing wrong does not mean that they work. */
 export function backupProblems(status: BackupStatus, now: Date): BackupProblem[] {
-  const parts = [
-    { part: 'local' as const, state: status.local },
-    ...(status.offServer ? [{ part: 'off_server' as const, state: status.offServer }] : []),
-  ];
-  return parts.flatMap(({ part, state }): BackupProblem[] => {
+  return partsOf(status).flatMap(({ part, state }): BackupProblem[] => {
     if (state.failedAt !== null) {
       return [{ part, kind: 'failed', since: isoOf(state.failedAt), reason: state.reason }];
     }
     const from = Math.max(state.okAt ?? 0, state.since ?? 0);
-    const late = now.getTime() - from * 1000 >= BACKUP_MAX_HOURS * 3_600_000;
+    const late = now.getTime() - from * 1000 >= MAX_HOURS[part] * 3_600_000;
     if (!status.nightly || from === 0 || !late) return [];
     return [{ part, kind: 'missing', since: isoOf(from), reason: null }];
   });
+}
+
+/**
+ * The parts that work: made every night, without a problem, and made at least once, after `since`
+ * when it is given. A part that was turned off or disconnected has no problem and does not work.
+ */
+export function backupsWorking(
+  status: BackupStatus,
+  now: Date,
+  since: Partial<Record<BackupPart, string | null>> = {},
+): BackupPart[] {
+  if (!status.nightly) return [];
+  const problems = backupProblems(status, now);
+  return partsOf(status)
+    .filter(({ part, state }) => {
+      if (state.okAt === null || problems.some((p) => p.part === part)) return false;
+      const after = since[part];
+      return !after || state.okAt * 1000 > Date.parse(after);
+    })
+    .map(({ part }) => part);
 }
 
 function day(date: Date, timeZone: string, now?: Date): string {
@@ -108,8 +136,11 @@ export function backupLastWorked(epochSeconds: number, timeZone: string, now: Da
   }).format(date);
   const on = day(date, timeZone, now);
   if (on === day(now, timeZone, now)) return `Today at ${time}`;
-  if (on === day(new Date(now.getTime() - 86_400_000), timeZone, now))
+  // By calendar day: a day on which the clocks change is not 24 hours long.
+  const today = Date.parse(`${dayInZone(now, timeZone)}T00:00:00Z`);
+  if (Date.parse(`${dayInZone(date, timeZone)}T00:00:00Z`) === today - 86_400_000) {
     return `Yesterday at ${time}`;
+  }
   return `${on} at ${time}`;
 }
 
@@ -136,7 +167,7 @@ export const BACKUP_COPY = {
 
 /** The email to Owners and Admins: backups stopped, or with no problems left, they work again. */
 export function backupEmail(
-  { problems, offServer }: Pick<BackupsEmailJob, 'problems' | 'offServer'>,
+  { problems, working }: Pick<BackupsEmailJob, 'problems' | 'working'>,
   timeZone: string,
 ): { subject: string; paragraphs: string[]; command: string | null } {
   if (problems.length === 0) {
@@ -146,10 +177,9 @@ export function backupEmail(
       command: null,
     };
   }
-  const broken = new Set(problems.map((p) => p.part));
   let works = '';
-  if (!broken.has('local')) works = 'Backups on the server itself still work. ';
-  else if (!broken.has('off_server') && offServer) works = 'The off-server copy still works. ';
+  if (working.includes('local')) works = 'Backups on the server itself still work. ';
+  else if (working.includes('off_server')) works = 'The off-server copy still works. ';
   return {
     subject: 'Weir backups are not working',
     paragraphs: [

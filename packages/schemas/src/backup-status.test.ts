@@ -4,6 +4,7 @@ import {
   backupLastWorked,
   backupProblems,
   backupProblemText,
+  backupsWorking,
   parseBackupStatus,
 } from './backup-status';
 
@@ -39,6 +40,9 @@ describe('parseBackupStatus', () => {
     expect(parseBackupStatus('{"format":1')).toBeNull();
     expect(parseBackupStatus(JSON.stringify(file({ format: 2 })))).toBeNull();
     expect(parseBackupStatus(JSON.stringify(file({ local: { okAt: 'yesterday' } })))).toBeNull();
+    // Beyond what a Date can hold: refused here instead of throwing in a page.
+    const absurd = { ...good, failedAt: 9e12 };
+    expect(parseBackupStatus(JSON.stringify(file({ local: absurd })))).toBeNull();
   });
 });
 
@@ -71,6 +75,13 @@ describe('backupProblems', () => {
     const local = { ...good, okAt: null, since: at('2026-12-25T20:00:00Z') };
     expect(backupProblems(status({ local }), NOW)).toEqual([]);
     expect(backupProblems(status({ local }), new Date('2026-12-26T22:00:00Z'))).toHaveLength(1);
+    // An off-server run may take 8 hours, so it is not missed while it may still be going.
+    const copied = { ...good, okAt: at('2026-12-25T02:30:00Z'), storage: 's' };
+    const early = new Date('2026-12-26T12:00:00Z');
+    expect(backupProblems(status({ offServer: copied }), early)).toEqual([]);
+    expect(backupProblems(status({ offServer: copied }), new Date('2026-12-26T12:31:00Z'))).toEqual(
+      [expect.objectContaining({ part: 'off_server', kind: 'missing' })],
+    );
     const offServer = { ...good, okAt: at('2026-12-20T02:00:00Z'), since: local.since };
     expect(backupProblems(status({ offServer: { ...offServer, storage: 's' } }), NOW)).toEqual([]);
   });
@@ -79,6 +90,26 @@ describe('backupProblems', () => {
     const old = { ...good, okAt: at('2026-12-01T02:00:00Z') };
     expect(backupProblems(status({ nightly: false, local: old }), NOW)).toEqual([]);
     expect(backupProblems(status({ nightly: false, local: failed }), NOW)).toHaveLength(1);
+  });
+});
+
+describe('backupsWorking', () => {
+  const copy = { ...good, storage: 's' };
+  it('counts only parts that were made, and are still being made', () => {
+    expect(backupsWorking(status({ offServer: copy }), NOW)).toEqual(['local', 'off_server']);
+    expect(backupsWorking(status(), NOW)).toEqual(['local']);
+    expect(backupsWorking(status({ offServer: { ...failed, storage: 's' } }), NOW)).toEqual([
+      'local',
+    ]);
+    const never = { ...good, okAt: null, since: at('2026-12-26T09:00:00Z') };
+    expect(backupsWorking(status({ local: never }), NOW)).toEqual([]);
+    expect(backupsWorking(status({ nightly: false, offServer: copy }), NOW)).toEqual([]);
+  });
+
+  it('wants a backup newer than the problem', () => {
+    const since = (local: string) => backupsWorking(status(), NOW, { local });
+    expect(since('2026-12-24T02:22:00.000Z')).toEqual(['local']);
+    expect(since('2026-12-26T02:21:00.000Z')).toEqual([]);
   });
 });
 
@@ -111,12 +142,16 @@ describe('backup wording', () => {
     expect(backupLastWorked(at('2025-12-23T02:22:00Z'), LONDON, NOW)).toBe(
       '23 December 2025 at 02:22',
     );
+    // The clocks went forward on 29 March 2026, a day of 23 hours.
+    const night = new Date('2026-03-29T23:30:00Z'); // 00:30 on 30 March in London
+    expect(backupLastWorked(at('2026-03-28T02:21:00Z'), LONDON, night)).toBe('28 March at 02:21');
+    expect(backupLastWorked(at('2026-03-29T02:21:00Z'), LONDON, night)).toBe('Yesterday at 03:21');
   });
 
   it('writes the approved email, and says which copy still works', () => {
-    const email = (list: ReturnType<typeof problems>, offServer = true) =>
-      backupEmail({ problems: list, offServer }, LONDON);
-    expect(email(problems({ offServer: { ...failed, storage: 's' } }))).toEqual({
+    const email = (list: ReturnType<typeof problems>, working: ('local' | 'off_server')[] = []) =>
+      backupEmail({ problems: list, working }, LONDON);
+    expect(email(problems({ offServer: { ...failed, storage: 's' } }), ['local'])).toEqual({
       subject: 'Weir backups are not working',
       paragraphs: [
         'The off-server copy of your Weir has failed since 24 December: the storage did not answer or refused the copy.',
@@ -125,8 +160,10 @@ describe('backup wording', () => {
       command: 'sudo weirctl doctor',
     });
     const local = problems({ local: failed, offServer: { ...good, storage: 's' } });
-    expect(email(local).paragraphs[1]).toMatch(/^The off-server copy still works\. /);
-    expect(email(problems({ local: failed }), false).paragraphs[1]).toBe(
+    expect(email(local, ['off_server']).paragraphs[1]).toMatch(
+      /^The off-server copy still works\. /,
+    );
+    expect(email(problems({ local: failed })).paragraphs[1]).toBe(
       'To find out more, run this on the server:',
     );
     const both = problems({ local: failed, offServer: { ...failed, storage: 's' } });

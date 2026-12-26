@@ -26,9 +26,11 @@ import {
   BACKUP_PARTS,
   type BackupPart,
   type BackupStatus,
+  type BackupsEmailJob,
   backupEmail,
   backupProblems,
   backupsEmailJobSchema,
+  backupsWorking,
   parseBackupStatus,
   QUEUE_NAMES,
 } from '@weir/schemas';
@@ -75,10 +77,21 @@ const SUMMARIES: Record<BackupPart, { failed: string; recovered: string }> = {
   },
 };
 
-/** Whether the last thing recorded about `part` is that it failed. */
-async function toldFailed(tx: Tx, workspaceId: WorkspaceId, part: BackupPart): Promise<boolean> {
+interface Told {
+  failed: boolean;
+  /** Since when, as people were told; null once the entry's payload was redacted. */
+  since: string | null;
+  seq: number;
+}
+
+/** The last thing recorded about `part`, or null when it never failed. */
+async function lastTold(tx: Tx, workspaceId: WorkspaceId, part: BackupPart): Promise<Told | null> {
   const [last] = await tx
-    .select({ type: ledgerEntries.type })
+    .select({
+      type: ledgerEntries.type,
+      since: sql<string | null>`${ledgerEntries.payload} ->> 'since'`,
+      seq: ledgerEntries.seq,
+    })
     .from(ledgerEntries)
     .where(
       and(
@@ -89,7 +102,8 @@ async function toldFailed(tx: Tx, workspaceId: WorkspaceId, part: BackupPart): P
     )
     .orderBy(desc(ledgerEntries.seq))
     .limit(1);
-  return last?.type === 'backup.failed';
+  if (!last) return null;
+  return { failed: last.type === 'backup.failed', since: last.since, seq: Number(last.seq) };
 }
 
 export type BackupCheckOutcome = 'unchanged' | 'failed' | 'recovered' | 'partly_recovered';
@@ -97,7 +111,8 @@ export type BackupCheckOutcome = 'unchanged' | 'failed' | 'recovered' | 'partly_
 /**
  * Compares `status` with what the organisation's Owners and Admins were told. Something newly wrong
  * queues one email each about everything that is wrong now; the last problem solved queues one each
- * that says so.
+ * that says so. Solved means that a newer backup was made: turning nightly backups off, or
+ * disconnecting the storage, ends a problem but is not news that backups work.
  */
 export async function checkOrgBackups(
   orgId: string,
@@ -109,13 +124,7 @@ export async function checkOrgBackups(
   const queue = deps.queue ?? jobQueue;
   const problems = backupProblems(status, now);
   return span('backups.check_org', { orgId }, async () => {
-    const [org] = await withTenant(systemTenant(orgId, []), (tx) =>
-      tx
-        .select({ primary: organisations.primaryWorkspaceId })
-        .from(organisations)
-        .where(eq(organisations.id, orgId)),
-    );
-    const workspaceId = org?.primary;
+    const workspaceId = await primaryWorkspace(orgId);
     if (!workspaceId) return 'unchanged';
     const tenant = systemTenant(orgId, [workspaceId]);
     return withTenant(tenant, async (tx) => {
@@ -123,21 +132,27 @@ export async function checkOrgBackups(
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`backups:${orgId}`}))`);
       let failed = false;
       let recovered = false;
+      let seq = 0;
       for (const part of BACKUP_PARTS) {
+        const told = await lastTold(tx, workspaceId, part);
         const problem = problems.find((p) => p.part === part);
-        if ((await toldFailed(tx, workspaceId, part)) === Boolean(problem)) continue;
-        if (problem) failed = true;
+        // A problem that began later is a new one, even when nothing worked in between.
+        const known = told?.failed && (told.since ?? problem?.since) === problem?.since;
+        const news = known ? undefined : problem;
+        const solved =
+          told?.failed && backupsWorking(status, now, { [part]: told.since }).includes(part);
+        if (!news && !solved) continue;
+        if (news) failed = true;
         else recovered = true;
-        await append(tx, tenant, {
+        const entry = await append(tx, tenant, {
           workspaceId,
-          type: problem ? 'backup.failed' : 'backup.recovered',
+          type: news ? 'backup.failed' : 'backup.recovered',
           actor: tenant.actor,
           subject: { kind: 'backup', id: part },
-          summary: SUMMARIES[part][problem ? 'failed' : 'recovered'],
-          payload: problem
-            ? { kind: problem.kind, since: problem.since, reason: problem.reason }
-            : {},
+          summary: SUMMARIES[part][news ? 'failed' : 'recovered'],
+          payload: news ? { kind: news.kind, since: news.since, reason: news.reason } : {},
         });
+        seq = entry.seq;
       }
       if (!failed && !recovered) return 'unchanged';
       if (!failed && problems.length > 0) return 'partly_recovered';
@@ -151,22 +166,47 @@ export async function checkOrgBackups(
             inArray(members.role, ['owner', 'admin']),
           ),
         );
+      const working = backupsWorking(status, now);
       for (const { userId } of people) {
-        await queue.send(tx, QUEUE_NAMES.backupsEmail, {
-          orgId,
-          userId,
-          problems,
-          offServer: status.offServer !== null,
-        });
+        await queue.send(tx, QUEUE_NAMES.backupsEmail, { orgId, userId, problems, working, seq });
       }
       return failed ? 'failed' : 'recovered';
     });
   });
 }
 
+async function primaryWorkspace(orgId: OrgId): Promise<WorkspaceId | null> {
+  const [org] = await withTenant(systemTenant(orgId, []), (tx) =>
+    tx
+      .select({ primary: organisations.primaryWorkspaceId })
+      .from(organisations)
+      .where(eq(organisations.id, orgId)),
+  );
+  return org?.primary ?? null;
+}
+
+/** Whether an email that waited for the mail server would now say something that is no longer so. */
+async function outOfDate(orgId: OrgId, job: BackupsEmailJob): Promise<boolean> {
+  const workspaceId = await primaryWorkspace(orgId);
+  if (!workspaceId) return true;
+  return withTenant(systemTenant(orgId, [workspaceId]), async (tx) => {
+    const told = {
+      local: await lastTold(tx, workspaceId, 'local'),
+      off_server: await lastTold(tx, workspaceId, 'off_server'),
+    };
+    if (job.problems.length === 0) {
+      return Object.values(told).some((last) => last?.failed && last.seq > job.seq);
+    }
+    return job.problems.every(({ part, since }) => {
+      const last = told[part];
+      return !last?.failed || (last.since ?? since) !== since;
+    });
+  });
+}
+
 /**
  * The engine's `backups.email` job: one email to one person, who must still be an active Owner or
- * Admin. An SMTP failure throws, so pg-boss retries it; the address never reaches a log.
+ * Admin and must not have been overtaken by newer news. An SMTP failure throws, so pg-boss retries it; the address never reaches a log.
  */
 export async function deliverBackupEmail(
   data: unknown,
@@ -191,7 +231,7 @@ export async function deliverBackupEmail(
         ),
       ),
   );
-  if (!person) return 'skipped';
+  if (!person || (await outOfDate(orgId, job))) return 'skipped';
   return span('backups.email', { orgId }, async () => {
     try {
       await sendEmail(backupAlertEmail({ to: person.email, ...backupEmail(job, person.timeZone) }));

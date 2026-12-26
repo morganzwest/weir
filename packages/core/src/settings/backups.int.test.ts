@@ -23,7 +23,7 @@ const NOW = new Date('2026-12-26T10:00:00.000Z');
 const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 const good = { okAt: at('2026-12-26T02:21:00Z'), failedAt: null, reason: null, since: null };
 const bad = { ...good, failedAt: at('2026-12-24T02:22:00Z'), reason: 'the storage did not answer' };
-const status = (local: typeof good | typeof bad, copy: typeof good | typeof bad): BackupStatus => ({
+const status = (local: BackupStatus['local'], copy: BackupStatus['local']): BackupStatus => ({
   format: 1,
   nightly: true,
   local,
@@ -88,7 +88,7 @@ describe('backup warnings', () => {
       name: 'backups.email',
       orgId: acme.orgId,
       userId: acme.userId,
-      offServer: true,
+      working: ['local'],
       problems: [{ part: 'off_server', kind: 'failed' }],
     });
     expect(await check(status(good, bad))).toBe('unchanged');
@@ -134,13 +134,90 @@ describe('backup warnings', () => {
     expect(jobs).toHaveLength(1);
   });
 
+  it('does not call a backup working because nobody expects it any more', async () => {
+    // Still failing from the test before. Disconnected, then nightly backups turned off.
+    const disconnected = { ...status(good, bad), offServer: null };
+    const off = { ...status(good, { ...bad, failedAt: null, reason: null }), nightly: false };
+    for (const state of [disconnected, off]) {
+      expect(await check(state)).toBe('unchanged');
+      expect(jobs).toEqual([]);
+    }
+    // Turned on again with nothing newer than the failure: not news either.
+    const old = { ...good, okAt: at('2026-12-23T02:22:00Z'), since: at('2026-12-26T09:00:00Z') };
+    expect(await check(status(good, old))).toBe('unchanged');
+    // Other storage that fails is a new problem, and a newer copy solves it.
+    expect(await check(status(good, { ...bad, failedAt: at('2026-12-26T09:30:00Z') }))).toBe(
+      'failed',
+    );
+    expect(jobs).toHaveLength(1);
+    expect(await check(status(good, { ...good, okAt: at('2026-12-26T09:45:00Z') }))).toBe(
+      'recovered',
+    );
+    expect(jobs).toHaveLength(1);
+    expect(await check(status(good, bad))).toBe('failed');
+  });
+
+  it('records and sends nothing when a problem ends because backups are no longer expected', async () => {
+    const recovered = async () =>
+      withTenant(tenant(acme), (tx) =>
+        tx
+          .select({ seq: schema.ledgerEntries.seq })
+          .from(schema.ledgerEntries)
+          .where(eq(schema.ledgerEntries.type, 'backup.recovered')),
+      );
+    const missing = { ...good, okAt: at('2026-12-23T02:22:00Z') };
+    const newer = { ...good, okAt: at('2026-12-26T09:50:00Z') };
+    for (const problem of [bad, missing]) {
+      for (const part of ['local', 'off_server'] as const) {
+        const now = (state: BackupStatus['local']) =>
+          part === 'local' ? status(state, newer) : status(newer, state);
+        await check(status(newer, newer));
+        expect(await check(now(problem))).toBe('failed');
+        const before = await recovered();
+        // The timer is turned off. A failure stays a failure; a missed night is no longer missed.
+        const ended = { ...now({ ...problem, failedAt: null, reason: null }), nightly: false };
+        const states: BackupStatus[] = [{ ...now(problem), nightly: false }, ended];
+        if (part === 'off_server') states.push({ ...now(problem), offServer: null });
+        for (const state of states) {
+          expect(await check(state)).toBe('unchanged');
+          expect(jobs).toEqual([]);
+        }
+        expect(await recovered()).toEqual(before);
+        // Only a newer backup is news.
+        expect(await check(now(newer))).toBe('recovered');
+        expect(jobs).toHaveLength(1);
+        expect(await recovered()).toHaveLength(before.length + 1);
+      }
+    }
+    expect(await check(status(good, bad))).toBe('failed');
+  });
+
+  it('drops an email that newer news has overtaken', async () => {
+    const send = async () => {
+      throw new Error('must not be sent');
+    };
+    const [failure] = jobs; // from the test before, still waiting for the mail server
+    const { name: _name, ...failedJob } = failure as { name: string };
+    expect(await check(status(good, good))).toBe('recovered');
+    const { name: _other, ...recoveredJob } = jobs[0] as { name: string };
+    expect(await deliverBackupEmail(failedJob, send)).toBe('skipped');
+    expect(await check(status(good, bad))).toBe('failed');
+    expect(await deliverBackupEmail(recoveredJob, send)).toBe('skipped');
+  });
+
   it('emails an active Owner of that organisation and nobody else', async () => {
     const sent: EmailMessage[] = [];
     const send = async (message: EmailMessage) => void sent.push(message);
     const [problem] = [
       { part: 'off_server', kind: 'failed', since: '2026-12-24T02:22:00.000Z', reason: null },
     ];
-    const job = { orgId: acme.orgId, userId: acme.userId, problems: [problem], offServer: true };
+    const job = {
+      orgId: acme.orgId,
+      userId: acme.userId,
+      problems: [problem],
+      working: [],
+      seq: 1,
+    };
     expect(await deliverBackupEmail(job, send)).toBe('delivered');
     expect(sent[0]).toMatchObject({
       to: 'backups1@nqg.example',
@@ -163,7 +240,7 @@ describe('backup warnings', () => {
   });
 
   it('never repeats the address of a failed email', async () => {
-    const job = { orgId: other.orgId, userId: other.userId, problems: [], offServer: false };
+    const job = { orgId: other.orgId, userId: other.userId, problems: [], working: [], seq: 1 };
     const refuse = async () => {
       throw Object.assign(new Error('550 backups2@nqg.example refused'), { responseCode: 550 });
     };

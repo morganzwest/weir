@@ -379,6 +379,10 @@ check "the newest seven nightly backups are kept" test "$(nightly_files | wc -l)
 check "other backups are never cleaned up" test -f "${by_hand}" -a -f "${WEIR_DIR}/backups/weir-20200101T000000Z-v0.9.0-before-update.tar"
 check "no half-made files are left" not leftovers
 expect_ok "doctor is content again" weirctl doctor
+printf 'LOCAL_ERROR=it did not finish\n' >>"${WEIR_DIR}/backups/state.env"
+expect_error "doctor reports a backup that was cut off" "the last backup failed: it did not finish" weirctl doctor
+check "the console is told that it was cut off" test "$(reported '[(.local.failedAt | type), .local.reason] | tostring')" = '["number","it did not finish"]'
+expect_ok "the next backup clears it" weirctl nightly-backup
 age_state LOCAL_OK_AT 30
 age_state NIGHTLY_SINCE 300
 expect_error "doctor notices that backups stopped" "no backup has been made for 30 hours" weirctl doctor

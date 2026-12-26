@@ -159,8 +159,11 @@ console and by email.
 - **Console.** A card on Settings, General, and a red notice on every page until a backup works again.
   There are no buttons: the console cannot start a backup or change storage, because that would need
   control of the server.
+- **Limits.** The apps cannot see that a run is still going, so they call an off-server copy missed after
+  34 hours: 26, and the 8 a run may take.
 - **Email.** The engine checks every 15 minutes. One email when something new stops working, one when
-  everything works again, no daily repeats. Without SMTP it does not check, so people are told once email
+  everything works again, no daily repeats. "Works again" needs a newer backup: turning nightly backups
+  off or disconnecting the storage sends nothing. Without SMTP it does not check, so people are told once email
   is set up.
 - **What was already told** is the last `backup.failed` or `backup.recovered` entry in the ledger of the
   primary workspace. A table would be one more thing to migrate and isolate, and memory would repeat the
