@@ -190,6 +190,6 @@ address for it.
 - There are two compose files to keep in step. A new service or setting goes into both, and the test
   fails when a production setting is missing.
 - One server is one point of failure. That is within NFR-06.
-- Nightly backups and update notices are still to come. Until then the guide gives a cron line.
+- Nightly backups and off-server copies followed in ADR 0006. Update notices are still to come.
 - Weir needs SMTP or the first-run work of ADR 0004 before anybody can sign in. The installer
   accepts "no email yet" on the assumption that both ship in the same release.

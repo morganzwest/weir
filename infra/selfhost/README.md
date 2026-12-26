@@ -2,7 +2,7 @@
 
 Everything runs on one Linux server with Docker. All features are free; there are no licence keys.
 
-> **Early preview.** Weir is new. Keep backups away from the server, and try it before you depend on it.
+> **Early preview.** Weir is new. [Copy backups off the server](#backups), and try it before you depend on it.
 
 ## What you need
 
@@ -83,12 +83,16 @@ curl -fsSL https://weir.morganwest.me/install.sh |
 
 | Command (with `sudo`) | What it does |
 |---|---|
-| `weirctl status` | what is running, and the age of the last backup |
+| `weirctl status` | what is running, the age of the last backups, and whether they worked |
 | `weirctl logs [service] [-f]` | recent log lines of `web`, `api`, `engine`, `postgres`, `caddy`, `sandbox` or `embeddings` |
 | `weirctl doctor` | looks for problems and says how to fix them |
 | `weirctl backup [file]` | saves the database, by default in `/opt/weir/backups` |
 | `weirctl backup --keys <file>` | saves the keys a backup needs on another server |
+| `weirctl backup connect` | also copies every backup, encrypted, to storage of your own |
+| `weirctl backup list` | shows the copies in that storage |
+| `weirctl backup disconnect` | stops copying. What is stored stays there |
 | `weirctl restore <file> [--keys <file>]` | replaces all data with a backup |
+| `weirctl restore --remote [<id>] [--keys <file>]` | the same, with a copy from your storage |
 | `weirctl update` | backs up, moves to the latest version and goes back by itself if that fails |
 | `weirctl restart` | starts everything and applies changes to `app.env` |
 | `weirctl setup-link` | shows the first-account link again, until it has been used |
@@ -106,26 +110,76 @@ it alone.
 
 ### Backups
 
-`weirctl backup` writes one file. It is on the same server, so copy it somewhere else as well.
-Automatic nightly backups are not built yet, and `weirctl` never deletes a backup. Until then, this
-line in root's crontab makes one every night and removes those older than 14 days:
+Weir backs itself up every night at 02:15 UTC to `/opt/weir/backups` and keeps the newest 7 of those
+nightly backups. Backups you make yourself, or that an update or a restore makes, are never removed. To
+turn the nightly ones off: `sudo systemctl disable --now weir-backup.timer`. Up to a day of work can be
+lost.
 
-```
-15 2 * * * /usr/local/bin/weirctl backup >/dev/null && find /opt/weir/backups -name 'weir-*.tar' -mtime +14 -delete
+If you used the crontab line from an earlier version of this guide, remove it.
+
+**These backups are on the server they protect.** To survive losing it, connect storage of your own:
+
+```sh
+sudo weirctl backup connect
 ```
 
-**Save your keys once, now, and keep them away from the server and from the backups:**
+It asks where to copy to, proves that it can write, read back and delete there, and makes the first
+copy. Every backup is then copied as well, and the last 35 days are kept. Copies are encrypted on your
+server by [restic](https://restic.net) before they leave it. Nothing goes through us.
+
+| Storage | You need |
+|---|---|
+| S3-compatible: any provider, or your own such as [Garage](https://garagehq.deuxfleurs.fr) | the address, an existing bucket, and an access key that may read, write and delete in it |
+| Another server, over SFTP | its name and a user. Weir shows a public key to add there, and its fingerprint to check |
+
+Use a private bucket for this alone. Whoever takes over your server can delete what it can delete, so
+turn on versioning or a recovery period in the storage if it has one.
+
+**Save your keys, and keep them away from the server and from the storage.** Do it again after connecting
+storage, and replace the older file:
 
 ```sh
 sudo weirctl backup --keys /root/weir-keys.env
 ```
 
-A backup without the keys cannot read saved connections, and people with two-factor sign-in cannot
-sign in. A backup never contains the keys, so one leaked file does not reveal your secrets.
+- Without this file, the copies in your storage cannot be opened if the server is lost. Nobody can
+  recover them for you.
+- A backup restored without it cannot read saved connections, and people with two-factor sign-in cannot
+  sign in.
+- A backup never contains the keys, and the keys file does not contain the access key of your storage, so
+  one leaked file does not reveal your secrets.
 
-To move to another server: install Weir there, copy both files over and run
-`sudo weirctl restore <backup> --keys <keys file>`. If the domain changes, people must register
-passkeys again, and SSO and webhook addresses need updating.
+`weirctl status` and `weirctl doctor` warn when a backup failed or is more than 26 hours old.
+
+#### Restore on another server
+
+Install Weir there, then use the storage and the keys file:
+
+```sh
+sudo weirctl restore --remote --keys weir-keys.env
+```
+
+It asks for an access key of the storage, shows the backups and restores the one you choose. Without
+storage, copy a backup file over and run `sudo weirctl restore <backup> --keys <keys file>`.
+
+- Your settings in `app.env`, such as email, are not in a backup. The restore lists the ones to add again.
+- Run `weirctl backup connect` on the new server once the old one has stopped.
+- If the domain changes, people must register passkeys again, and SSO and webhook addresses need updating.
+- Personal data that was redacted after the backup was made is back. Redact it again.
+
+#### Connect without questions
+
+| Setting | Meaning |
+|---|---|
+| `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET` | the address, such as `https://s3.example.com`, and the bucket |
+| `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY` | the access key |
+| `BACKUP_S3_FOLDER`, `BACKUP_S3_REGION` | optional: a folder (`weir`) and a region |
+| `BACKUP_SFTP_HOST`, `BACKUP_SFTP_USER` | the other server and the user there |
+| `BACKUP_SFTP_FINGERPRINT` | the fingerprint you expect, such as `SHA256:...` |
+| `BACKUP_SFTP_PORT`, `BACKUP_SFTP_FOLDER` | optional: a port (`22`) and a folder (`weir-backups`) |
+
+Set them in the environment of `weirctl backup connect --yes` or `weirctl restore --remote --yes`. Over
+SFTP, the first attempt prints the public key to add and then fails; run it again once the key is there.
 
 ### Firewall
 
@@ -145,7 +199,8 @@ own firewall, allow 80/tcp, 443/tcp and 443/udp there.
 | Caddy | 128 MB |
 | **All together** | **6.4 GB** |
 
-These are ceilings, not what Weir uses: a new install sits at about 1.5 GB.
+These are ceilings, not what Weir uses: a new install sits at about 1.5 GB. Copying a backup to your
+storage takes up to 512 MB more while it runs.
 
 The search model is the largest part at rest. See
 [ADR 0005](../../docs/adr/0005-self-host-install.md) for what was measured, and on what.

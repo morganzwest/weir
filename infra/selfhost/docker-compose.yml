@@ -5,10 +5,11 @@
 #   app.env    yours: email (SMTP) and other optional settings, passed to web, api and engine
 #   kek/kek    the encryption key for saved connections. Written once and never replaced
 #   data/      the database; backups/ holds what `weirctl backup` writes
+#   storage/   the address and secrets of the storage backups are copied to, if you connected one
 # `weirctl update` replaces this file. Put your own changes in docker-compose.override.yml.
 #
 # Differences from infra/compose/docker-compose.yml (the 16 GB hosted reference): one engine,
-# no telemetry collector, backups by `weirctl backup` instead of WAL-G, and
+# no telemetry collector, backups by `weirctl backup` and restic instead of WAL-G, and
 # memory limits that fit an 8 GB server. Security settings and networks (ADR 0001) are the same;
 # infra/scripts/tests/selfhost-test.sh checks that the two files do not drift apart.
 
@@ -279,6 +280,33 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    logging: *logging
+    restart: "no"
+
+  # Copies backups, already encrypted, to the storage a person connected (ADR 0006). Not a running
+  # service: weirctl starts it for one command at a time, and it is only downloaded once storage is
+  # connected. It has internet access, so it is not on Postgres's network: it is handed a file.
+  restic:
+    image: restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510
+    profiles: [backup]
+    <<: *hardening
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    environment:
+      # Fewer threads and an earlier clean-up keep it inside its memory limit.
+      GOMAXPROCS: "2"
+      GOGC: "50"
+    env_file:
+      - path: ${WEIR_STORAGE_FILE:-./storage/storage.env}
+        required: false
+    volumes:
+      - ./storage:/storage:ro
+    networks: [egress]
+    deploy:
+      resources:
+        limits:
+          memory: 512m
     logging: *logging
     restart: "no"
 

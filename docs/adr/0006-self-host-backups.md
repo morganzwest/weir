@@ -1,9 +1,11 @@
 # ADR 0006: Automatic backups and an off-server copy for self-hosted Weir
 
-- **Status:** Proposed. Nothing here is built yet
+- **Status:** Accepted
 - **Date:** 2026-12-26
 - **Requirements:** NFR-05 (backups), NFR-06 (availability), SEC-03 (secrets at rest), FR-95 (redaction), FR-96 (retention)
 - **Builds on:** ADR 0001 (egress), ADR 0005 section 6 (one-file backups, keys kept apart)
+- **Implemented in:** `infra/selfhost/`, `infra/scripts/tests/selfhost-*.sh`. The console and email
+  warnings of section 7 are still to be built
 
 ## Context
 
@@ -18,7 +20,7 @@ server and never delete the only good backup.
 
 ## Decision summary
 
-| # | Concern | Proposal |
+| # | Concern | Decision |
 |---|---|---|
 | 1 | Every night | On by default, to the local folder, newest 7 kept |
 | 2 | Off-server copy | Optional. restic, to any S3-compatible store or any server over SFTP |
@@ -30,30 +32,30 @@ server and never delete the only good backup.
 
 ## 1. Every night
 
-A systemd timer runs at 02:15, or at the next start if the server was off. Every supported system has
+A systemd timer runs at 02:15 UTC, or at the next start if the server was off. Every supported system has
 systemd, and `infra/systemd` already works this way. Cron would skip a missed night, and a scheduler in a
 container would need control of Docker, which means root.
 
-- One dump per night feeds both copies. The local file is finished and read back first, so a storage
-  problem never costs the local backup.
+- The local file is finished and read back first, so a storage problem never costs the local backup. The
+  off-server copy has a dump of its own (section 2).
 - Nightly files get their own name ending. Clean-up only touches those, only after a new one has been read
   back, and keeps the newest 7 by count, not by age. If backups stop, nothing is removed.
 - Backups made by hand, before an update or before a restore are never removed. `doctor` shows the space
   they use.
-- If the disk could not hold the new backup with room to spare, the backup fails with a clear message
-  instead of filling the disk under Postgres.
-- `install` and `update` add the timer; `uninstall` removes it.
+- A backup stops and fails when 2 GB of disk is left, instead of filling the disk under Postgres.
+- `install` and `update` add the timer; `uninstall` removes it. An update leaves a timer that somebody
+  turned off alone.
 
 ## 2. The tool for the off-server copy
 
 | Option | Pros | Cons |
 |---|---|---|
-| **A. restic (proposed)** | BSD-2 licence; one 66 MB image for x86 and ARM; encryption cannot be turned off; S3 and SFTP built in; stores only what changed; has its own history, clean-up and checks | Files can only be opened with restic; a lost password cannot be recovered |
+| **A. restic (chosen)** | BSD-2 licence; one 66 MB image for x86 and ARM; encryption cannot be turned off; S3 and SFTP built in; stores only what changed; has its own history, clean-up and checks | Files can only be opened with restic; a lost password cannot be recovered |
 | B. rclone with its encryption | MIT; 131 MB; reaches Google Drive, OneDrive and Dropbox as well | Copies files: history, clean-up and checks would be ours to write; a full copy every night; consumer drives need a browser sign-in that can expire unnoticed |
 | C. WAL-G, as in production | Loses minutes, not a day; already in the Postgres image; S3 and SSH | Restores only to the same Postgres major version and processor type; gives Postgres internet access it does not have now; if storage stops answering, logs fill the disk until Weir stops |
 | D. Plain S3 upload with `curl` and `openssl` | Nothing to download | Our own encryption, large-upload, retry and clean-up code; no SFTP; the riskiest code to write ourselves |
 
-**Proposal: A.** restic also speaks Azure, Google Cloud Storage and rclone, so B can be added underneath
+**Decision: A.** restic also speaks Azure, Google Cloud Storage and rclone, so B can be added underneath
 later without changing the backup format. C stays the answer for operators who need NFR-05, through
 `infra/compose`.
 
@@ -75,9 +77,10 @@ in local containers:
 | Second night, changes scattered over the whole table | Almost a full copy, either way |
 | Peak memory of restic | 174 to 470 MB, under a 512 MB limit |
 
-So the off-server copy is made from an uncompressed dump, which restic compresses itself. 470 MB is close
-to the limit: limiting restic's threads has to be tested before release. ARM, a real provider and a large
-database are still to be tested.
+So the off-server copy is made from an uncompressed dump, which restic compresses itself. 470 MB is
+close to the limit of 512 MB, so it runs with two threads and an earlier memory clean-up. With a 3 GB file
+that peaked at 186 MB instead of 454 MB, and took 38 seconds instead of 24. A real provider over the
+internet, ARM and a database of tens of gigabytes are still to be tested.
 
 MinIO, the usual test store, no longer publishes community images. Tests use Versity Gateway (Apache-2.0).
 
@@ -89,12 +92,12 @@ MinIO, the usual test store, no longer publishes community images. Tests use Ver
 - **SFTP:** address, user and folder. Weir makes its own SSH key and shows the public half to add on the
   other server, then shows that server's fingerprint to confirm.
 
-It writes, reads back and deletes a test file, and saves nothing unless all three work. Then it creates the
-backup password, writes the new keys file and makes the first backup straight away. The answers can also
-come from the environment, as with the installer. `weirctl backup disconnect` stops the copies and leaves
+It writes, reads back and deletes a test file, and saves nothing unless all three work. Then it makes the
+first copy straight away and says to save the keys file. The answers can also come from the environment,
+as with the installer. `weirctl backup disconnect` stops the copies and leaves
 the stored ones alone.
 
-Storage credentials and the password live in `/opt/weir/backup.env`, 0600 root. They are never printed,
+Storage credentials and the password live in `/opt/weir/storage/`, readable by root only. They are never printed,
 logged or put on a command line, and no Weir service receives them.
 
 **The server can delete what it can write.** Somebody who takes over the server could remove the copies.
@@ -105,13 +108,17 @@ period in the storage itself, where the provider has it, with a key that cannot 
 
 | Option | Pros | Cons |
 |---|---|---|
-| **A. The keys file gains the backup password and storage address, not the storage access key (proposed)** | Still one file; alone it opens nothing | On a new server, the person signs in to their storage for an access key |
+| **A. The keys file gains the backup password and storage address, not the storage access key (chosen)** | Still one file; alone it opens nothing | On a new server, the person signs in to their storage for an access key |
 | B. The storage access key goes in as well | One file restores everything | One leaked file gives away everything |
 | C. The person chooses a password | Nothing generated | Weak or forgotten passwords |
 
-**Proposal: A.** It keeps the rule of ADR 0005: one leaked file is never enough. A backup still never
-contains Weir's keys. A keys file saved before connecting lacks the password, so `connect` writes a new one
-and says to replace the old one, and `doctor` warns until that has been done.
+**Decision: A.** It keeps the rule of ADR 0005: one leaked file is never enough. A backup still never
+contains Weir's keys. Every install generates the backup password with its other secrets, whether or not
+storage is connected. `doctor` warns when the keys were never exported, or not since they or the storage
+changed. It cannot know whether the file was kept.
+
+A restore with a keys file takes over its backup password too, so the new server can go on with the same
+storage. A server that already has storage connected keeps its own password.
 
 `app.env` is not in the backup, because it holds the mail password. The backup records the names of its
 settings, without values, and a restore on a new server lists the ones to fill in again.
@@ -134,8 +141,9 @@ On a blank server: install Weir, then `sudo weirctl restore --remote --keys weir
 storage access key, lists the backups, fetches the chosen one and continues with today's restore: it loads
 beside the live data, swaps, and goes back if Weir does not start.
 
-The new server only reads until somebody runs `backup connect` on it, so two servers never clean up each
-other's copies.
+The new server only reads until somebody runs `backup connect` on it. Copies are grouped by domain, so a
+Weir that moved carries on its own series. Two servers with one domain must not both be connected to the
+same folder: they would share the 35 days.
 
 ## 7. Knowing when it stops
 
