@@ -838,7 +838,7 @@ guarded_write() {
   else tail -n 3 "${file}.log" >&2; fi
   return 1
 }
-# shellcheck disable=SC2329 # guarded_write calls it
+# shellcheck disable=SC2317,SC2329 # guarded_write calls it (older versions call this SC2317)
 dump_database() { compose exec -T postgres pg_dump -U postgres -d weir -Fc "$@" </dev/null; }
 
 # Writes database.dump and its description backup.env to the directory $1, for Weir $2. More
