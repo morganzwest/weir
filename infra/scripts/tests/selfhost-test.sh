@@ -47,8 +47,10 @@ case "${args}" in
   *" up "*) [[ "${FAIL_UP:-}" != "${tag}" ]] && echo up >"${state}" ;;
   *" down "* | *" stop "*) rm -f "${state}" ;;
   *" run "*" restic "*) exec "${WORK}/stubs/fake-restic" "$@" ;;
-  *" pg_dump "*) [[ "${FAIL_DUMP:-}" != true ]] && echo "${DUMP:-dump of ${tag}}" ;;
+  *" pg_dump "*) [[ -z "${DUMP_MB:-}" ]] || exec head -c "${DUMP_MB}M" /dev/zero
+    [[ "${FAIL_DUMP:-}" != true ]] && echo "${DUMP:-dump of ${tag}}" ;;
   *" psql "*" -c select 1 "*) [[ "${DATABASE_DOWN:-}" != true ]] ;;
+  *" pg_restore --file=/dev/null"*) cat >/dev/null; [[ "${FAIL_READBACK:-}" != true ]] ;;
   *" pg_restore "*) cat >/dev/null ;;
   *"exists (select 1 from organisations)"*) echo "${HAS_ORGANISATION:-f}" ;;
   *"to_regclass"*) echo t ;;
@@ -77,7 +79,8 @@ STUB
 cat >"${WORK}/stubs/fake-restic" <<'STUB'
 #!/usr/bin/env bash
 # Pretends to be restic and the storage behind it, which is a directory for each address. Answers with
-# restic's own exit codes: 10 there is no repository, 12 the password is wrong.
+# restic's own exit codes: 10 there is no repository, 11 it is locked, 12 the password is wrong. The file
+# "lock" is a lock that a dead run left behind: restic removes it only on request, and only an old one.
 args=" $* "
 setting() { sed -n "s/^$1='\(.*\)'$/\1/p" "${WEIR_STORAGE_FILE}"; }
 store="${WORK}/store/$(setting RESTIC_REPOSITORY | tr -c 'a-z0-9\n' _)"
@@ -85,8 +88,8 @@ mount="$(sed -n 's/.* -v \([^ ]*\):\/weir:ro .*/\1/p' <<<"${args}")"
 case "${args}" in
   *"ssh-keygen -q"*) echo "PRIVATE KEY"; exit ;;
   *" ssh-keygen restic -y "*) echo "ssh-ed25519 AAAApublic weir-backup"; exit ;;
-  *" ssh-keyscan "*) printf '# comment\nnas.test ssh-ed25519 AAAAhost\n'; exit ;;
-  *"ssh-keygen -lf"*) echo "256 SHA256:expected nas.test (ED25519)"; exit ;;
+  *" ssh-keyscan "*) printf '# comment\nnas.test ssh-rsa AAAAother\nnas.test ssh-ed25519 AAAAhost\n'; exit ;;
+  *"ssh-keygen -lf"*) exec sh -c "${@: -3:1}" sh "${!#}" ;;
 esac
 args=" ${args##* restic } " # only what restic itself is given
 if [[ "${STORAGE_DOWN:-}" == true ]]; then
@@ -95,6 +98,11 @@ if [[ "${STORAGE_DOWN:-}" == true ]]; then
 fi
 [[ "${args}" == *" init "* || -f "${store}/password" ]] || exit 10
 [[ "${args}" == *" init "* || "$(cat "${store}/password")" == "$(setting RESTIC_PASSWORD)" ]] || exit 12
+if [[ "${args}" == *" unlock "* ]]; then [[ "$(cat "${store}/lock" 2>/dev/null)" != old ]] || rm "${store}/lock"; exit; fi
+if [[ -e "${store}/lock" && "${args}" != *" init "* && "${args}" != *" --no-lock "* ]]; then
+  echo "unable to create lock in backend: repository is already locked by PID 1 on 0a1b2c3d4e5f" >&2
+  exit 11
+fi
 case "${args}" in
   *" init "*) mkdir -p "${store}/copies"; setting RESTIC_PASSWORD >"${store}/password" ;;
   *" backup "*" connection-test "*) cp "${mount}/connection-test" "${store}/test" ;;
@@ -105,6 +113,7 @@ case "${args}" in
   *" dump --tag connection-test "*) if [[ "${NO_READ:-}" == true ]]; then echo other; else cat "${store}/test"; fi ;;
   *" dump "*) id="$(sed 's/.* dump \([0-9a-f]*\) .*/\1/' <<<"${args}")"; cat "${store}/copies/${id}/${!##/weir/}" ;;
   *" forget "*" connection-test "*) [[ "${NO_DELETE:-}" != true ]] || { echo "Fatal: access denied" >&2; exit 1; }; rm "${store}/test" ;;
+  *" forget "*) [[ "${FAIL_CLEANUP:-}" != true ]] ;;
   *" snapshots --json --tag connection-test "*) if [[ -e "${store}/test" ]]; then echo '[{}]'; else echo '[]'; fi ;;
   *" snapshots "*) for id in $(ls -r "${store}/copies"); do printf '%s\t2026-01-02 02:15\tweir\tv1.0.0\n' "${id}"; done ;;
   *" check "*) [[ "${FAIL_CHECK:-}" != true ]] ;;
@@ -123,6 +132,19 @@ STUB
 cat >"${WORK}/stubs/getent" <<'STUB'
 #!/usr/bin/env bash
 [[ -n "${DNS_ANSWER:-}" ]] && printf '%s STREAM %s\n' "${DNS_ANSWER}" "$2"
+STUB
+cat >"${WORK}/stubs/ssh-keygen" <<'STUB'
+#!/bin/sh
+read -r key
+case "${key}" in *AAAAhost) echo "256 SHA256:expected nas.test (ED25519)" ;; *) echo "3072 SHA256:unexpected nas.test (RSA)" ;; esac
+STUB
+REAL_DF="$(command -v df)"
+export REAL_DF
+cat >"${WORK}/stubs/df" <<'STUB'
+#!/usr/bin/env bash
+# The real answer, unless FREE_MB says how much room there is.
+[[ -n "${FREE_MB:-}" ]] || exec "${REAL_DF}" "$@"
+printf 'Filesystem Blocks Used Available\nfake 0 0 %s\n' "$((FREE_MB * 1024))"
 STUB
 printf '#!/bin/sh\necho "10.0.0.5 172.17.0.1"\n' >"${WORK}/stubs/hostname"
 printf '#!/bin/sh\nexit 0\n' >"${WORK}/stubs/sleep"
@@ -323,8 +345,14 @@ expect_ok "the keys can be saved" weirctl backup --keys "${WORK}/keys.env"
 check "the keys file is private and complete" bash -c "[ \$(stat -c %a '${WORK}/keys.env') = 600 ] && grep -qx \"WEIR_KEK=\$(cat '${WEIR_DIR}/kek/kek')\" '${WORK}/keys.env' && grep -q '^BETTER_AUTH_SECRET=.' '${WORK}/keys.env'"
 expect_error "a keys file is never overwritten" "already exists" weirctl backup --keys "${WORK}/keys.env"
 expect_error "restore asks first" "Add --yes" weirctl restore "${backup}"
+: >"${CALLS}"
+FREE_MB=1 expect_error "a restore without room to save the current data says so" "not enough free disk space" weirctl restore "${backup}" --yes
+check "and does not stop Weir for it" not called " stop "
+FAIL_DUMP=true expect_error "a restore says why the current data could not be saved" "could not back up the current data (the database could not be saved)" weirctl restore "${backup}" --yes
+mkdir -p "${WEIR_DIR}/backups/.restore.cutoff"
 expect_ok "restore succeeds" weirctl restore "${backup}" --yes
 check "restore saves the current data first" test -n "$(find "${WEIR_DIR}/backups" -name '*before-restore.tar')"
+check "what a restore that was cut off left behind is removed" test ! -e "${WEIR_DIR}/backups/.restore.cutoff"
 cp "${backup}" "${WORK}/damaged.tar"
 printf 'dXmp' | dd of="${WORK}/damaged.tar" bs=1 seek="$(($(grep -abo 'dump of' "${WORK}/damaged.tar" | head -1 | cut -d: -f1)))" conv=notrunc 2>/dev/null
 expect_error "a damaged backup is refused" "is damaged" weirctl restore "${WORK}/damaged.tar" --yes
@@ -370,6 +398,14 @@ check "a failed backup cleans nothing up" test "$(nightly_files | wc -l)" = 9
 expect_error "doctor reports the failure" "the last backup failed: the database could not be saved" weirctl doctor
 expect_ok "status still works" weirctl status
 check "status reports the failure" output_has "the last backup failed"
+mv "${WEIR_DIR}.state" "${WORK}/state-kept"
+expect_error "status says when not everything is running" "Not everything is running" weirctl status
+check "status then still reports the failed backup" output_has "the last backup failed"
+mv "${WORK}/state-kept" "${WEIR_DIR}.state"
+FAIL_READBACK=true expect_error "a backup that cannot be read back is a failure" "not every backup was made" weirctl nightly-backup
+check "it is not kept, and nothing is cleaned up for it" test "$(nightly_files | wc -l)" = 9
+FREE_MB=3 DUMP_MB=8 expect_error "a backup stops before the disk is full" "not enough free disk space" weirctl nightly-backup
+check "the part that was written is removed" not leftovers
 WEIR_DISK_RESERVE_MB=999999999 expect_error "a backup never fills the disk" "not enough free disk space" weirctl nightly-backup
 DATABASE_DOWN=true expect_error "a database that is down is reported" "the database did not answer" weirctl nightly-backup
 check "a failure that goes on keeps its first day" test "$(reported '[.local.failedAt, .local.reason] | tostring')" = '[1000,"the database did not answer"]'
@@ -379,6 +415,15 @@ check "the newest seven nightly backups are kept" test "$(nightly_files | wc -l)
 check "other backups are never cleaned up" test -f "${by_hand}" -a -f "${WEIR_DIR}/backups/weir-20200101T000000Z-v0.9.0-before-update.tar"
 check "no half-made files are left" not leftovers
 expect_ok "doctor is content again" weirctl doctor
+check "doctor shows the room that backups take which are never removed" output_has "2 backups made by hand, or before an update or a restore"
+flock "${WEIR_LOCK_FILE}" /bin/sleep 2 &
+WEIR_LOCK_WAIT_S=20 expect_ok "the nightly backup waits for another command" weirctl nightly-backup
+wait
+flock "${WEIR_LOCK_FILE}" /bin/sleep 4 &
+/bin/sleep 0.5
+WEIR_LOCK_WAIT_S=1 expect_error "a command that never ends costs a backup, and it says so" "another weirctl command is still running" weirctl nightly-backup
+check "the console is told why there is no backup" test "$(reported .local.reason)" = "another weirctl command was still running"
+wait
 printf 'LOCAL_ERROR=it did not finish\n' >>"${WEIR_DIR}/backups/state.env"
 expect_error "doctor reports a backup that was cut off" "the last backup failed: it did not finish" weirctl doctor
 check "the console is told that it was cut off" test "$(reported '[(.local.failedAt | type), .local.reason] | tostring')" = '["number","it did not finish"]'
@@ -405,12 +450,14 @@ STORAGE_DOWN=true expect_error "storage that does not answer is not connected" "
 NO_READ=true expect_error "storage that cannot be read is not connected" "cannot read back" weirctl backup connect
 NO_DELETE=true expect_error "storage that cannot delete is not connected" "cannot delete there" weirctl backup connect
 check "a refused connection leaves nothing behind" not eval 'connected || leftovers'
+mkdir -p "${WEIR_DIR}/backups/.connect.cutoff"
 # shellcheck disable=SC2016 # must not expand
 BACKUP_S3_ENDPOINT='https://s3.test/$(id)' expect_error "a strange address is refused" "must look like" weirctl backup connect
 BACKUP_S3_FOLDER=../other expect_error "a strange folder is refused" "folder is not valid" weirctl backup connect
 BACKUP_S3_SECRET_KEY="a'b" expect_error "a strange secret is refused" "not valid" weirctl backup connect
 DUMP="the data" expect_ok "connecting storage" weirctl backup connect
 check "it makes the first copy" grep -rqx "the data" "${WORK}/store"
+check "what a connection that was cut off left behind is removed" not leftovers
 check "it says to save the keys" output_has "weirctl backup --keys"
 check "the console is told where the copies go" test "$(reported '[.offServer.storage, (.offServer.okAt | type), .offServer.failedAt] | tostring')" = '["bucket my-backups at s3.test","number",null]'
 check "the storage settings are private" test "$(stat -c '%a' "${WEIR_DIR}/storage/storage.env") $(stat -c '%a' "${WEIR_DIR}/storage")" = "600 700"
@@ -440,6 +487,22 @@ FAIL_DUMP=true expect_error "a failed dump sends nothing" "not every backup was 
 DUMP="newer data" expect_ok "the next night works again" weirctl nightly-backup
 check "copies are cleaned up by count" called "forget -q --host localhost --tag weir --group-by host --keep-daily 35 --prune"
 check "no half-made copies are left" not leftovers
+store="$(dirname "$(find "${WORK}/store" -name password)")"
+echo old >"${store}/lock"
+expect_ok "the copies are listed while a dead run's lock is there" weirctl backup list
+check "listing removes no lock" test -e "${store}/lock"
+expect_ok "the next backup removes an old lock" weirctl nightly-backup
+check "the old lock is gone" test ! -e "${store}/lock"
+echo new >"${store}/lock"
+expect_error "a lock that is still fresh is explained" "clears after 30 minutes" weirctl nightly-backup
+rm "${store}/lock"
+FAIL_CLEANUP=true expect_ok "a clean-up that fails does not cost the copy" weirctl nightly-backup
+expect_ok "one failed clean-up is no problem yet" weirctl doctor
+age_state CLEANUP_FAILED_AT 72
+FAIL_CLEANUP=true weirctl nightly-backup >/dev/null 2>&1
+expect_error "doctor reports a clean-up that keeps failing" "older off-server copies could not be removed for 3 days" weirctl doctor
+expect_ok "a clean-up that works" weirctl nightly-backup
+expect_ok "clears it" weirctl doctor
 age_state CHECKED_AT 200
 FAIL_CHECK=true expect_error "damaged copies are noticed" "did not pass their weekly check" weirctl nightly-backup
 expect_ok "a good check clears it" weirctl nightly-backup
@@ -463,13 +526,17 @@ grep -v BACKUP "${WORK}/s3-keys.env" >"${WORK}/old-keys.env"
 expect_error "an older keys file is explained" "holds no backup password" weirctl restore --remote --keys "${WORK}/old-keys.env" --yes
 unset BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET
 expect_error "an unknown copy is refused" "there is no backup '12345678'" weirctl restore --remote 12345678 --keys "${WORK}/s3-keys.env" --yes
-expect_ok "a blank server restores from the storage" weirctl restore --remote --keys "${WORK}/s3-keys.env" --yes
+echo old >"${store}/lock"
+expect_ok "a blank server restores from the storage, also when the lost server left a lock" weirctl restore --remote --keys "${WORK}/s3-keys.env" --yes
 check "it takes the encryption key and backup password" test "$(cat "${WEIR_DIR}/kek/kek") $(value WEIR_BACKUP_PASSWORD)" = "${source_key} ${source_password}"
 check "it lists the settings to add again" output_has "HUBSPOT_CLIENT_SECRET"
 check "it is not connected by itself" not connected
 check "it keeps no storage secret" not grep -rqF 'secret/key+1' "${WEIR_DIR}"
 export BACKUP_S3_ENDPOINT=https://s3.test BACKUP_S3_BUCKET=my-backups
-expect_ok "it can go on with the same storage" weirctl backup connect
+echo new >"${store}/lock"
+expect_error "a fresh lock is explained when connecting" "clears after 30 minutes" weirctl backup connect
+echo old >"${store}/lock"
+expect_ok "it can go on with the same storage, and removes an old lock" weirctl backup connect
 check "it finds the earlier copies" output_has "found Weir backups there already"
 expect_ok "disconnecting" weirctl backup disconnect --yes
 check "the console is told that nothing is connected" test "$(reported .offServer)" = null
@@ -487,9 +554,10 @@ BACKUP_SFTP_FINGERPRINT=SHA256:other expect_error "a server with another fingerp
 BACKUP_SFTP_FINGERPRINT=SHA256:expected expect_ok "connecting a server over SFTP" weirctl backup connect
 check "it shows the public key to add" output_has "ssh-ed25519 AAAApublic"
 check "its address is complete" grep -qx "RESTIC_REPOSITORY='sftp://weir@nas.test:22/weir-backups'" "${WEIR_DIR}/storage/storage.env"
-check "only that server is trusted" test "$(cat "${WEIR_DIR}/storage/known_hosts")" = "nas.test ssh-ed25519 AAAAhost"
+check "only the key with that fingerprint is trusted, not every key the server showed" test "$(cat "${WEIR_DIR}/storage/known_hosts")" = "nas.test ssh-ed25519 AAAAhost"
 check "the SSH key is private" test "$(stat -c %a "${WEIR_DIR}/storage/id_ed25519")" = 600
 expect_ok "deleting everything" weirctl uninstall --delete-data --confirm localhost
+check "it warns that the copies cannot be opened without the keys" output_has "can only be opened with your keys file, and you have not saved it"
 check "deleting everything removes the storage secrets" test ! -e "${WEIR_DIR}"
 unset "${!BACKUP_SFTP_@}"
 
@@ -507,16 +575,22 @@ expect_error "update asks first" "Add --yes" weirctl update
 FAIL_PULL=v1.1.0 expect_error "a failed download leaves Weir running" "nothing was changed" weirctl update --yes
 check "a failed download changes no file" test "$(cd "${WEIR_DIR}" && value TAG)" = v1.0.0
 : >"${CALLS}"
+FREE_MB=1 expect_error "an update without room for its backup says so" "not enough free disk space" weirctl update --yes
+check "and does not stop Weir for it" not called " stop "
+FAIL_DUMP=true expect_error "an update that cannot back up says why" "the backup failed: the database could not be saved" weirctl update --yes
+: >"${CALLS}"
 FAIL_MIGRATE=v1.1.0 expect_error "a failed update goes back" "is running again with its data" weirctl update --yes
 check "a failed update restores the data" called "alter database weir_incoming rename to weir"
 check "a failed update starts the old version" bash -c "tail -n 3 '${CALLS}' | grep -q 'up -d --remove-orphans.*TAG=v1.0.0'"
 check "a failed update puts the files back" test "$(fingerprint_host | grep -v backups | grep -v ' [0-9]*$')" = "$(grep -v ' [0-9]*$' <<<"${before}")"
 FAIL_UP=v1.1.0 expect_error "a new version that does not start goes back" "is running again with its data" weirctl update --yes
 : >"${CALLS}"
+rm "${WEIR_SYSTEMD_DIR}/on"
 expect_ok "update succeeds" weirctl update --yes
 check "update records the version" grep -qx v1.1.0 "${WEIR_DIR}/VERSION"
 check "update backs up while the apps are stopped" bash -c "s=\$(grep -n ' stop ' '${CALLS}' | head -1 | cut -d: -f1); d=\$(grep -n 'pg_dump' '${CALLS}' | head -1 | cut -d: -f1); m=\$(grep -n 'migrate ' '${CALLS}' | head -1 | cut -d: -f1); [ \"\$s\" -lt \"\$d\" ] && [ \"\$d\" -lt \"\$m\" ]"
-check "update leaves a timer that is on alone" bash -c "! grep -q 'systemctl enable' '${CALLS}'"
+check "update leaves a timer that was turned off alone" bash -c "! grep -q 'systemctl enable' '${CALLS}' && [ ! -e '${WEIR_SYSTEMD_DIR}/on' ]"
+check "update tells the console that it is off" test "$(reported .nightly)" = false
 check "update keeps app.env" grep -qx '# mine' "${WEIR_DIR}/app.env"
 expect_error "update never goes to an older version" "is older than the installed" weirctl update --version v1.0.0 --yes
 expect_ok "the installer on an older release changes nothing" sh "${WORK}/releases/download/v1.0.0/install.sh" --yes --skip-checks

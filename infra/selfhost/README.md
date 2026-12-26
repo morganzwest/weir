@@ -88,7 +88,7 @@ curl -fsSL https://weir.morganwest.me/install.sh |
 | `weirctl doctor` | looks for problems and says how to fix them |
 | `weirctl backup [file]` | saves the database, by default in `/opt/weir/backups` |
 | `weirctl backup --keys <file>` | saves the keys a backup needs on another server |
-| `weirctl backup connect` | also copies every backup, encrypted, to storage of your own |
+| `weirctl backup connect` | also copies backups, encrypted, to storage of your own |
 | `weirctl backup list` | shows the copies in that storage |
 | `weirctl backup disconnect` | stops copying. What is stored stays there |
 | `weirctl restore <file> [--keys <file>]` | replaces all data with a backup |
@@ -112,8 +112,8 @@ it alone.
 
 Weir backs itself up every night at 02:15 UTC to `/opt/weir/backups` and keeps the newest 7 of those
 nightly backups. Backups you make yourself, or that an update or a restore makes, are never removed. To
-turn the nightly ones off: `sudo systemctl disable --now weir-backup.timer`. Up to a day of work can be
-lost.
+turn the nightly ones off: `sudo systemctl disable --now weir-backup.timer`, then `sudo weirctl doctor`,
+which also tells Weir not to warn about it. Up to a day of work can be lost.
 
 If you used the crontab line from an earlier version of this guide, remove it.
 
@@ -124,8 +124,9 @@ sudo weirctl backup connect
 ```
 
 It asks where to copy to, proves that it can write, read back and delete there, and makes the first
-copy. Every backup is then copied as well, and the last 35 days are kept. Copies are encrypted on your
-server by [restic](https://restic.net) before they leave it. Nothing goes through us.
+copy. The nightly backups are then copied as well, and so is each one you make with `sudo weirctl backup`;
+the last 35 days are kept. Copies are encrypted on your server by [restic](https://restic.net) before they
+leave it. Nothing goes through us.
 
 | Storage | You need |
 |---|---|

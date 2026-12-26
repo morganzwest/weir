@@ -97,6 +97,15 @@ allow_ssh_key() {
 restore_s3() {
   BACKUP_S3_ACCESS_KEY=test-access BACKUP_S3_SECRET_KEY=test-secret/key+1 weirctl restore --remote --yes "$@"
 }
+# What a server leaves in the storage when it is lost while it checks or cleans up: an exclusive lock.
+locks=/store/weir-test/weir/locks
+leave_a_lock() {
+  (cd /opt/weir && docker compose --profile backup run --detach --name weir-test-lock --entrypoint restic restic \
+    --no-cache --limit-download 1 check --read-data) || return 1
+  for _ in $(seq 30); do [[ -z "$(docker exec weir-test-s3 ls "${locks}")" ]] || break; sleep 1; done
+  docker kill weir-test-lock && docker rm --force weir-test-lock && docker exec weir-test-s3 ls "${locks}" | grep .
+}
+refused_for_lock() { local said; if said="$(weirctl backup 2>&1)"; then return 1; fi; printf '%s\n' "${said}"; grep -q '30 minutes' <<<"${said}"; }
 copies() { weirctl backup list | grep -c UTC; }
 marker() { [[ "$(sql "select to_regclass('public.selfhost_test') is not null")" == "$1" ]]; }
 
@@ -156,6 +165,11 @@ check "the storage lists both copies" test "$(copies)" = 2
 check "keys export with storage" weirctl backup --keys /root/weir-test-s3-keys.env
 check "doctor with storage" weirctl doctor
 check "no storage secret in the journal" not grep -qF -e test-secret -e "$(value WEIR_BACKUP_PASSWORD)" <(journalctl -u weir-backup --no-pager)
+check "a server that is lost during a check leaves a lock" leave_a_lock
+check "the copies are listed all the same" test "$(copies)" = 2
+check "and restored all the same" weirctl restore --remote --yes
+check "a new copy waits for the lock to clear, and says so" refused_for_lock
+docker exec weir-test-s3 sh -c "rm ${locks}/*"
 docker stop weir-test-s3 >/dev/null
 check "a store that is down does not stop the backup here" not env WEIR_COPY_LIMIT_S=20 weirctl nightly-backup
 check "the backup here is made all the same" test "$(find /opt/weir/backups -name 'weir-*-nightly.tar' | wc -l)" = 3
@@ -169,6 +183,7 @@ check "the console and the engine are told that it works" apps_are_told 's.offSe
 check "SFTP shows its key and is refused until it is allowed" not connect_sftp
 allow_ssh_key
 check "connecting an SFTP server" connect_sftp
+check "only the SSH key that was checked is trusted" test "$(cut -d ' ' -f 2 /opt/weir/storage/known_hosts)" = ssh-ed25519
 check "restoring from the SFTP server" weirctl restore --remote --yes
 check "disconnecting" weirctl backup disconnect --yes
 

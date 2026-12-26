@@ -91,7 +91,8 @@ MinIO, the usual test store, no longer publishes community images. Tests use Ver
 
 - **S3:** address, bucket, access key and secret. Region and folder have defaults.
 - **SFTP:** address, user and folder. Weir makes its own SSH key and shows the public half to add on the
-  other server, then shows that server's fingerprint to confirm.
+  other server, then shows that server's fingerprint to confirm. Only the key with that fingerprint is
+  trusted, not the server's other keys.
 
 It writes, reads back and deletes a test file, and saves nothing unless all three work. Then it makes the
 first copy straight away and says to save the keys file. The answers can also come from the environment,
@@ -133,14 +134,19 @@ Longer monthly copies were considered and left out. A redacted person (FR-95) st
 backups until those are gone, so keeping less is the better default. After a restore, redactions made since
 that backup have to be done again; the guide will say so.
 
-Clean-up runs only after a successful upload. Once a week the store is checked and a small part of it is
-read back.
+Clean-up runs only after a successful upload. One that keeps failing for two days shows in `status` and
+`doctor`, because the 35 days are then no longer kept to. Once a week the store is checked and a small part
+of it is read back.
 
 ## 6. Restore
 
 On a blank server: install Weir, then `sudo weirctl restore --remote --keys weir-keys.env`. It asks for a
 storage access key, lists the backups, fetches the chosen one and continues with today's restore: it loads
 beside the live data, swaps, and goes back if Weir does not start.
+
+Reading ignores restic's locks. A server lost during a clean-up or a check leaves a lock that nothing else
+removes, and it must not stand between people and their copies. A copy read while another server cleans up
+is caught by the checksum of the dump. Writing respects locks: `weirctl` removes those older than 30 minutes.
 
 The new server only reads until somebody runs `backup connect` on it. Copies are grouped by domain, so a
 Weir that moved carries on its own series. Two servers with one domain must not both be connected to the

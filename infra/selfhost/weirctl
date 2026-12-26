@@ -121,9 +121,9 @@ is_local() { [[ -z "$(env_value WEIR_DOMAIN)" ]]; }
 has_data() { [[ -d "${WEIR_DIR}/data/postgres" && -n "$(ls -A "${WEIR_DIR}/data/postgres" 2>/dev/null)" ]]; }
 
 # One weirctl change at a time. take_lock <seconds> waits that long for the other one.
+try_lock() { exec 9>"${LOCK_FILE}"; flock -w "${1:-0}" 9; }
 take_lock() {
-  exec 9>"${LOCK_FILE}"
-  flock -w "${1:-0}" 9 || die "another weirctl command is still running"
+  try_lock || die "another weirctl command is still running"
 }
 
 # --- Questions ------------------------------------------------------------------------------------
@@ -174,6 +174,8 @@ free_disk_kb() {
   while [[ ! -d "${dir}" ]]; do dir="$(dirname "${dir}")"; done
   df -Pk "${dir}" | awk 'NR == 2 {print $4}'
 }
+# False when a backup would fail at once: better to know before stopping anything for it.
+has_room() { (($(free_disk_kb "${WEIR_DIR}") > DISK_RESERVE_MB * 1024)); }
 free_disk_gb() { echo $(($(free_disk_kb "$1") / 1024 / 1024)); }
 port_in_use() {
   cat /proc/net/tcp /proc/net/tcp6 2>/dev/null |
@@ -675,7 +677,7 @@ A new key could not read the secrets saved in it. Put your copy of the key back.
   apply_roles
   if [[ "${had_data}" == true && "${previous}" != "${NEW_VERSION}" ]] && has_schema; then
     make_backup "${WEIR_DIR}/backups/$(backup_name "${previous}-before-update")" "${previous}" ||
-      die "could not back up the existing data before updating it"
+      die "could not back up the existing data before updating it: ${BACKUP_ERROR}"
     ok "backed up the existing data"
   fi
   run_migrations || die "could not prepare the database. Run the installer again; it continues where it stopped"
@@ -717,7 +719,7 @@ A new key could not read the secrets saved in it. Put your copy of the key back.
 # --- status, logs, restart, setup-link --------------------------------------------------------------
 
 cmd_status() {
-  local latest problem
+  local latest problem healthy=true
   need_root status
   need_installed
   say "Weir $(installed_version) at $(env_value WEIR_CONSOLE_URL)"
@@ -726,9 +728,10 @@ cmd_status() {
   say ""
   if ! all_healthy; then
     say "Not everything is running. See: sudo weirctl doctor"
-    return 1
+    healthy=false
+  elif ! setup_finished; then
+    say "Nobody has set Weir up yet. Show the link with: sudo weirctl setup-link"
   fi
-  setup_finished || say "Nobody has set Weir up yet. Show the link with: sudo weirctl setup-link"
   latest="$(latest_backup)"
   if [[ -n "${latest}" ]]; then
     say "Last backup: ${latest##*/} ($(ago "$(stat -c %Y "${latest}")"))"
@@ -742,6 +745,7 @@ cmd_status() {
   fi
   backup_problems
   for problem in "${BACKUP_PROBLEMS[@]}"; do warn "${problem}"; done
+  [[ "${healthy}" == true ]]
 }
 
 cmd_logs() {
@@ -799,12 +803,16 @@ keys_fingerprint() {
     env_value RESTIC_REPOSITORY "${WEIR_DIR}/${STORAGE_FILE}"; } | sha256sum | cut -c1-16
 }
 
+# What a command that was killed left in the backups folder: half a backup, an unpacked database, or the
+# storage settings somebody was typing. Only for a command that has just taken the lock.
+remove_leftovers() { rm -rf "${WEIR_DIR}"/backups/.{partial,outgoing,connect,restore}.*; }
+
 # Writes one backup of the data of Weir $2 (default: the installed version) to $1: a tar with the
 # database dump and a small description. pg_dump sees one consistent moment, so Weir can stay up.
 make_backup() {
   local work status=0
-  rm -rf "${WEIR_DIR}"/backups/.partial.*
-  work="$(mktemp -d "${WEIR_DIR}/backups/.partial.XXXXXX")"
+  BACKUP_ERROR="could not write to ${WEIR_DIR}/backups"
+  work="$(mktemp -d "${WEIR_DIR}/backups/.partial.XXXXXX")" || return 1
   write_backup "${work}" "$1" "${2:-$(installed_version)}" || status=1
   rm -rf "${work}"
   return "${status}"
@@ -937,6 +945,11 @@ backup_problems() {
       BACKUP_PROBLEMS+=("no ${what} has been made for ${since}. See: systemctl status weir-backup.timer")
     fi
   done
+  since="$(state CLEANUP_FAILED_AT)"
+  if storage_connected && [[ -n "${since}" ]] && (($(hours_since "${since}") >= 48)); then
+    since="$(ago "${since}")"
+    BACKUP_PROBLEMS+=("older off-server copies could not be removed for ${since% ago}, so they are kept too long and take more and more room. See: journalctl -u weir-backup")
+  fi
 }
 
 BACKUP_FILE=""
@@ -971,13 +984,14 @@ cmd_backup() {
     esac
     shift
   done
+  take_lock
+  remove_leftovers
   if [[ -n "${keys}" ]]; then
     write_keys "${keys}"
     state_set KEYS_SAVED "$(keys_fingerprint)"
     say "Wrote the keys to ${keys}. Move it off this server, somewhere private."
     [[ -n "${dest}" ]] || return 0
   fi
-  take_lock
   if [[ -n "${dest}" ]]; then
     [[ -d "${dest}" ]] && dest="${dest%/}/$(backup_name "$(installed_version)")"
     [[ ! -e "${dest}" ]] || die "${dest} already exists"
@@ -1071,7 +1085,15 @@ cmd_nightly_backup() {
   local failed=false
   need_root nightly-backup
   need_installed
-  take_lock 3600
+  if ! try_lock "${WEIR_LOCK_WAIT_S:-3600}"; then
+    # Unless what is running is itself a backup, which records how it went.
+    if [[ "$(state LOCAL_ERROR)" != "${UNFINISHED}" && "$(state OFF_SERVER_ERROR)" != "${UNFINISHED}" ]]; then
+      record LOCAL "another weirctl command was still running"
+      ! storage_connected || record OFF_SERVER "another weirctl command was still running"
+    fi
+    die "another weirctl command is still running, so there is no backup"
+  fi
+  remove_leftovers
   if ! database_ready; then
     record LOCAL "the database did not answer"
     ! storage_connected || record OFF_SERVER "the database did not answer"
@@ -1121,6 +1143,8 @@ in_restic() { # in_restic <program> <arguments...>
     "${options[@]}" --entrypoint "${program}" restic "$@" </dev/null
 }
 # restic retries for a long time when storage does not answer, hence the limit in seconds.
+# --no-lock is for reading: a server that was lost while it cleaned up leaves a lock that would otherwise
+# keep every other server from its copies.
 restic() { # restic <seconds> <arguments...>
   local limit="$1"
   shift
@@ -1128,31 +1152,44 @@ restic() { # restic <seconds> <arguments...>
     -o "${SFTP_ARGS}" "$@"
 }
 
+readonly STORAGE_LOCKED="the storage is locked by another backup, or by one that was cut off. Such a lock clears after 30 minutes, so try again then"
+
 # Saves the database once more, uncompressed: restic compresses it itself and then stores only what
 # changed since the night before.
 copy_off_server() {
   local work status=0
   state_set OFF_SERVER_ERROR "${UNFINISHED}"
-  rm -rf "${WEIR_DIR}"/backups/.outgoing.*
-  work="$(mktemp -d "${WEIR_DIR}/backups/.outgoing.XXXXXX")"
-  send_dump "${work}" || status=1
-  rm -rf "${work}"
+  BACKUP_ERROR="could not write to ${WEIR_DIR}/backups"
+  if work="$(mktemp -d "${WEIR_DIR}/backups/.outgoing.XXXXXX")"; then
+    send_dump "${work}" || status=1
+    rm -rf "${work}"
+  else
+    status=1
+  fi
   RESTIC_MOUNT=""
   if ((status == 0)); then record OFF_SERVER ""; else record OFF_SERVER "${BACKUP_ERROR}"; fi
   return "${status}"
 }
+# Removes only locks left behind by a run that was cut off, which restic knows by their age.
+remove_old_locks() { restic "$((COPY_LIMIT_S < 120 ? COPY_LIMIT_S : 120))" unlock -q >/dev/null 2>&1 || true; }
 send_dump() {
   local version checked
   version="$(installed_version)"
   write_dump "$1" "${version}" -Z0 || return 1
   BACKUP_ERROR="the storage did not answer or refused the copy"
   RESTIC_MOUNT="$1"
-  # Removes only locks left behind by a run that was cut off.
-  restic "$((COPY_LIMIT_S < 120 ? COPY_LIMIT_S : 120))" unlock -q >/dev/null 2>&1 || true
-  restic "${COPY_LIMIT_S}" backup -q --host "$(backup_host)" --tag weir --tag "${version}" /weir >/dev/null || return 1
+  remove_old_locks
+  restic "${COPY_LIMIT_S}" backup -q --host "$(backup_host)" --tag weir --tag "${version}" /weir >/dev/null || {
+    (($? != 11)) || BACKUP_ERROR="${STORAGE_LOCKED}"
+    return 1
+  }
   # By count, like the nightly files: when copies stop, the last ones stay.
-  restic 7200 forget -q --host "$(backup_host)" --tag weir --group-by host --keep-daily "${OFF_SERVER_KEPT}" --prune >/dev/null ||
+  if restic 7200 forget -q --host "$(backup_host)" --tag weir --group-by host --keep-daily "${OFF_SERVER_KEPT}" --prune >/dev/null; then
+    state_set CLEANUP_FAILED_AT ""
+  else
     warn "the copy is stored, but older ones could not be cleaned up"
+    [[ -n "$(state CLEANUP_FAILED_AT)" ]] || state_set CLEANUP_FAILED_AT "$(date +%s)"
+  fi
   checked="$(state CHECKED_AT)"
   if (($(hours_since "${checked}") >= 7 * 24)); then
     BACKUP_ERROR="the copies in your storage did not pass their weekly check"
@@ -1165,7 +1202,7 @@ send_dump() {
 list_copies() {
   # shellcheck disable=SC2016 # expanded in the container
   in_restic sh -c 'set -o pipefail
-    timeout 120 restic --no-cache -o "$1" snapshots --json --tag weir |
+    timeout 120 restic --no-cache --no-lock -o "$1" snapshots --json --tag weir |
       jq -r "sort_by(.time) | reverse[] | [.short_id, (.time[0:16] | sub(\"T\"; \" \")), .hostname, ((.tags - [\"weir\"])[0] // \"\")] | @tsv"' sh "${SFTP_ARGS}"
 }
 
@@ -1245,7 +1282,7 @@ ask_storage() {
 
 # Makes this server's own SSH key, and has a person confirm that the other server is the right one.
 trust_server() { # trust_server <host> <port> <user>
-  local folder="${WEIR_DIR}/storage" scanned prints line answer
+  local folder="${WEIR_DIR}/storage" scanned prints trusted line answer
   if [[ ! -s "${folder}/id_ed25519" ]]; then
     in_restic sh -c 'ssh-keygen -q -t ed25519 -N "" -C weir-backup -f /tmp/key && cat /tmp/key' | write_atomic "${folder}/id_ed25519" 0600 ||
       die "could not make an SSH key"
@@ -1257,19 +1294,27 @@ trust_server() { # trust_server <host> <port> <user>
   if have_tty; then ask answer "Press Enter when it is there"; fi
   scanned="$(in_restic ssh-keyscan -T 15 -p "$2" "$1" 2>/dev/null | grep -E '^[^#[:space:]]+ (ssh-ed25519|ecdsa-sha2-[a-z0-9-]+|ssh-rsa) [A-Za-z0-9+/=]+$')" ||
     die "$1 does not answer on port $2"
+  # Each key behind its fingerprint. Only the key that was checked is trusted: somebody in between could
+  # pass on the real server's key and add one of their own.
   # shellcheck disable=SC2016 # expanded in the container
-  prints="$(in_restic sh -c 'printf "%s\n" "$1" | ssh-keygen -lf -' sh "${scanned}" | awk '{print $2}')"
+  prints="$(in_restic sh -c 'printf "%s\n" "$1" | while read -r key; do
+      print="$(printf "%s\n" "$key" | ssh-keygen -lf - | cut -d " " -f 2)"
+      [ -z "$print" ] || printf "%s %s\n" "$print" "$key"
+    done' sh "${scanned}")" || die "could not read the keys of $1"
   if [[ -n "${BACKUP_SFTP_FINGERPRINT:-}" ]]; then
-    grep -qxF -- "${BACKUP_SFTP_FINGERPRINT}" <<<"${prints}" || die "$1 does not have the fingerprint ${BACKUP_SFTP_FINGERPRINT}. Nothing was sent to it"
+    trusted="$(WANTED="${BACKUP_SFTP_FINGERPRINT}" awk '$1 == ENVIRON["WANTED"]' <<<"${prints}")"
+    [[ -n "${trusted}" ]] || die "$1 does not have the fingerprint ${BACKUP_SFTP_FINGERPRINT}. Nothing was sent to it"
   else
+    trusted="$(grep -m 1 ' ssh-ed25519 ' <<<"${prints}" || grep -m 1 ' ecdsa-' <<<"${prints}" || head -n 1 <<<"${prints}")"
     say ""
-    say "$1 has one of these fingerprints. On that server they are shown by:"
+    say "$1 has this fingerprint:"
+    say "  ${trusted%% *}"
+    say "On that server it must be one of those shown by:"
     say "  for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf \$f; done"
-    say "${prints}"
     have_tty || die "give the fingerprint you expect in BACKUP_SFTP_FINGERPRINT"
-    confirm "Are they the same?" || die "nothing was connected"
+    confirm "Is it shown there?" || die "nothing was connected"
   fi
-  { cat "${folder}/known_hosts" 2>/dev/null || true; printf '%s\n' "${scanned}"; } | sort -u | write_atomic "${folder}/known_hosts" 0600
+  { cat "${folder}/known_hosts" 2>/dev/null || true; cut -d ' ' -f 2- <<<"${trusted}"; } | sort -u | write_atomic "${folder}/known_hosts" 0600
 }
 
 # The reason out of restic's messages: what it kept retrying on, or else its last word.
@@ -1283,9 +1328,12 @@ why() {
 # Proves that this server can write, read back and delete in the storage. Prints why not.
 test_storage() { # test_storage <work directory>
   local code=0 out left
-  out="$(restic 40 cat config 2>&1 >/dev/null)" || code=$?
+  out="$(restic 40 --no-lock cat config 2>&1 >/dev/null)" || code=$?
   case "${code}" in
-    0) ok "found Weir backups there already; adding to them" ;;
+    0)
+      ok "found Weir backups there already; adding to them"
+      remove_old_locks
+      ;;
     10)
       out="$(restic 120 init 2>&1)" || { warn "cannot write there: $(why "${out}")"; return 1; }
       ;;
@@ -1298,8 +1346,13 @@ test_storage() { # test_storage <work directory>
   esac
   random_hex >"$1/connection-test"
   RESTIC_MOUNT="$1"
-  out="$(restic 120 backup -q --host "$(backup_host)" --tag connection-test /weir/connection-test 2>&1)" ||
-    { warn "cannot write there: $(why "${out}")"; return 1; }
+  code=0
+  out="$(restic 120 backup -q --host "$(backup_host)" --tag connection-test /weir/connection-test 2>&1)" || code=$?
+  case "${code}" in
+    0) ;;
+    11) warn "${STORAGE_LOCKED}"; return 1 ;;
+    *) warn "cannot write there: $(why "${out}")"; return 1 ;;
+  esac
   ok "writing works"
   RESTIC_MOUNT=""
   restic 120 dump --tag connection-test latest /weir/connection-test 2>/dev/null | cmp -s - "$1/connection-test" ||
@@ -1329,6 +1382,7 @@ cmd_backup_connect() {
   need_installed
   case "${1:-}" in "") ;; --yes | -y) ASSUME_YES=true ;; *) die "unknown option $1. See: weirctl help" ;; esac
   take_lock
+  remove_leftovers
   if storage_connected; then
     say "Backups are already copied to $(storage_name)."
     confirm "Copy them somewhere else from now on? What is stored there stays" || die "nothing was changed"
@@ -1345,13 +1399,15 @@ cmd_backup_connect() {
   state_set CONNECTED_AT "$(date +%s)"
   state_set OFF_SERVER_OK_AT ""
   state_set OFF_SERVER_FAILED_AT ""
+  state_set CLEANUP_FAILED_AT ""
   state_set CHECKED_AT ""
 
   step "Making the first copy"
   copy_off_server || die "the storage is connected, but the first copy failed: ${BACKUP_ERROR}. Try again with: sudo weirctl backup"
   ok "copied to $(storage_name)"
   say ""
-  say "From now on every backup is also copied there, encrypted, and the last ${OFF_SERVER_KEPT} days are kept."
+  say "From now on the nightly backups are also copied there, encrypted, and so are those you make with"
+  say "sudo weirctl backup. The last ${OFF_SERVER_KEPT} days are kept."
   say ""
   say "IMPORTANT: save your keys file now and replace any older one. Without it nobody, us included, can"
   say "open these copies if this server is lost. Keep it away from this server and from the storage:"
@@ -1364,6 +1420,7 @@ cmd_backup_disconnect() {
   case "${1:-}" in "") ;; --yes | -y) ASSUME_YES=true ;; *) die "unknown option $1. See: weirctl help" ;; esac
   storage_connected || die "no storage is connected"
   take_lock
+  remove_leftovers
   confirm "Stop copying backups to $(storage_name)? What is stored there stays, and you need your keys file to open it" ||
     die "nothing was changed. Add --yes to disconnect without a question"
   rm -f "${WEIR_DIR:?}/${STORAGE_FILE:?}"
@@ -1410,9 +1467,9 @@ fetch_backup() {
   fi
   grep -qxF -- "${FETCHED}" <<<"$(cut -f1 <<<"${rows}")" || die "there is no backup '${FETCHED}'. See the list with: sudo weirctl backup list"
   step "Downloading ${FETCHED}"
-  restic 300 dump "${FETCHED}" /weir/backup.env >"${work}/backup.env" || die "could not download the backup. Nothing was changed"
+  restic 300 --no-lock dump "${FETCHED}" /weir/backup.env >"${work}/backup.env" || die "could not download the backup. Nothing was changed"
   BACKUP_ERROR="the download was cut off"
-  guarded_write "${work}/database.dump" restic 18000 dump "${FETCHED}" /weir/database.dump ||
+  guarded_write "${work}/database.dump" restic 18000 --no-lock dump "${FETCHED}" /weir/database.dump ||
     die "could not download the backup: ${BACKUP_ERROR}. Nothing was changed"
   check_dump "${work}" "backup ${FETCHED}"
   ok "downloaded and checked"
@@ -1482,6 +1539,7 @@ cmd_restore() {
     [[ -f "${file}" ]] || die "${file} does not exist"
   fi
   take_lock
+  remove_leftovers
   work="$(mktemp -d "${WEIR_DIR}/backups/.restore.XXXXXX")"
   RESTORE_WORK="${work}"
   trap 'rm -rf "${RESTORE_WORK}"' EXIT
@@ -1519,13 +1577,14 @@ Nothing was changed"
     [[ "${answer}" == restore ]] || die "nothing was changed"
   fi
 
+  has_room || die "there is not enough free disk space to save the current data first. Nothing was changed"
   wait_for_postgres
   step "Saving the current data first"
   stop_apps
   saved="${WEIR_DIR}/backups/$(backup_name before-restore)"
   if ! make_backup "${saved}"; then
     start_all || true
-    die "could not back up the current data, so nothing was restored"
+    die "could not back up the current data (${BACKUP_ERROR}), so nothing was restored"
   fi
   ok "${saved}"
 
@@ -1640,6 +1699,7 @@ cmd_apply_update() {
   need_root update
   need_installed
   read_release "${SCRIPT_DIR}"
+  has_room || die "there is not enough free disk space for the backup that an update makes first. Nothing was changed"
   snapshot="$(mktemp -d "${WEIR_DIR}/.update-previous.XXXXXX")"
   for file in "${MANAGED_FILES[@]}" .env; do
     [[ -f "${WEIR_DIR}/${file}" ]] || continue
@@ -1688,7 +1748,7 @@ cmd_apply_update() {
   # Stopped first, so that going back to this backup loses nothing.
   stop_apps
   backup="${WEIR_DIR}/backups/$(backup_name "${current}-before-update")"
-  make_backup "${backup}" || roll_back "the backup failed"
+  make_backup "${backup}" || roll_back "the backup failed: ${BACKUP_ERROR}"
   ok "${backup}"
 
   step "Updating"
@@ -1721,9 +1781,12 @@ remove_old_images() {
 # --- doctor ---------------------------------------------------------------------------------------
 
 doctor_backups() {
-  local latest problem
+  local latest problem kept
   latest="$(latest_backup)"
   if [[ -n "${latest}" ]]; then ok "last backup $(ago "$(stat -c %Y "${latest}")")"; else warn "no backup yet. Run: sudo weirctl backup"; fi
+  kept="$(find "${WEIR_DIR}/backups" -maxdepth 1 -type f -name 'weir-*.tar' ! -name '*-nightly.tar' -printf '%s\n' |
+    awk '{n++; size += $1} END {if (n) printf "%d backups made by hand, or before an update or a restore, take %d MB; Weir never removes them", n, size / 1048576}')"
+  [[ -z "${kept}" ]] || ok "${kept}"
   if ! has_systemd; then
     warn "no nightly backups: this system has no systemd. Add this line to root's crontab:
         ${NIGHTLY_CRON}"
@@ -1836,10 +1899,14 @@ cmd_uninstall() {
   name="$(env_value WEIR_DOMAIN)"
   name="${name:-localhost}"
   if [[ "${delete}" == true ]]; then
+    if storage_connected && [[ "$(state KEYS_SAVED)" != "$(keys_fingerprint)" ]]; then
+      warn "the copies in $(storage_name) can only be opened with your keys file, and you have not saved it"
+      warn "since the keys last changed. Save it first, away from this server: sudo weirctl backup --keys <file>"
+    fi
     if [[ -z "${confirmation}" ]]; then
       have_tty || die "deleting data needs --confirm ${name}"
       say "This deletes Weir, its database, every backup in ${WEIR_DIR}/backups and the encryption key."
-      say "It cannot be undone. Copies you keep elsewhere are not touched."
+      say "It cannot be undone. Copies you keep elsewhere are not touched, but opening them takes your keys file."
       ask confirmation "Type ${name} to delete everything"
     fi
     [[ "${confirmation}" == "${name}" ]] || die "'${confirmation}' is not '${name}'; nothing was deleted"
