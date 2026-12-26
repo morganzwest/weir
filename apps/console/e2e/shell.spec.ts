@@ -409,8 +409,8 @@ test.describe('app shell', () => {
     await switcher.click();
     // The workspace keeps the page and drops to its list; a toast confirms it.
     await menu.getByRole('menuitem', { name: 'Staging' }).click();
-    await expect(page).toHaveURL(`/${owner.slug}/${stagingId}/events`, SLOW);
     await expect(page.getByText('Switched workspace')).toBeVisible();
+    await expect(page).toHaveURL(`/${owner.slug}/${stagingId}/events`, SLOW);
     await expect(crumbs(page)).toHaveText('Operate/Events');
     await expect(switcher).toContainText('Staging');
 
