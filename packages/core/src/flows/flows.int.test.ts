@@ -384,7 +384,14 @@ describe('flow service', () => {
       });
     });
 
-    it('refuses an invalid draft, a stale revision, a short note and roles without publish', async () => {
+    it('publishes without a change note (D-352)', async () => {
+      const actor = actorOf(acme);
+      const flow = await createFlow(actor, ws, { name: 'No note', draft: validDraft() });
+      const { version } = await publishFlow(actor, ws, flow.id, { expectedRevision: 1 });
+      expect(version).toMatchObject({ version: 1, note: '', live: true });
+    });
+
+    it('refuses an invalid draft, a stale revision, a long note and roles without publish', async () => {
       const broken = blankFlowDraft({ kind: 'event', name: 'guest.checkout.late_request' });
       const flow = await createFlow(actorOf(acme), ws, { name: 'Not ready', draft: broken });
       const invalid = await rejection(

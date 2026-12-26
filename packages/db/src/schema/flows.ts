@@ -128,7 +128,8 @@ export const flowVersions = pgTable(
     definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
     /** sha256_hex(JCS(definition)) (FR-66, Appendix A build#13). */
     definitionHash: text('definition_hash').notNull(),
-    /** FR-66 change note. May name people, so it is never copied into a ledger summary (D-95). */
+    /** FR-66 change note, '' when none was given. May name people, so it is never copied into a
+     * ledger summary (D-95). */
     note: text('note').notNull(),
     publishedBy: text('published_by')
       .$type<UserId>()
@@ -156,7 +157,7 @@ export const flowVersions = pgTable(
     check('flow_versions_version_check', sql`${t.version} >= 1`),
     check('flow_versions_definition_object_check', sql`jsonb_typeof(${t.definition}) = 'object'`),
     check('flow_versions_definition_hash_check', sql.raw(`"definition_hash" ~ '${HEX_SHA256}'`)),
-    check('flow_versions_note_check', sql`length(${t.note}) between 1 and 500`),
+    check('flow_versions_note_check', sql`length(${t.note}) <= 500`),
   ],
 );
 
