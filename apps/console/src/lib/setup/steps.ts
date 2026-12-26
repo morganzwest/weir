@@ -71,7 +71,7 @@ export const SETUP_COPY = {
   welcomeBody:
     'Eight short steps, two of them optional, take you from a model key to an agent that answers a guest and starts a flow, with every action checked and recorded. It takes about 10 minutes, and you can stop at any point.',
   welcomeFooter:
-    'You can reopen setup at any time from the account menu, or from the guide on Overview.',
+    'You can reopen setup at any time from Help and docs, or from the guide on Overview.',
   guided: {
     badge: 'Recommended',
     title: 'Guided setup',
@@ -103,7 +103,7 @@ export const SETUP_COPY = {
   cardTitle: 'Finish setting up Weir',
   continueSetup: 'Continue setup',
   hideGuide: 'Hide guide',
-  hiddenToast: 'Setup guide hidden. Reopen it from the account menu, Setup guide.',
+  hiddenToast: 'Setup guide hidden. Reopen it from Help and docs, Setup guide.',
   undo: 'Undo',
   menuEntry: 'Setup guide',
   sampleLoading: 'Loading the hospitality kit…',

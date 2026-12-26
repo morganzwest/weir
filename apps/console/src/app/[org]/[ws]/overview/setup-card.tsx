@@ -2,7 +2,7 @@
 
 // "Finish setting up Weir" on Overview (R4.4, D-210): progress, "N of 8 done", the next step,
 // Continue setup and Hide guide (with an Undo toast). It goes away by itself once every required
-// step is done; the account menu's Setup guide brings a hidden guide back.
+// step is done; Setup guide in Help and docs brings a hidden guide back.
 
 import type { SetupProgress } from '@weir/core';
 import { Button, Card, CardContent, cn, Progress, toast, withActionDuration } from '@weir/ui';

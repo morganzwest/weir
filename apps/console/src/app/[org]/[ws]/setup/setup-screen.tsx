@@ -96,7 +96,7 @@ export function SetupScreen({
 
   const store = (value: SetupProgress) => queryClient.setQueryData(key, value);
 
-  // Opening the guide (Setup guide in the account menu, Continue setup) brings a hidden one back
+  // Opening the guide (Setup guide in Help and docs, Continue setup) brings a hidden one back
   // to Overview (R4.4).
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, on arrival.
   useEffect(() => {
