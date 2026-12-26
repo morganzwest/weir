@@ -12,7 +12,6 @@ import {
 } from '@weirlabs/sdk';
 import { type CodegenInput, generateSdkCode } from '@weirlabs/sdk/codegen';
 import { bool, type CommandSpec, oneOf, str } from '../command';
-import { DEFAULT_HOST } from '../config/profiles';
 import { DEFAULT_FLOWS_DIR, type Project, projectFrom } from '../config/project';
 import type { Context, Session } from '../context';
 import { CliError, EXIT, usageError } from '../errors';
@@ -755,11 +754,9 @@ const init: CommandSpec = {
     const tick = ctx.out.paintErr('green', '✓');
     const via = session.profileName ? ` (profile "${session.profileName}")` : '';
     ctx.out.info(`Using ${me.organisation.name} / ${me.workspace.name}${via}.`);
-    const hostLine =
-      session.host !== DEFAULT_HOST ? `  host: ${JSON.stringify(session.host)},\n` : '';
     writeFileSync(
       configPath,
-      `import { defineConfig } from "@weirlabs/cli/config";\n\nexport default defineConfig({\n${hostLine}  workspace: ${JSON.stringify(workspace)}, // flows here belong to this workspace\n  flowsDir: ${JSON.stringify(flowsDir)},\n});\n`,
+      `import { defineConfig } from "@weirlabs/cli/config";\n\nexport default defineConfig({\n  host: ${JSON.stringify(session.host)},\n  workspace: ${JSON.stringify(workspace)}, // flows here belong to this workspace\n  flowsDir: ${JSON.stringify(flowsDir)},\n});\n`,
     );
     ctx.out.info(`  ${tick} Created weir.config.ts`);
     mkdirSync(join(ctx.cwd, flowsDir), { recursive: true });

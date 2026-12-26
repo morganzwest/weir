@@ -14,13 +14,7 @@ import {
 } from '../auth/oauth';
 import { createPkce, createState } from '../auth/pkce';
 import { bool, type CommandSpec, str } from '../command';
-import {
-  checkProfileName,
-  DEFAULT_HOST,
-  DEFAULT_PROFILE,
-  normaliseHost,
-  type Profile,
-} from '../config/profiles';
+import { checkProfileName, DEFAULT_PROFILE, EXAMPLE_HOST, type Profile } from '../config/profiles';
 import type { Context } from '../context';
 import { relativeTime } from '../duration';
 import { CliError, EXIT, usageError } from '../errors';
@@ -91,9 +85,6 @@ function printSignedIn(ctx: Context, name: string, me: Me, saved: string): void 
 }
 
 async function loginWithKey(ctx: Context, name: string, host: string, noStore: boolean) {
-  if (ctx.terminal.stdin.isTTY) {
-    throw usageError('Pipe the key in: weir login --with-key < key.txt');
-  }
   const key = (await readStdin(ctx.terminal.stdin)).trim();
   if (!API_KEY.test(key)) throw usageError('stdin does not hold a Weir API key (cdt_…).');
   const session = ctx.sessionFor(host, key, 'api_key', name);
@@ -177,7 +168,11 @@ const login: CommandSpec = {
     'weir login [--profile <name>] [--host <url>] [--workspace <ws_id>] [--no-browser] [--scopes <list>] [--with-key] [--no-store]',
   args: { min: 0, max: 0 },
   options: {
-    host: { type: 'string', value: '<url>', description: `API host (default ${DEFAULT_HOST})` },
+    host: {
+      type: 'string',
+      value: '<url>',
+      description: `Your server's API address, for example ${EXAMPLE_HOST} (default: the profile's, WEIR_API_URL, then weir.config.ts)`,
+    },
     workspace: {
       type: 'string',
       value: '<ws_id>',
@@ -204,9 +199,6 @@ const login: CommandSpec = {
     }
     const name = checkProfileName(ctx.flags.profile ?? ctx.env.WEIR_PROFILE ?? DEFAULT_PROFILE);
     const existing = ctx.profiles.read().profiles[name];
-    const host = normaliseHost(
-      str(values, 'host') ?? existing?.host ?? ctx.env.WEIR_API_URL ?? DEFAULT_HOST,
-    );
     const workspace = str(values, 'workspace');
     if (workspace !== undefined && !WORKSPACE_ID.test(workspace)) {
       throw usageError('--workspace takes a workspace ID (ws_…).');
@@ -217,10 +209,15 @@ const login: CommandSpec = {
     if (unknown.length > 0) {
       throw usageError(`Unknown scope ${unknown.join(', ')}. Scopes: ${CLI_SCOPES.join(', ')}.`);
     }
+    const withKey = bool(values, 'with-key');
+    if (withKey && ctx.terminal.stdin.isTTY) {
+      throw usageError(`Pipe the key in: weir login --host ${EXAMPLE_HOST} --with-key < key.txt`);
+    }
+    const host = await ctx.chooseHost(str(values, 'host') ?? existing?.host);
     // Signing in again replaces the old session; it is revoked once the new one works.
     const previous = existing ? await previousSession(ctx, name, existing) : null;
     const noStore = bool(values, 'no-store');
-    const code = bool(values, 'with-key')
+    const code = withKey
       ? await loginWithKey(ctx, name, host, noStore)
       : await loginWithBrowser(ctx, name, host, {
           ...(workspace ? { workspace } : {}),

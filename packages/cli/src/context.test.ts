@@ -3,13 +3,14 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { accountFor } from './auth/credentials';
-import { DEFAULT_HOST, emptyProfile, ProfileStore } from './config/profiles';
+import { emptyProfile, ProfileStore } from './config/profiles';
 import { Context, routeTemplate } from './context';
 import { EXIT } from './errors';
 import { Output } from './output';
 import { Capture, fakeFetch, ME, memoryKeychain, tempDir } from './test-helpers';
 
 const WS = 'ws_01jc3wq8m4d2tt9e6h0k7v5xyz';
+const HOST = 'https://api.weir.example.test';
 
 function makeContext(options: {
   env?: Record<string, string>;
@@ -113,7 +114,7 @@ describe('OAuth sessions', () => {
       current: 'default',
       profiles: {
         default: {
-          ...emptyProfile(DEFAULT_HOST),
+          ...emptyProfile(HOST),
           workspaceId: WS,
           credential: 'oauth',
           storage: 'keychain',
@@ -121,7 +122,7 @@ describe('OAuth sessions', () => {
         },
       },
     });
-    made.keychain.entries.set(accountFor('default', DEFAULT_HOST), {
+    made.keychain.entries.set(accountFor('default', HOST), {
       kind: 'oauth',
       accessToken: 'wat_cached',
       refreshToken: 'wrt_1',
@@ -134,9 +135,9 @@ describe('OAuth sessions', () => {
     fakeFetch({
       'GET /.well-known/oauth-authorization-server': () =>
         Response.json({
-          issuer: DEFAULT_HOST,
+          issuer: HOST,
           authorization_endpoint: 'https://app.test/oauth/authorize',
-          token_endpoint: `${DEFAULT_HOST}/oauth/token`,
+          token_endpoint: `${HOST}/oauth/token`,
         }),
       'POST /oauth/token': () =>
         Response.json({ access_token: 'wat_fresh', refresh_token: 'wrt_2', expires_in: 3600 }),
@@ -161,7 +162,7 @@ describe('OAuth sessions', () => {
       'GET /v1/me',
     ]);
     expect(fetch.calls[2]?.authorization).toBe('Bearer wat_fresh');
-    expect(keychain.entries.get(accountFor('default', DEFAULT_HOST))).toMatchObject({
+    expect(keychain.entries.get(accountFor('default', HOST))).toMatchObject({
       refreshToken: 'wrt_2',
       accessToken: 'wat_fresh',
     });
@@ -176,7 +177,7 @@ describe('OAuth sessions', () => {
       current: 'default',
       profiles: {
         default: {
-          ...emptyProfile(DEFAULT_HOST),
+          ...emptyProfile(HOST),
           credential: 'oauth',
           storage: 'keychain',
           sessionExpiresAt: '2026-12-01T00:00:00Z',
@@ -196,7 +197,11 @@ describe('workspace check', () => {
       'export default { workspace: "ws_01jc3wq8m4d2tt9e6h0k7v5aaa" };\n',
     );
     const fetch = fakeFetch({ 'GET /v1/me': () => Response.json(ME) });
-    const { ctx } = makeContext({ cwd: project, env: { WEIR_API_KEY: 'cdt_k' }, fetch });
+    const { ctx } = makeContext({
+      cwd: project,
+      env: { WEIR_API_KEY: 'cdt_k', WEIR_API_URL: HOST },
+      fetch,
+    });
     const p = await ctx.project();
     if (!p) throw new Error('no project');
     await expect(ctx.assertProjectWorkspace(p, await ctx.session())).rejects.toMatchObject({

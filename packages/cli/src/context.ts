@@ -1,12 +1,15 @@
 // What every command gets: output, the terminal, the clock, the profile store and the session
 // (credential resolution, D-347 precedence):
 //
-//   1. WEIR_API_KEY (with WEIR_API_URL): never prompts, never refreshes, the key decides the
-//      workspace.
+//   1. WEIR_API_KEY (with WEIR_API_URL, else `host` in weir.config.ts): never refreshes, the key
+//      decides the workspace.
 //   2. --profile on the command line.
 //   3. WEIR_PROFILE.
 //   4. `profile` in the nearest weir.config.ts.
 //   5. The current profile set by `weir switch`.
+//
+// There is no default host. A session's host is one the person gave, and is known before a key is
+// read or anything is sent.
 
 import { join } from 'node:path';
 import { WeirClient } from '@weirlabs/sdk';
@@ -23,8 +26,9 @@ import { discover, refreshTokens, sessionEnded } from './auth/oauth';
 import { configDir } from './config/paths';
 import {
   checkProfileName,
-  DEFAULT_HOST,
   DEFAULT_PROFILE,
+  EXAMPLE_HOST,
+  noHost,
   normaliseHost,
   type Profile,
   ProfileStore,
@@ -33,7 +37,7 @@ import {
 import { loadProject, type Project } from './config/project';
 import { CliError, EXIT } from './errors';
 import type { Env, Output } from './output';
-import { askHidden, type Terminal } from './prompt';
+import { ask, askHidden, type Terminal } from './prompt';
 import { userAgent } from './version';
 
 export interface GlobalFlags {
@@ -128,6 +132,19 @@ export class Context {
     return this.profiles.read().current ?? DEFAULT_PROFILE;
   }
 
+  /**
+   * The API host: `given` (--host, or a saved profile's), WEIR_API_URL, then weir.config.ts. With
+   * none of them, asks in a terminal and otherwise stops.
+   */
+  async chooseHost(given?: string): Promise<string> {
+    let host = given ?? (this.env.WEIR_API_URL || (await this.project())?.config.host);
+    if (!host && given === undefined && this.interactive) {
+      host = await ask(this.terminal, `Your Weir server's API address, such as ${EXAMPLE_HOST}: `);
+    }
+    if (!host?.trim()) throw noHost();
+    return normaliseHost(host.trim());
+  }
+
   // -------------------------------------------------------------------------------------------
   // Secret storage
 
@@ -184,6 +201,11 @@ export class Context {
 
   // -------------------------------------------------------------------------------------------
   // Sessions
+
+  /** The host of the session this command started, if it did; never starts one. */
+  async startedHost(): Promise<string | undefined> {
+    return (await this.#session?.catch(() => undefined))?.host;
+  }
 
   session(): Promise<Session> {
     this.#session ??= this.#resolveSession();
@@ -256,8 +278,7 @@ export class Context {
   async #resolveSession(): Promise<Session> {
     const apiKey = this.env.WEIR_API_KEY;
     if (apiKey) {
-      const project = await this.project();
-      const host = normaliseHost(this.env.WEIR_API_URL ?? project?.config.host ?? DEFAULT_HOST);
+      const host = await this.chooseHost();
       return this.sessionFor(host, apiKey.trim(), 'api_key', null);
     }
     const name = await this.profileName();
@@ -268,7 +289,7 @@ export class Context {
         profile
           ? `Profile "${name}" is not signed in. Run weir login${name === DEFAULT_PROFILE ? '' : ` --profile ${name}`}.`
           : name === DEFAULT_PROFILE
-            ? 'Not signed in. Run weir login, or set WEIR_API_KEY.'
+            ? `Not signed in. Run weir login --host ${EXAMPLE_HOST} with your server's address, or set WEIR_API_KEY and WEIR_API_URL.`
             : `There is no profile "${name}". Run weir login --profile ${name}, or weir profiles to list them.`,
       );
     }

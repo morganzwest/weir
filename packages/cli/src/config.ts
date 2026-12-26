@@ -2,10 +2,14 @@
 // flows belong to and where they live.
 //
 //   import { defineConfig } from "@weirlabs/cli/config";
-//   export default defineConfig({ workspace: "ws_…", flowsDir: "weir/flows" });
+//   export default defineConfig({ host: "https://api.your-domain.example", workspace: "ws_…" });
 
 export interface WeirConfig {
-  /** The API host; defaults to the profile's host. */
+  /**
+   * Your server's API address, for example `https://api.your-domain.example`. Used with
+   * WEIR_API_KEY when WEIR_API_URL is not set, and by a first `weir login` without --host. There is
+   * no default. A saved profile keeps its own host.
+   */
   host?: string;
   /** The workspace (`ws_…`) these flows belong to. Commands refuse a credential for another. */
   workspace: string;

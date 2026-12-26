@@ -112,12 +112,7 @@ export async function main(argv: readonly string[], deps: MainDeps): Promise<num
     return deps.signal?.aborted ? EXIT.interrupted : code;
   } catch (error) {
     if (deps.signal?.aborted) return EXIT.interrupted;
-    let host: string | undefined;
-    try {
-      host = (await ctx.session()).host;
-    } catch {
-      host = undefined;
-    }
+    const host = await ctx.startedHost();
     return report(out, toCliError(error, host ? { host } : {}));
   }
 }

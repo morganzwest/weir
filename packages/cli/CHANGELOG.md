@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+Weir is self-hosted, so the CLI no longer has a default server.
+
+- **Breaking:** the CLI contacts only a server you name. Give its API address with `weir login --host https://api.your-domain.example`, or set `WEIR_API_URL`, or `host` in `weir.config.ts`. With none of them it asks in a terminal, and otherwise stops with exit code 2 before it reads a key or sends anything. Profiles you have already saved keep their address and keep working.
+- `weir login` also reads `host` from `weir.config.ts`, after `--host`, the saved profile and `WEIR_API_URL`.
+- `weir init` always writes `host` into `weir.config.ts`. If an earlier version made yours without one, add it, or set `WEIR_API_URL` where you use `WEIR_API_KEY`.
 - The licence is now MIT.
 
 ## 0.1.1

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { EXIT } from './errors';
 import { fakeFetch, ME, runCli } from './test-helpers';
 
+const KEY_ENV = { WEIR_API_KEY: 'cdt_x', WEIR_API_URL: 'https://api.weir.example.test' };
+
 describe('weir', () => {
   it('prints both versions', async () => {
     const r = await runCli(['--version']);
@@ -26,7 +28,9 @@ describe('weir', () => {
   it('exits 3 with a clear message when not signed in', async () => {
     const r = await runCli(['whoami']);
     expect(r.code).toBe(EXIT.notSignedIn);
-    expect(r.stderr).toMatch(/Not signed in\. Run weir login, or set WEIR_API_KEY\./);
+    expect(r.stderr).toMatch(
+      /Not signed in\. Run weir login --host .*WEIR_API_KEY and WEIR_API_URL/,
+    );
     expect(r.stdout).toBe('');
   });
 
@@ -38,7 +42,7 @@ describe('weir', () => {
 
   it('runs whoami with an API key, in JSON unchanged', async () => {
     const fetch = fakeFetch({ 'GET /v1/me': () => Response.json(ME) });
-    const r = await runCli(['whoami', '--json'], { env: { WEIR_API_KEY: 'cdt_x' }, fetch });
+    const r = await runCli(['whoami', '--json'], { env: KEY_ENV, fetch });
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual(ME);
   });
@@ -57,7 +61,7 @@ describe('weir', () => {
           { status: 404 },
         ),
     });
-    const r = await runCli(['runs', 'get', 'run_1'], { env: { WEIR_API_KEY: 'cdt_x' }, fetch });
+    const r = await runCli(['runs', 'get', 'run_1'], { env: KEY_ENV, fetch });
     expect(r.code).toBe(EXIT.notFound);
     expect(r.stderr).toMatch(/Run not found\./);
     expect(r.stderr).toMatch(/Trace ID t1/);
@@ -68,7 +72,7 @@ describe('weir', () => {
       'GET /v1/runs/run_1': () =>
         Response.json({ id: 'run_1', flowName: 'Late checkout', steps: [] }),
     });
-    const r = await runCli(['runs', 'cancel', 'run_1'], { env: { WEIR_API_KEY: 'cdt_x' }, fetch });
+    const r = await runCli(['runs', 'cancel', 'run_1'], { env: KEY_ENV, fetch });
     expect(r.code).toBe(EXIT.usage);
     expect(r.stderr).toMatch(/Pass --yes/);
     expect(fetch.calls.some((c) => c.method === 'POST')).toBe(false);
@@ -89,7 +93,7 @@ describe('weir', () => {
         ),
     });
     const r = await runCli(['events', 'publish', 'guest.checkin.early_request', '--data', '{}'], {
-      env: { WEIR_API_KEY: 'cdt_x' },
+      env: KEY_ENV,
       fetch,
     });
     expect(r.code).toBe(EXIT.invalid);
@@ -109,7 +113,7 @@ describe('weir', () => {
         }),
     });
     const r = await runCli(['runs', 'wait', 'run_1', '--json'], {
-      env: { WEIR_API_KEY: 'cdt_x' },
+      env: KEY_ENV,
       fetch,
     });
     expect(r.code).toBe(EXIT.runFailed);

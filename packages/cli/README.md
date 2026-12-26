@@ -1,14 +1,25 @@
 # @weirlabs/cli
 
-The command line for [Weir](https://weir.morganwest.me): sign in through the browser, operate a workspace from the terminal, keep flows in your repository as TypeScript, and run checks in CI.
+The command line for [Weir](https://weir.morganwest.me), which you run on your own server: sign in through the browser, operate a workspace from the terminal, keep flows in your repository as TypeScript, and run checks in CI.
 
 ```bash
 npm install --save-dev @weirlabs/cli
-npx weir login
+npx weir login --host https://api.your-domain.example
 npx weir runs list --status failed --since 24h
 ```
 
 Requires Node.js 22.18 or later. Full reference: <https://weir.morganwest.me/docs/cli>.
+
+## Your server's address
+
+There is no default server. The CLI takes the address of your server's API from the first of these:
+
+1. `--host` on `weir login`
+2. the saved profile, which remembers the address you signed in to
+3. `WEIR_API_URL`
+4. `host` in `weir.config.ts`
+
+With `WEIR_API_KEY` set, no profile is used, so only the last two apply. If nothing names a server, the CLI asks for it in a terminal. Otherwise it stops with exit code 2, before it reads a key or sends anything.
 
 ## What it does
 
@@ -18,13 +29,14 @@ Requires Node.js 22.18 or later. Full reference: <https://weir.morganwest.me/doc
 
 ## CI
 
-Set `WEIR_API_KEY`; the CLI never prompts in CI.
+Set `WEIR_API_KEY` and `WEIR_API_URL`; the CLI never prompts in CI.
 
 ```yaml
 - run: npx weir flows validate
 - run: npx weir flows push --publish --yes
   env:
     WEIR_API_KEY: ${{ secrets.WEIR_API_KEY }}
+    WEIR_API_URL: https://api.your-domain.example
 ```
 
 ## Exit codes

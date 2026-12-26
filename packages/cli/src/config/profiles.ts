@@ -3,7 +3,7 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { usageError } from '../errors';
+import { CliError, EXIT, usageError } from '../errors';
 
 type CredentialKind = 'oauth' | 'api_key';
 export type StorageKind = 'keychain' | 'file';
@@ -26,7 +26,8 @@ export interface ConfigFile {
   profiles: Record<string, Profile>;
 }
 
-export const DEFAULT_HOST = 'https://api.weir.morganwest.me';
+/** Shown in help and errors. There is no default host: the CLI contacts only a server it was given. */
+export const EXAMPLE_HOST = 'https://api.your-domain.example';
 export const DEFAULT_PROFILE = 'default';
 const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
 
@@ -53,6 +54,15 @@ export function normaliseHost(raw: string): string {
   }
   return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}`;
 }
+
+/** The usage error when no source names a host. */
+export const noHost = (): CliError =>
+  new CliError(EXIT.usage, 'No Weir server address is set, so nothing was sent.', {
+    details: [
+      `To sign in, give your server's API address: weir login --host ${EXAMPLE_HOST}`,
+      `With WEIR_API_KEY, set WEIR_API_URL=${EXAMPLE_HOST}, or host in weir.config.ts.`,
+    ],
+  });
 
 export const emptyProfile = (host: string): Profile => ({
   host,

@@ -1,9 +1,11 @@
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { accountFor } from './auth/credentials';
-import { DEFAULT_HOST, ProfileStore } from './config/profiles';
+import { ProfileStore } from './config/profiles';
 import { main } from './main';
 import { Capture, fakeFetch, ME, memoryKeychain, tempDir } from './test-helpers';
+
+const HOST = 'https://api.weir.example.test';
 
 describe('weir login (browser, end to end with a fake server)', () => {
   it('signs in, saves the profile and the tokens, then logs out with revocation', async () => {
@@ -13,10 +15,10 @@ describe('weir login (browser, end to end with a fake server)', () => {
     const fetch = fakeFetch({
       'GET /.well-known/oauth-authorization-server': () =>
         Response.json({
-          issuer: DEFAULT_HOST,
-          authorization_endpoint: 'https://app.weir.morganwest.me/oauth/authorize',
-          token_endpoint: `${DEFAULT_HOST}/oauth/token`,
-          revocation_endpoint: `${DEFAULT_HOST}/oauth/revoke`,
+          issuer: HOST,
+          authorization_endpoint: 'https://app.weir.example.test/oauth/authorize',
+          token_endpoint: `${HOST}/oauth/token`,
+          revocation_endpoint: `${HOST}/oauth/revoke`,
         }),
       'POST /oauth/token': ({ init }) => {
         forms.push(Object.fromEntries(new URLSearchParams(String(init.body))));
@@ -40,12 +42,12 @@ describe('weir login (browser, end to end with a fake server)', () => {
       now: () => new Date('2026-12-13T12:00:00Z'),
       keychain: async () => keychain,
     };
-    const running = main(['login', '--no-browser'], deps);
+    const running = main(['login', '--no-browser', '--host', HOST], deps);
 
     let url: URL | undefined;
     for (let i = 0; i < 100 && !url; i++) {
       await new Promise((r) => setTimeout(r, 20));
-      const match = /https:\/\/app\.weir\.morganwest\.me\/oauth\/authorize\S+/.exec(stderr.text);
+      const match = /https:\/\/app\.weir\.example\.test\/oauth\/authorize\S+/.exec(stderr.text);
       if (match) url = new URL(match[0]);
     }
     if (!url) throw new Error(`no authorise URL in: ${stderr.text}`);
@@ -64,7 +66,7 @@ describe('weir login (browser, end to end with a fake server)', () => {
       code: 'wac_1',
       redirect_uri: redirect,
     });
-    expect(keychain.entries.get(accountFor('default', DEFAULT_HOST))).toMatchObject({
+    expect(keychain.entries.get(accountFor('default', HOST))).toMatchObject({
       kind: 'oauth',
       refreshToken: 'wrt_a',
     });
