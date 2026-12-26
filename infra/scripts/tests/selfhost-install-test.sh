@@ -12,7 +12,9 @@
 # infra/selfhost/build-bundle.sh, whose image prefix names a registry this machine can pull from.
 # Off-server copies go to a real S3-compatible store and a real SFTP server, both in containers beside
 # Weir, so the machine needs Docker Hub and the Alpine package servers too.
-# UPDATE_RELEASE_URL (optional) serves a newer version: the update is then tested too.
+# UPDATE_RELEASE_URL (optional) serves a newer version. The version at WEIR_RELEASE_URL is then installed
+# and updated first, and everything else is checked on the updated install: the older version need not
+# have what is checked here.
 # Default installer options: --local --yes --skip-checks.
 
 set -Eeuo pipefail
@@ -99,6 +101,22 @@ copies() { weirctl backup list | grep -c UTC; }
 marker() { [[ "$(sql "select to_regclass('public.selfhost_test') is not null")" == "$1" ]]; }
 
 check "the installer succeeds" install_weir "$@"
+if [[ -n "${UPDATE_RELEASE_URL:-}" ]]; then
+  old="$(cat /opt/weir/VERSION)"
+  old_key="$(cat /opt/weir/kek/kek)"
+  sql 'create table selfhost_test (id int)' >/dev/null
+  check "backup before the update" weirctl backup /root/weir-test-old-backup.tar
+  export WEIR_RELEASE_URL="${UPDATE_RELEASE_URL}"
+  check "update" weirctl update --yes
+  check "update changes the version" test "${old}" != "$(cat /opt/weir/VERSION)"
+  check "update keeps the data" marker t
+  check "update keeps the key" test "${old_key}" = "$(cat /opt/weir/kek/kek)"
+  sql 'drop table selfhost_test' >/dev/null
+  check "a backup of the version before restores" weirctl restore /root/weir-test-old-backup.tar --yes
+  check "it brings the data back" marker t
+  sql 'drop table selfhost_test' >/dev/null
+  rm -f /root/weir-test-old-backup.tar
+fi
 check "it is quick to look healthy" weirctl status
 check "doctor finds no problem" weirctl doctor
 check "the console and the engine know there is no backup yet" apps_are_told 's.nightly && s.local.since && !s.local.okAt'
@@ -161,14 +179,6 @@ check "uninstall keeps the data" test -s /opt/weir/kek/kek -a -d /opt/weir/data/
 check "installing again works" install_weir "$@"
 check "installing again finds the data" marker t
 check "installing again keeps the key" test "${key}" = "$(cat /opt/weir/kek/kek)"
-
-if [[ -n "${UPDATE_RELEASE_URL:-}" ]]; then
-  old="$(cat /opt/weir/VERSION)"
-  check "update" env WEIR_RELEASE_URL="${UPDATE_RELEASE_URL}" weirctl update --yes
-  check "update changes the version" test "${old}" != "$(cat /opt/weir/VERSION)"
-  check "update keeps the data" marker t
-  check "doctor after update" weirctl doctor
-fi
 
 # A clean server with nothing but the backup and the keys file.
 name="$(value WEIR_DOMAIN)"
