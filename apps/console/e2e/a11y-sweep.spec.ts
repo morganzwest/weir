@@ -193,7 +193,8 @@ async function sweep(browser: Browser, tenant: SweepTenant, visit: Visit) {
     try {
       await page.goto(fill(visit.path, tenant, theme));
       await expect(page.locator('h1').first()).toBeVisible(SLOW);
-      await hydrated(page);
+      // The consent error has nothing to press, so nothing for React to attach to.
+      if (visit.path !== '/oauth/authorize') await hydrated(page);
       // The flow canvas lays its steps out after its first render (React Flow measures them).
       await page.waitForFunction(() =>
         Array.from(document.querySelectorAll('.react-flow__node')).every(

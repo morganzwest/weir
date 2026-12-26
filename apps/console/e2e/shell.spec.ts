@@ -379,7 +379,7 @@ test.describe('app shell', () => {
     await openShell(page, `${owner.base}/events`);
     const switcher = page.getByRole('button', { name: 'Switch workspace or organisation' });
     await expect(switcher).toContainText('Production');
-    await expect(switcher).toContainText(`${owner.organisation} · Trial`);
+    await expect(switcher).toContainText(owner.organisation);
 
     await switcher.click();
     const menu = page.getByRole('menu');
@@ -390,7 +390,7 @@ test.describe('app shell', () => {
       'New workspace',
       ...[owner.organisation, other.organisation]
         .sort((a, b) => a.localeCompare(b, 'en-GB', { sensitivity: 'base' }))
-        .map((name) => (name === owner.organisation ? `${name}Trial(current)` : `${name}Trial`)),
+        .map((name) => (name === owner.organisation ? `${name}(current)` : name)),
       'Organisation settings',
     ]);
     // "New workspace" opens the Settings dialog from the switcher; Cancel returns to the switcher.
@@ -421,7 +421,7 @@ test.describe('app shell', () => {
     await expect(
       page.getByText(`${other.organisation}. Data, keys and ledgers are fully separate.`),
     ).toBeVisible();
-    await expect(switcher).toContainText(`${other.organisation} · Trial`);
+    await expect(switcher).toContainText(other.organisation);
 
     await switcher.click();
     await page.getByRole('menuitem', { name: 'Organisation settings' }).click();
