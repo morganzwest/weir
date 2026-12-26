@@ -18,8 +18,28 @@ export interface NewOrganisation {
   organisation: string;
 }
 
+/**
+ * React's development build times server components with `performance.measure`, and that throws "cannot
+ * have a negative time stamp" when a page redirects while it renders. Next then covers the page with
+ * its error overlay, which takes every click. Neither exists in production. Ignores that error only.
+ */
+async function ignoreNegativeTimings(page: Page): Promise<void> {
+  await page.context().addInitScript(() => {
+    const measure = performance.measure.bind(performance);
+    performance.measure = (...args: Parameters<Performance['measure']>) => {
+      try {
+        return measure(...args);
+      } catch (error) {
+        if (!String(error).includes('negative time stamp')) throw error;
+        return measure(args[0]);
+      }
+    };
+  });
+}
+
 /** Fills in and sends the form; the caller says where it should lead. */
 export async function submitSetUp(page: Page, input: NewOrganisation): Promise<void> {
+  await ignoreNegativeTimings(page);
   await page.goto(SETUP_PATH);
   await page.waitForFunction(() =>
     Array.from(document.querySelectorAll('form')).some((form) =>
