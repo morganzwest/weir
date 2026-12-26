@@ -1403,7 +1403,7 @@ fetch_backup() {
     print_copies "$(head -n 40 <<<"${rows}")"
     if have_tty; then ask FETCHED "Which one" "${FETCHED}"; fi
   fi
-  cut -f1 <<<"${rows}" | grep -qxF -- "${FETCHED}" || die "there is no backup '${FETCHED}'. See the list with: sudo weirctl backup list"
+  grep -qxF -- "${FETCHED}" <<<"$(cut -f1 <<<"${rows}")" || die "there is no backup '${FETCHED}'. See the list with: sudo weirctl backup list"
   step "Downloading ${FETCHED}"
   restic 300 dump "${FETCHED}" /weir/backup.env >"${work}/backup.env" || die "could not download the backup. Nothing was changed"
   BACKUP_ERROR="the download was cut off"
