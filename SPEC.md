@@ -84,9 +84,9 @@ Approvals can be narrowed further per approval node (`role` and optional named a
 - **FR-11** Passkeys (WebAuthn) as an alternative sign-in.
 - **FR-12** SAML 2.0 SSO per organisation, discovered by email domain. OIDC SSO is a stretch goal for v1.
 - **FR-13** SCIM 2.0 provisioning (`/scim/v2/Users`, `/scim/v2/Groups`) mapping groups to roles.
-- **FR-14** Invites by email with role; resend; revoke; remove member; change role; reset member 2FA.
+- **FR-14** Invites by email with role; resend; revoke; remove member; change role; reset member 2FA. Without email set up, the inviter gets a link to pass on.
 - **FR-15** Sessions: 12 hours absolute, 30 days for trusted devices, revocable by user and admins.
-- **FR-16** Password reset by emailed single-use link valid for 30 minutes. Responses never reveal whether an account exists.
+- **FR-16** Password reset by emailed single-use link valid for 30 minutes. Responses never reveal whether an account exists. Without email set up, the page says this server cannot send a reset link.
 
 ### 4.3 Events and gateway
 
