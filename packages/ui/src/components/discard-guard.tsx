@@ -34,6 +34,14 @@ export function isTypingTarget(target: unknown): boolean {
   return false;
 }
 
+/** Tells the guard when the dialog's content has gone, however it was closed. */
+function OnUnmount({ run }: { run: () => void }) {
+  const latest = React.useRef(run);
+  latest.current = run;
+  React.useEffect(() => () => latest.current(), []);
+  return null;
+}
+
 type Dismiss = { preventDefault: () => void; defaultPrevented: boolean };
 
 export function useDiscardGuard(enabled: boolean) {
@@ -57,6 +65,8 @@ export function useDiscardGuard(enabled: boolean) {
 
   const element = enabled ? (
     <>
+      {/* The guard outlives the content: text saved or cancelled must not count next time. */}
+      <OnUnmount run={() => setDirty(false)} />
       {/* Closes the dialog this guard belongs to once "Discard" is chosen. */}
       <DialogPrimitive.Close ref={closeRef} hidden tabIndex={-1} aria-hidden="true" />
       <DialogPrimitive.Root open={asking} onOpenChange={setAsking}>
