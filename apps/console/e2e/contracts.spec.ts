@@ -141,7 +141,9 @@ test.describe('Contracts and the Contract page', () => {
     const dialog = page.getByRole('dialog', { name: 'New contract' });
     await expect(dialog).toBeVisible();
     await expect(
-      dialog.getByText('A contract is the only way an agent can make something happen.'),
+      dialog.getByText(
+        'A contract is the only way an agent can make something happen: what it may do, and exactly what it must provide.',
+      ),
     ).toBeVisible();
     // The prototype's starting field.
     await expect(fieldRows(dialog)).toHaveCount(1);
@@ -405,8 +407,9 @@ test.describe('Contracts and the Contract page', () => {
     await expect(dialog).toHaveCount(0);
     await expect(button).toBeFocused();
 
-    const link = page.getByRole('link', { name: REFUND });
-    await link.focus();
+    // The side panel lists it under Recent too.
+    const table = page.getByRole('table', { name: 'Contracts' });
+    await table.getByRole('link', { name: REFUND }).focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(DETAIL, SLOW);
     await live(page);

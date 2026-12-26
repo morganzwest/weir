@@ -290,7 +290,7 @@ test('two-factor: required by the organisation, the code screen, profile and pas
   await expect(page.getByRole('link', { name: 'Set up' })).toBeVisible();
   await setRequirement(page, base, true);
   await page.reload();
-  await expect(page).toHaveURL(/\/settings\/general$/);
+  await expect(page).toHaveURL(/\/settings\/security$/);
   await expect(page.getByText('Every member has an authenticator app or a passkey.')).toBeVisible();
 
   // ...but a password sign-in without one is sent to set-up.

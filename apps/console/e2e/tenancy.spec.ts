@@ -127,7 +127,7 @@ test.describe('tenant routes', () => {
     expect(response?.status()).toBe(404);
     await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Sections' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Go to overview' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Go to overview', exact: true })).toHaveAttribute(
       'href',
       alpha.overview,
     );

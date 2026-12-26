@@ -86,7 +86,7 @@ const row = (page: Page, name: string) =>
 async function addSource(page: Page, name: string, file: string) {
   await page.getByRole('button', { name: 'Add source' }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Add a knowledge source' });
-  await dialog.getByLabel('Files').setInputFiles([fixture(file)]);
+  await dialog.locator('input[type="file"]').setInputFiles([fixture(file)]);
   await dialog.getByLabel('Source name').fill(name);
   await dialog.getByRole('button', { name: 'Add source' }).click();
   await expect(dialog).toHaveCount(0, SLOW);

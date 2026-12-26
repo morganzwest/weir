@@ -42,6 +42,7 @@ export interface SweepTenant {
   contractId: string;
   runId: string;
   approvalId: string;
+  shadowBatchId: string;
   orgId: string;
   userId: string;
 }
@@ -156,6 +157,23 @@ async function prepare(browser: Browser): Promise<SweepTenant> {
     'contract',
   );
 
+  // A Shadow batch whose one ticket could not be read: making a real one needs HubSpot.
+  const shadowBatchId = `shb_${ws.slice(3)}`;
+  const items = JSON.stringify([
+    {
+      ref: '20000000013',
+      sourceRunId: null,
+      state: 'skipped',
+      runId: null,
+      reason: 'This ticket has no conversation to replay.',
+      waits: 0,
+    },
+  ]);
+  sql(
+    `insert into shadow_batches (id, org_id, workspace_id, agent_id, agent_version, source, title, status, items, total, requested_by)
+     values (${[shadowBatchId, orgId, ws, agentId].map(literal).join(', ')}, 1, 'tickets', '1 ticket', 'started', ${literal(items)}::jsonb, 1, ${literal(userId)});`,
+  );
+
   const context = await browser.newContext({
     viewport: DESKTOP,
     extraHTTPHeaders: forwardedFor(),
@@ -182,6 +200,7 @@ async function prepare(browser: Browser): Promise<SweepTenant> {
     contractId,
     runId: first.runId,
     approvalId: first.approvalId,
+    shadowBatchId,
     orgId,
     userId,
   };

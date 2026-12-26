@@ -90,10 +90,8 @@ const card = (page: Page, name: string) =>
 async function openProviders(page: Page, account: Account) {
   await page.goto(`${account.base}/settings/providers`);
   await hydrated(page);
-  await expect(page.getByRole('link', { name: 'Model providers' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  // The side rail is a menu at 360 px, so the page's own heading says where this is.
+  await expect(page.getByRole('heading', { level: 1, name: 'Model providers' })).toBeVisible();
 }
 
 test.describe('Settings > Model providers', () => {

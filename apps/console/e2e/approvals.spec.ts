@@ -174,8 +174,8 @@ test.describe('Approvals inbox', () => {
     const rows = needs.getByRole('listitem');
     await expect(rows).toHaveCount(3);
     await expect(rows.first()).toContainText('Early check-in for Amelia Hart');
-    await expect(rows.first()).toContainText('Amelia Hart · Early check-in ·');
-    await needs.getByRole('link', { name: 'Review Early check-in for Amelia Hart' }).click();
+    await expect(rows.first()).toContainText('Early check-in·Medium risk·');
+    await needs.getByRole('link', { name: 'Early check-in for Amelia Hart' }).click();
 
     // The Approvals page opens with that item selected.
     await expect(page).toHaveURL(
@@ -387,6 +387,8 @@ test.describe('Approvals inbox', () => {
       'Comment (kept with the approval; only a fingerprint goes on the ledger)',
     );
     await comment.focus();
+    await page.keyboard.press('Tab');
+    await expect(detail(page).getByRole('button', { name: 'Delegate' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(detail(page).getByRole('button', { name: 'Reject' })).toBeFocused();
     await page.keyboard.press('Tab');

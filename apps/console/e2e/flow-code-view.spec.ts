@@ -207,7 +207,7 @@ test.describe('Flow builder Code view', () => {
     // The Windows clipboard turns line feeds into CRLF.
     const clipboard = await page.evaluate(() => navigator.clipboard.readText());
     const copied = clipboard.replaceAll('\r\n', '\n');
-    expect(copied).toMatch(/^import \{ flow, event \} from "@weir\/sdk";\n/);
+    expect(copied).toMatch(/^import \{ flow, event \} from "@weirlabs\/sdk";\n/);
     expect(copied).toContain('idempotencyKey: (event) => event.id,');
 
     const download = page.waitForEvent('download');

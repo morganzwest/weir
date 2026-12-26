@@ -26,6 +26,12 @@ interface Account {
   base: string;
 }
 
+/** Developers and Settings open their first page, which has its own heading (D-338). */
+const FIRST_PAGE: Partial<Record<string, readonly [path: string, heading: string]>> = {
+  developers: ['developers/api-keys', 'API keys'],
+  settings: ['settings/general', 'General'],
+};
+
 /** Each page with its rail section (D-354). */
 const PAGES = [
   ['approvals', 'Approvals', 'Operate'],
@@ -127,6 +133,10 @@ test.describe('app shell', () => {
     await otherPage.context().close();
     page = await newPage(browser);
     owner = await createAccount(page, 'Shell');
+    // The first Owner sees the setup welcome on Overview once; the shell is tested without it.
+    await hydrated(page);
+    await page.getByRole('button', { name: /Skip for now/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible(SLOW);
     // States the console cannot create yet: a second workspace and a second membership.
     stagingId = addWorkspace(owner.slug, 'Staging');
     addMembership(other.slug, owner.email);
@@ -157,19 +167,20 @@ test.describe('app shell', () => {
       }
       const nav = panel(page, section);
       await nav.getByRole('link', { name: title, exact: true }).click();
-      const expected =
-        key === 'settings' ? `${owner.base}/settings/general` : `${owner.base}/${key}`;
-      await expect(page).toHaveURL(expected, SLOW);
-      await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible(
+      const [path, heading] = FIRST_PAGE[key] ?? [key, title];
+      await expect(page).toHaveURL(`${owner.base}/${path}`, SLOW);
+      await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible(
         SLOW,
       );
-      await expect(page).toHaveTitle(`${title === 'Settings' ? 'Settings' : title} · Weir`);
+      await expect(page).toHaveTitle(`${title} · Weir`);
       await expect(nav.getByRole('link', { name: title, exact: true })).toHaveAttribute(
         'aria-current',
         'page',
       );
       await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
-      await expect(crumbs(page)).toHaveText(`${section}/${title}`);
+      await expect(crumbs(page)).toHaveText(
+        heading === title ? `${section}/${title}` : `${section}/${title}/${heading}`,
+      );
       await expect(rail(page, section)).toHaveAttribute('aria-current', 'true');
     }
     // The top bar has no live chip (owner, D-354); the panel footer shows the stream's state.
@@ -243,8 +254,9 @@ test.describe('app shell', () => {
     await expect(palette).toBeVisible();
     const search = palette.getByRole('combobox', { name: 'Search' });
     await expect(search).toBeFocused();
-    // Twelve pages, the actions this owner may run, three themes and Keyboard shortcuts (D-194).
-    await expect(palette.getByRole('option')).toHaveCount(21);
+    // Thirteen pages, the actions this owner may run, three themes, Setup guide and Keyboard
+    // shortcuts (D-194).
+    await expect(palette.getByRole('option')).toHaveCount(23);
     await search.fill('zzz');
     await expect(palette.getByText('No results for “zzz”.')).toBeVisible();
     await search.fill('LEDGER');
@@ -266,7 +278,7 @@ test.describe('app shell', () => {
     await page.keyboard.press('Control+k');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(`${owner.base}/events`, SLOW);
+    await expect(page).toHaveURL(`${owner.base}/handoffs`, SLOW);
 
     // Search button shows the platform shortcut and opens the palette.
     const searchButton = page.getByRole('button', { name: 'Search or type a command' });
@@ -430,7 +442,7 @@ test.describe('app shell', () => {
     expect(response?.status()).toBe(404);
     await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible(SLOW);
     await expect(crumbs(page)).toHaveText('Not found');
-    await page.getByRole('link', { name: 'Go to overview' }).click();
+    await page.getByRole('link', { name: 'Go to overview', exact: true }).click();
     await expect(page).toHaveURL(`${owner.base}/overview`, SLOW);
   });
 

@@ -235,7 +235,7 @@ test.describe('notifications bell', () => {
       for (const viewport of [DESKTOP, MOBILE]) {
         await page.setViewportSize(viewport);
         await expectNoAxeViolations(page);
-        await bell(page).click();
+        await bell(page).filter({ visible: true }).click();
         await expect(menu(page)).toBeVisible();
         const box = await menu(page).boundingBox();
         expect(box?.width ?? 0).toBeLessThanOrEqual(viewport.width);

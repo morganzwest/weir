@@ -158,12 +158,15 @@ test.describe('settings: SCIM provisioning', () => {
     expect(((await after.json()) as { groups: { value: string }[] }).groups[0]?.value).toBe(
       groupId,
     );
-    await page.reload();
+    // Members and SCIM are separate pages (D-338).
+    await page.goto(`${base}/settings/members`);
     await hydrated(page);
     await expect(page.getByRole('row', { name: /Priya Shah/ })).toContainText('Builder');
   });
 
   test('passes axe in light and dark at desktop and mobile widths', async () => {
+    await page.goto(`${base}/settings/security`);
+    await hydrated(page);
     for (const theme of ['Light', 'Dark'] as const) {
       await page.setViewportSize(DESKTOP);
       await setTheme(page, theme);

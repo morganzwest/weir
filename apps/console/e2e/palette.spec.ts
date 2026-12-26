@@ -213,6 +213,7 @@ test.describe('Command palette', () => {
       'Use light theme',
       'Use dark theme',
       'Use system theme',
+      'Setup guide',
       'Keyboard shortcuts',
     ]);
   });

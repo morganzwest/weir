@@ -119,13 +119,15 @@ test.describe('developers: MCP server', () => {
     );
     await expect(page.getByText('Streamable HTTP')).toBeVisible();
     await expect(
-      page.getByText('1 contract, filtered by each key’s allowed contracts'),
+      page.getByText('1 contract. An API key can be limited to some of them'),
     ).toBeVisible();
     const tools = page.getByRole('list', { name: 'Tools exposed' });
     await expect(tools.getByRole('link')).toHaveCount(1);
     await expect(tools).toContainText(TOOL);
     await expect(tools).toContainText('Request early check-in');
 
+    // Sign in with Weir comes first; the API key configuration is the second tab.
+    await page.getByRole('tab', { name: 'API key' }).click();
     await expect(page.getByRole('region', { name: 'Claude Desktop config' })).toContainText(
       'mcp-remote',
     );

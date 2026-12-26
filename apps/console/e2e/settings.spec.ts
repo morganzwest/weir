@@ -112,7 +112,7 @@ test.describe('settings', () => {
 
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('Northquay Group');
-    await page.keyboard.press('Tab');
+    // Name, then URL, then Time zone.
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     const zone = form.getByRole('combobox', { name: 'Time zone' });

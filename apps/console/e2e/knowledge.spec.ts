@@ -122,7 +122,7 @@ test.describe('Knowledge page', () => {
     await dialog.getByRole('button', { name: 'Add source' }).click();
     await expect(dialog.getByText('Enter a source name.')).toBeVisible();
     await expect(dialog.getByText('Choose at least one file.')).toBeVisible();
-    await dialog.getByLabel('Files').setInputFiles({
+    await dialog.locator('input[type="file"]').setInputFiles({
       name: 'fake.pdf',
       mimeType: 'application/pdf',
       buffer: Buffer.from('hello'),
@@ -138,7 +138,7 @@ test.describe('Knowledge page', () => {
     await page.getByRole('button', { name: 'Add source' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add a knowledge source' });
     await dialog
-      .getByLabel('Files')
+      .locator('input[type="file"]')
       .setInputFiles([fixture('Check-in policy.md'), fixture('House rules.pdf')]);
     await expect(dialog.getByLabel('Source name')).toHaveValue('Check-in policy');
     await dialog.getByLabel('Source name').fill(SOURCE);

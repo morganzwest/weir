@@ -93,7 +93,7 @@ test.describe('UI kit page', () => {
   test('shows every status with an icon and a word', async ({ page }) => {
     await openKit(page, 'light');
     const badges = page.getByRole('list', { name: 'Every status' }).getByRole('listitem');
-    await expect(badges).toHaveCount(29);
+    await expect(badges).toHaveCount(32);
     for (const badge of await badges.all()) {
       await expect(badge.locator('svg[aria-hidden="true"]')).toHaveCount(1);
       await expect(badge).not.toHaveText('');

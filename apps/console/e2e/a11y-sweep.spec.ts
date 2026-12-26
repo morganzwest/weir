@@ -3,7 +3,8 @@ import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AxeBuilder from '@axe-core/playwright';
 import { type Browser, expect, type Page, test } from '@playwright/test';
-import { DEVELOPER_TABS, SETTINGS_TABS } from '../src/lib/console-nav';
+import { WEIR_CLI_CLIENT_ID } from '@weir/schemas';
+import { DEVELOPER_TABS, PROFILE_TABS, SETTINGS_TABS } from '../src/lib/console-nav';
 import {
   DESKTOP,
   forwardedFor,
@@ -62,6 +63,17 @@ const SIGNED_OUT = new Set([
   '/verify-email',
   '/invite/[token]',
 ]);
+const CLI_AUTHORIZE = `/oauth/authorize?${new URLSearchParams({
+  response_type: 'code',
+  client_id: WEIR_CLI_CLIENT_ID,
+  redirect_uri: 'http://127.0.0.1:51234/callback',
+  code_challenge: 'a'.repeat(43),
+  code_challenge_method: 'S256',
+  state: 'accessibility-sweep-state',
+  scope: 'flows:read',
+  cli_os: 'linux',
+  cli_version: '0.1.0',
+})}`;
 const COVERED_ELSEWHERE = new Set(['/two-factor', '/two-factor/setup']);
 
 /** Every URL to visit for a route template, or undefined when the sweep does not know it. */
@@ -89,6 +101,8 @@ function visitsFor(template: string): Visit[] | undefined {
           (tab) => `/agents/{agent}?tab=${tab}`,
         ),
       );
+    case '/[org]/[ws]/agents/[id]/shadow/[batchId]':
+      return ws('/agents/{agent}/shadow/{batch}');
     case '/[org]/[ws]/contracts/[id]':
       return ws(
         ...['schema', 'access', 'expose', 'versions', 'calls'].map(
@@ -114,6 +128,11 @@ function visitsFor(template: string): Visit[] | undefined {
         '/settings/billing?view=spend',
         '/settings/billing?view=alerts',
       );
+    case '/[org]/[ws]/profile/[tab]':
+      return ws(...PROFILE_TABS.map((tab) => `/profile/${tab.key}`));
+    case '/oauth/authorize':
+      // The consent screen of `weir login`, and the error for a request that is not valid.
+      return signedIn(CLI_AUTHORIZE, template);
     case '/[org]/[ws]/developers/[tab]':
       // Connections has a static route of its own (developers/connections/page.tsx), swept as a
       // static page below; developers/integrations only redirects to Settings (D-338).
@@ -139,6 +158,7 @@ function fill(path: string, t: SweepTenant, theme: (typeof THEMES)[number]): str
     .replace('{agent}', t.agentId)
     .replace('{contract}', t.contractId)
     .replace('{flow}', t.flowId)
+    .replace('{batch}', t.shadowBatchId)
     .replace('{run}', t.runId)
     .replace('{approval}', t.approvalId);
   // The UI kit page takes its theme from the URL rather than the system preference.

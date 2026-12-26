@@ -189,7 +189,9 @@ test.describe('Agent Playground', () => {
     );
     const reply = log.locator('[data-kind="bot"]', { hasText: EARLY_REPLY });
     await expect(reply).toBeVisible(TURN);
-    await expect(log.getByText(/^claude-sonnet-5-5 · \d+ tokens · £\d+\.\d{4}$/)).toBeVisible();
+    await expect(
+      log.getByText(/claude-sonnet-5-5 · agent v\d+ · [\d,]+ in \/ [\d,]+ out · £\d+\.\d{4}/),
+    ).toBeVisible();
     await expect(log.getByRole('img', { name: 'Agent is thinking' })).toHaveCount(0);
 
     // Behind the scenes: the inbound event, the agent's turn, the contract call and the run.

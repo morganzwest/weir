@@ -334,7 +334,12 @@ test.describe('Agents', () => {
     await page.keyboard.type('Keyboard Agent');
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('combobox', { name: 'Model' })).toBeFocused();
+    // Typed text is not lost to a stray Escape (D-310): it asks, with the safe choice focused.
     await page.keyboard.press('Escape');
+    const discard = page.getByRole('alertdialog', { name: 'Discard what you typed?' });
+    await expect(discard.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+    await discard.getByRole('button', { name: 'Discard' }).focus();
+    await page.keyboard.press('Enter');
     await expect(dialog).toHaveCount(0);
     await expect(button).toBeFocused();
     // The card is one link; Enter opens the agent; tabs move with the arrow keys.
