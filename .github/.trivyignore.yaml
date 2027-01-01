@@ -4,8 +4,10 @@
 vulnerabilities:
   # Go crypto/tls flaw in the gosu binary of the postgres base image (pgvector/pgvector, from the
   # official postgres image). gosu only drops privileges in the entrypoint and never uses TLS.
+  # Reviewed 2027-01-01: gosu 1.20, the newest release, is still built with Go 1.24.6, and the fix is in
+  # 1.24.13, so a newer base image does not help yet. Remove this once gosu is built with a fixed Go.
   - id: CVE-2025-68121
     paths:
       - usr/local/bin/gosu
     statement: gosu does not use crypto/tls; only the entrypoint privilege drop runs it.
-    expired_at: 2027-02-01
+    expired_at: 2027-04-01

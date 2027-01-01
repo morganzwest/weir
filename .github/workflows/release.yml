@@ -39,6 +39,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      security-events: write # ci.yml asks for it; a release uploads nothing to code scanning
 
   # A real install on a clean x86 and a clean ARM machine, from the images that were just pushed.
   install:

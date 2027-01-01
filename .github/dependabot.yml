@@ -1,0 +1,85 @@
+# Dependency updates (issue #10). Version updates come once a week: minor and patch versions together
+# in one pull request, each major version in its own. Security updates ignore the schedule, the
+# cooldown and the limits below; they need "Dependabot security updates" in the repository settings.
+#
+# cooldown: a version must have been out this long before it is proposed. Keep it longer than pnpm's
+# own release age (minimumReleaseAge, one day unless pnpm-workspace.yaml sets it), or pnpm holds back
+# the version that Dependabot asks for.
+version: 2
+
+updates:
+  # The root covers every workspace package: they share one lockfile.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 4
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      npm-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+      npm-security:
+        applies-to: security-updates
+        update-types: [minor, patch]
+    ignore:
+      # Follows the Node version Weir runs on, which is moved by hand (see docker below).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  # Keeps the pinned commit and the version in the comment after it in step.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      # Its parts (init, analyze, upload-sarif) count as separate actions but must be one version.
+      codeql-action:
+        patterns: ["github/codeql-action*"]
+      actions-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /apps/api
+      - /apps/console
+      - /apps/engine
+      - /apps/sandbox
+      - /infra/embeddings
+      - /infra/migrate
+      - /infra/postgres
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      docker-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # A new Node major also changes the distroless runtime image, .nvmrc, `engines` and CI. Moving
+      # only the build image would compile native modules for a Node that does not run them.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

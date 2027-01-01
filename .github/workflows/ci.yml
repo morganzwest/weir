@@ -1,7 +1,8 @@
 # CI (T0.6, CONVENTIONS §13-14): `pnpm check` (Biome, dependency-cruiser, knip, typecheck, unit and
 # Testcontainers integration tests) on Node 24, the published CLI and SDK on Node 22, `pnpm audit`,
 # the self-host scripts' tests, then every image is built natively for x86 and for 64-bit ARM
-# (SH3.3) and scanned with Trivy, failing on fixable critical vulnerabilities.
+# (SH3.3) and scanned with Trivy, failing on fixable critical vulnerabilities. On main, high ones go
+# to code scanning as well; security-scan.yml scans what is already published.
 # release.yml calls this workflow with push-images: true to push the scanned images to the image
 # registry (ADR 0002) under one tag per processor, such as v1.2.3-arm64; release.yml tests those and
 # then publishes v1.2.3. GHCR by default, any OCI registry through repository variables
@@ -76,6 +77,9 @@ jobs:
       - name: Audit dependencies (fail on critical)
         run: pnpm audit --audit-level critical
 
+      - name: Test the audit report script
+        run: node --test infra/scripts/tests/audit-sarif.test.mjs
+
       # Integration tests start Postgres with Testcontainers (Docker is preinstalled on the runner)
       # from infra/postgres/Dockerfile.
       - name: pnpm check
@@ -143,6 +147,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      security-events: write # main only: uploads the scan to code scanning
     strategy:
       fail-fast: false
       matrix:
@@ -226,6 +231,30 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --filter '@weir/app-sandbox...'
           pnpm --filter @weir/app-sandbox run test:integration
+
+      # High findings do not fail CI, and logs here are public, so they go where only people with
+      # write access look: Security > Code scanning. Only for main: what a pull request uploads is
+      # shown on that pull request. Before the gate, so that main's critical ones are there too.
+      - name: Trivy scan (high and critical, for maintainers)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.LOCAL_TAG }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          limit-severities-for-sarif: "true"
+          ignore-unfixed: true
+          format: sarif
+          output: ${{ runner.temp }}/trivy.sarif
+          trivyignores: .github/.trivyignore.yaml
+
+      - name: Send the scan to code scanning
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy-main-${{ matrix.image }}-${{ matrix.arch }}
 
       - name: Trivy scan (fail on critical)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
