@@ -28,8 +28,10 @@ walg (nightly backup) ──OTLP JSON──►      │  + postgresql receiver (
                                           └  + span_metrics (rate, errors, duration per span name)
 ```
 
-Apps log JSON to stdout (pino); Docker keeps bounded json-file logs (`docker compose logs`). Logs are
-not shipped by the collector. Traces go to the backend's trace store (Tempo on Grafana).
+Apps log JSON to stdout (pino); Docker keeps bounded json-file logs (`docker compose logs`). Caddy does
+the same, without headers, query strings or the last part of invitation links. Logs are not shipped by
+the collector. Exported spans shorten addresses in the same way (`packages/telemetry`). Traces go to the
+backend's trace store (Tempo on Grafana).
 
 ## 2. Turn on export (OWNER)
 
