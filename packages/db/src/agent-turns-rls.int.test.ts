@@ -246,6 +246,18 @@ describe('agent_turns', () => {
         .returning({ toolCalls: agentTurns.toolCalls }),
     );
     expect(recorded).toEqual({ toolCalls: calls });
+    // ADR 0008: the worker stores an undecided turn's tool results; another tenant cannot.
+    const setProgress = (ctx: TenantCtx, toolProgress: Record<string, unknown>) =>
+      withTenant(ctx, (tx) =>
+        tx
+          .update(agentTurns)
+          .set({ toolProgress })
+          .where(eq(agentTurns.id, aT.turnId))
+          .returning({ toolProgress: agentTurns.toolProgress }),
+      );
+    expect(await setProgress(a.ctx, { calls: [] })).toEqual([{ toolProgress: { calls: [] } }]);
+    expect(await setProgress(b.ctx, { calls: [1] })).toEqual([]);
+    expect(await failure(setProgress(a.ctx, [] as never))).toBe(CHECK_VIOLATION);
     // D-272: the worker writes a reply live and settles it.
     const [streamed] = await withTenant(a.ctx, (tx) =>
       tx

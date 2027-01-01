@@ -90,7 +90,7 @@ function ToolCalls({ calls }: { calls: Turn['toolCalls'] }) {
         const Icon =
           call.outcome === 'blocked'
             ? Ban
-            : call.outcome === 'failed'
+            : call.outcome === 'failed' || call.outcome === 'unknown'
               ? CircleAlert
               : call.kind === 'connector'
                 ? PlugZap
@@ -110,7 +110,9 @@ function ToolCalls({ calls }: { calls: Turn['toolCalls'] }) {
               className={
                 call.outcome === 'blocked' || call.outcome === 'failed'
                   ? 'size-3 shrink-0 text-danger'
-                  : 'size-3 shrink-0 text-agent'
+                  : call.outcome === 'unknown'
+                    ? 'size-3 shrink-0 text-warning'
+                    : 'size-3 shrink-0 text-agent'
               }
             />
             <span className="truncate" title={call.contract}>
@@ -119,6 +121,7 @@ function ToolCalls({ calls }: { calls: Turn['toolCalls'] }) {
             {call.outcome === 'blocked' || call.outcome === 'failed' ? (
               <span className="font-sans">{call.outcome === 'blocked' ? 'blocked' : 'failed'}</span>
             ) : null}
+            {call.outcome === 'unknown' ? <span className="font-sans">result unknown</span> : null}
           </li>
         );
       })}

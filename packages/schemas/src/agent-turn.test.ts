@@ -8,12 +8,65 @@ import {
   conversationIdOf,
   inboundMessageOf,
   RETRIEVED_TEXT_MAX,
+  readTurnProgress,
   readTurnToolCalls,
 } from './agent-turn';
 
 const TURN = 'turn_01h455vb4pex5vsknk084sn02q';
 const AGENT = 'ag_01h455vb4pex5vsknk084sn02q';
 const EVENT = 'evt_01h455vb4pex5vsknk084sn02q';
+
+describe('stored tool calls of an undecided turn (ADR 0008)', () => {
+  const usage = {
+    provider: 'anthropic',
+    model: 'claude-sonnet-5-5',
+    fallback: false,
+    tokensIn: 120,
+    tokensOut: 40,
+    costMicroPence: 0,
+    costUnknown: true,
+    lastCallCost: 0,
+  };
+  const calling = {
+    state: 'calling',
+    contract: 'pms.create_hold',
+    version: 1,
+    callEventId: EVENT,
+    kind: 'connector',
+    argsHash: 'a'.repeat(64),
+    text: null,
+    source: 'Property system',
+  };
+  const done = {
+    state: 'done',
+    record: {
+      contract: 'pms.create_hold',
+      version: 1,
+      callEventId: EVENT,
+      kind: 'connector',
+      outcome: 'ok',
+    },
+    text: 'One moment.',
+    source: 'Property system',
+    reason: null,
+    result: '{"status":"held"}',
+    resultChars: 17,
+  };
+
+  it('reads calls with and without a result, and after redaction', () => {
+    const progress = { ...usage, calls: [done, calling] };
+    expect(readTurnProgress(progress)).toEqual(progress);
+    // What dsar_scrub() and retention_scrub() leave still reads, so the call is not made again.
+    const redacted = { ...done, text: '[redacted]', result: '[redacted]' };
+    expect(readTurnProgress({ ...usage, calls: [redacted] })?.calls).toEqual([redacted]);
+  });
+
+  it('reads anything else as no progress', () => {
+    expect(readTurnProgress(null)).toBeNull();
+    expect(readTurnProgress({ ...usage, calls: [] })).toBeNull();
+    expect(readTurnProgress({ ...usage, calls: [{ ...calling, state: 'done' }] })).toBeNull();
+  });
+});
 
 describe('agent turn schemas (D-123)', () => {
   it('accepts the job payload and nothing more', () => {

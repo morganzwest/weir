@@ -5,6 +5,7 @@
 // the side-effect key, so a repeated attempt holds once. A tool at or above the
 // workspace approval tier needs approval even with its switch off (FR-34, D-170). A turn may call
 // several connector tools before it answers, up to the agent's limit, within its budget (D-267).
+// A retried turn goes on from its stored calls and never repeats one that may have run (ADR 0008).
 
 import { randomBytes } from 'node:crypto';
 import {
@@ -34,17 +35,21 @@ import {
   withTenant,
 } from '@weir/db';
 import { createFlowRouter, publish } from '@weir/gateway';
+import { McpError } from '@weir/mcp-client';
 import { type CompletionRequest, fakeModelAdapter, priceBookFrom } from '@weir/providers';
 import {
   AGENT_TURN_COPY,
+  AGENT_TURN_LIMITS,
   type AgentTurnJob,
   type FlowNodeOf,
   QUEUE_NAMES,
+  readTurnProgress,
   readTurnToolCalls,
   signUpSchema,
 } from '@weir/schemas';
 import {
   createFakeClock,
+  failingReply,
   type PmsMcpStub,
   scriptedProviders,
   startPmsMcpStub,
@@ -57,7 +62,11 @@ import { createVault, localKekProvider } from '@weir/vault';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type AgentTurnDeps, runAgentTurn } from './agent';
-import { storedConnectorTools } from './connectors/mcp-tools';
+import {
+  ConnectorToolError,
+  type ConnectorTools,
+  storedConnectorTools,
+} from './connectors/mcp-tools';
 import { createMcpHandler } from './handlers/mcp';
 import { createKnowledgeRetriever } from './knowledge-retrieval';
 import { runContext, stepDeps } from './test/handler-context';
@@ -795,6 +804,449 @@ describe('MCP connectors (T7.10)', () => {
         {},
         policyDeps,
       );
+    }
+  });
+});
+
+describe('a retried turn and its tool calls (ADR 0008)', () => {
+  const FIRST = { from: '2026-12-10', to: '2026-12-12', building: 'Hoxton' };
+  const OTHER = { from: '2026-12-20', to: '2026-12-22', building: 'Shoreditch' };
+  const TOOL = 'pms.get_availability';
+  const overloaded = failingReply('anthropic', 'overloaded');
+
+  /**
+   * The stored tools with `before` and `after` run around each call; `repeatSafe: false` makes the
+   * tool one that does not say a repeat is safe, `idempotent` one that writes and says it is.
+   */
+  function around(options: {
+    repeatSafe?: boolean | 'idempotent';
+    before?: () => void;
+    after?: () => void;
+    /** What the tool answers instead of the stub's result. */
+    output?: Record<string, unknown>;
+  }): ConnectorTools {
+    return {
+      async resolve(at, contractName) {
+        const tool = await tools.resolve(at, contractName);
+        const { repeatSafe = true } = options;
+        return tool && repeatSafe !== true
+          ? {
+              ...tool,
+              annotations: { readOnlyHint: false, idempotentHint: repeatSafe === 'idempotent' },
+            }
+          : tool;
+      },
+      async call(tool, args, callOptions) {
+        options.before?.();
+        const result = await tools.call(tool, args, callOptions);
+        options.after?.();
+        return options.output ? { ...result, output: options.output } : result;
+      },
+    };
+  }
+
+  /** Runs `step` the first time only. */
+  const once = (step: () => void) => {
+    let ran = false;
+    return () => {
+      if (ran) return;
+      ran = true;
+      step();
+    };
+  };
+  /** The process stops: nothing after this line of the attempt happens. */
+  const stop = () =>
+    once(() => {
+      throw new Error('process stopped');
+    });
+
+  const attempt = (job: AgentTurnJob, deps: AgentTurnDeps, lastAttempt = false) =>
+    runAgentTurn(job, deps, { lastAttempt, signal });
+  const callsOf = (job: AgentTurnJob) =>
+    stub.calls.filter((c) => c.idempotencyKey?.startsWith(`turn:${job.turnId}:`));
+  const eventsOf = (job: AgentTurnJob) =>
+    withTenant(tenant, (tx) =>
+      tx
+        .select({ data: events.data, status: events.status })
+        .from(events)
+        .where(
+          and(
+            eq(events.workspaceId, ws as never),
+            eq(events.name, TOOL),
+            eq(events.causationId, job.eventId as EventId),
+          ),
+        ),
+    );
+
+  it('does not call the tool again when the answer after it fails', async () => {
+    const seen: CompletionRequest[] = [];
+    const providers = scriptedProviders([
+      toolCallReply(TOOL, FIRST, { text: 'Let me check that for you.' }),
+      overloaded,
+      (request) => {
+        seen.push(request);
+        return textReply('Yes, Hoxton 1.02 is free.');
+      },
+    ]);
+    const deps = turnDeps(providers);
+    const job = await guestTurn('conv-retry-answer', `It's ${GUEST}. Is Hoxton free?`);
+
+    await expect(attempt(job, deps)).rejects.toMatchObject({ kind: 'overloaded' });
+    const between = await turnRow(job.turnId);
+    expect(between.action).toBeNull();
+    expect(JSON.stringify(between.toolProgress)).toContain('Hoxton 1.02');
+
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract', delivered: true });
+    expect(callsOf(job)).toHaveLength(1);
+    expect(await eventsOf(job)).toEqual([{ data: FIRST, status: 'accepted' }]);
+    expect(await ledgerOfTurn('connector.called', job.turnId)).toHaveLength(1);
+    // The model is asked for the answer only, with the stored result, masked as the first time.
+    expect(seen).toHaveLength(1);
+    expect(JSON.stringify(seen[0]?.messages)).toContain('Hoxton 1.02');
+    expect(JSON.stringify(seen[0]?.messages)).toContain('Let me check that for you.');
+    expect(JSON.stringify(seen)).not.toContain('Amelia');
+
+    const turn = await turnRow(job.turnId);
+    expect(turn).toMatchObject({
+      reply: 'Yes, Hoxton 1.02 is free.',
+      attempts: 2,
+      // Both model calls that answered count, the first attempt's too.
+      tokensIn: 240,
+      tokensOut: 80,
+      // Personal data: emptied with the decision.
+      toolProgress: null,
+    });
+    expect(readTurnToolCalls(turn.toolCalls).map((c) => c.outcome)).toEqual(['ok']);
+  });
+
+  it('keeps both calls of a turn that made two', async () => {
+    const providers = scriptedProviders([
+      toolCallReply(TOOL, FIRST),
+      overloaded,
+      toolCallReply(TOOL, OTHER),
+      overloaded,
+      textReply('Both are free.'),
+    ]);
+    const deps = turnDeps(providers);
+    const job = await guestTurn('conv-retry-two', 'Is Hoxton or Shoreditch free?');
+    await expect(attempt(job, deps)).rejects.toMatchObject({ kind: 'overloaded' });
+    await expect(attempt(job, deps)).rejects.toMatchObject({ kind: 'overloaded' });
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+
+    expect(callsOf(job).map((c) => [c.idempotencyKey, c.args])).toEqual([
+      [`turn:${job.turnId}:${TOOL}`, FIRST],
+      [`turn:${job.turnId}:${TOOL}:2`, OTHER],
+    ]);
+    expect(await ledgerOfTurn('connector.called', job.turnId)).toHaveLength(2);
+    const turn = await turnRow(job.turnId);
+    expect(readTurnToolCalls(turn.toolCalls).map((c) => c.outcome)).toEqual(['ok', 'ok']);
+    expect(turn.tokensIn).toBe(360);
+  });
+
+  it('repeats an interrupted call that is safe to repeat, with the same key and arguments', async () => {
+    const providers = scriptedProviders([
+      toolCallReply(TOOL, FIRST),
+      textReply('Yes, it is free.'),
+    ]);
+    const deps = { ...turnDeps(providers), connectorTools: around({ after: stop() }) };
+    const job = await guestTurn('conv-retry-safe', 'Is Hoxton free?');
+    await expect(attempt(job, deps)).rejects.toThrow('process stopped');
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+
+    const key = `turn:${job.turnId}:${TOOL}`;
+    expect(callsOf(job).map((c) => [c.idempotencyKey, c.args])).toEqual([
+      [key, FIRST],
+      [key, FIRST],
+    ]);
+    expect(await eventsOf(job)).toEqual([{ data: FIRST, status: 'accepted' }]);
+    expect(await ledgerOfTurn('connector.called', job.turnId)).toHaveLength(1);
+  });
+
+  it('does not repeat an interrupted call that is not safe to repeat, and says so', async () => {
+    const seen: CompletionRequest[] = [];
+    const providers = scriptedProviders([
+      toolCallReply(TOOL, FIRST),
+      (request) => {
+        seen.push(request);
+        return textReply('The team will confirm this with you.');
+      },
+    ]);
+    const deps = {
+      ...turnDeps(providers),
+      connectorTools: around({ repeatSafe: false, after: stop() }),
+    };
+    const job = await guestTurn('conv-retry-unsafe', 'Is Hoxton free?');
+    await expect(attempt(job, deps)).rejects.toThrow('process stopped');
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+
+    expect(callsOf(job)).toHaveLength(1);
+    expect(JSON.stringify(seen[0]?.messages)).toContain('not known whether it went through');
+    expect((seen[0]?.tools ?? []).map((t) => t.name)).not.toContain(TOOL);
+    const turn = await turnRow(job.turnId);
+    expect(turn.reason).toBe(AGENT_TURN_COPY.reasons.resultUnknown(TOOL));
+    expect(readTurnToolCalls(turn.toolCalls)).toMatchObject([
+      { outcome: 'unknown', code: 'result_unknown' },
+    ]);
+    const [entry] = await ledgerOfTurn('connector.called', job.turnId);
+    expect(entry?.summary).toBe(`Guest Experience called ${TOOL}, and the result is not known`);
+    expect(entry?.payload).toMatchObject({ ok: false, code: 'result_unknown' });
+  });
+
+  const { replyChars, toolResultChars } = AGENT_TURN_LIMITS;
+  it.each([
+    {
+      name: 'an emoji across the limit of the result',
+      // {"note":" is 9 characters, so the emoji's first half is the last one within the limit.
+      output: { note: `${'a'.repeat(toolResultChars - 10)}😀 and more` },
+      text: 'Let me check.',
+      saved: 'Let me check.',
+    },
+    {
+      name: "an emoji across the limit of the model's words",
+      output: { note: 'free' },
+      text: `${'a'.repeat(replyChars - 1)}😀 and more`,
+      saved: 'a'.repeat(replyChars - 1),
+    },
+    {
+      name: 'U+0000 and half an emoji',
+      output: { note: 'fr\u0000ee \ud83d' },
+      text: 'Let me\u0000 check \ud83d.',
+      saved: 'Let me check \ufffd.',
+    },
+  ])('saves a call with $name, and does not repeat it', async ({ name, output, text, saved }) => {
+    const providers = scriptedProviders([
+      toolCallReply(TOOL, FIRST, { text }),
+      overloaded,
+      textReply('Yes,\u0000 it is free.'),
+    ]);
+    const deps = { ...turnDeps(providers), connectorTools: around({ repeatSafe: false, output }) };
+    const job = await guestTurn(`conv-retry-text-${name.length}`, 'Is Hoxton free?');
+    await expect(attempt(job, deps)).rejects.toMatchObject({ kind: 'overloaded' });
+    const [call] = readTurnProgress((await turnRow(job.turnId)).toolProgress)?.calls ?? [];
+    expect(call).toMatchObject({ state: 'done', text: saved, record: { outcome: 'ok' } });
+
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+    expect(callsOf(job)).toHaveLength(1);
+    expect((await turnRow(job.turnId)).reply).toBe('Yes, it is free.');
+  });
+
+  it.each([
+    { code: 'timeout', maybeApplied: true, outcome: 'unknown' },
+    { code: 'http_status', maybeApplied: true, outcome: 'unknown' },
+    // The tool answered that it failed, or the call never reached it.
+    { code: 'tool_error', maybeApplied: true, outcome: 'failed' },
+    { code: 'auth', maybeApplied: false, outcome: 'failed' },
+  ] as const)('settles a call that ended with $code as $outcome', async (ended) => {
+    const providers = scriptedProviders([toolCallReply(TOOL, FIRST), textReply('One moment.')]);
+    const refuse = () => {
+      const { code, maybeApplied } = ended;
+      throw new McpError(code, 'The call failed.', { retryable: false, maybeApplied });
+    };
+    const deps = {
+      ...turnDeps(providers),
+      connectorTools: around({ repeatSafe: false, after: refuse }),
+    };
+    const job = await guestTurn(`conv-ended-${ended.code}`, 'Is Hoxton free?');
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+    const turn = await turnRow(job.turnId);
+    expect(readTurnToolCalls(turn.toolCalls)).toMatchObject([
+      { outcome: ended.outcome, code: ended.code },
+    ]);
+    expect(turn.reason).toBe(
+      ended.outcome === 'unknown'
+        ? AGENT_TURN_COPY.reasons.resultUnknown(TOOL)
+        : 'The call failed.',
+    );
+    const [entry] = await ledgerOfTurn('connector.called', job.turnId);
+    expect(entry?.payload).toMatchObject({ ok: false, code: ended.code });
+  });
+
+  it.each([
+    {
+      code: 'tool_error',
+      refusal: new McpError('tool_error', 'Already exists.', {
+        retryable: false,
+        maybeApplied: true,
+      }),
+    },
+    {
+      code: 'call_limit',
+      refusal: new ConnectorToolError('Call limit reached.', {
+        retryable: false,
+        code: 'call_limit',
+      }),
+    },
+  ])('does not say that a repeated call failed when it ends with $code', async (ended) => {
+    const providers = scriptedProviders([toolCallReply(TOOL, FIRST), textReply('One moment.')]);
+    let calls = 0;
+    const deps = {
+      ...turnDeps(providers),
+      connectorTools: around({
+        repeatSafe: 'idempotent',
+        before: () => {
+          calls += 1;
+          if (calls > 1) throw ended.refusal;
+        },
+        after: stop(),
+      }),
+    };
+    const job = await guestTurn(`conv-repeat-${ended.code}`, 'Is Hoxton free?');
+    await expect(attempt(job, deps)).rejects.toThrow('process stopped');
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+    expect(calls).toBe(2);
+    const turn = await turnRow(job.turnId);
+    expect(turn.reason).toBe(AGENT_TURN_COPY.reasons.resultUnknown(TOOL));
+    expect(readTurnToolCalls(turn.toolCalls)).toMatchObject([
+      { outcome: 'unknown', code: ended.code },
+    ]);
+  });
+
+  it('keeps that a result is unknown when the model then fails on the last attempt', async () => {
+    const providers = scriptedProviders([toolCallReply(TOOL, FIRST), overloaded]);
+    const deps = {
+      ...turnDeps(providers),
+      connectorTools: around({ repeatSafe: false, after: stop() }),
+    };
+    const job = await guestTurn('conv-retry-unknown-last', 'Is Hoxton free?');
+    await expect(attempt(job, deps)).rejects.toThrow('process stopped');
+    expect(await attempt(job, deps, true)).toMatchObject({ action: 'called_contract' });
+    expect(await turnRow(job.turnId)).toMatchObject({
+      reason: AGENT_TURN_COPY.reasons.resultUnknown(TOOL),
+      reply: AGENT_TURN_COPY.toolFailedReply,
+    });
+  });
+
+  it('calls a tool again that the first call never reached, safe to repeat or not', async () => {
+    const providers = scriptedProviders([
+      toolCallReply(TOOL, FIRST),
+      textReply('Yes, it is free.'),
+    ]);
+    const refused = once(() => {
+      throw new McpError('http_status', 'Too many requests.', { retryable: true, status: 429 });
+    });
+    const deps = {
+      ...turnDeps(providers),
+      connectorTools: around({ repeatSafe: false, before: refused }),
+    };
+    const job = await guestTurn('conv-retry-refused', 'Is Hoxton free?');
+    await expect(attempt(job, deps)).rejects.toMatchObject({ code: 'http_status' });
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+    expect(callsOf(job).map((c) => c.args)).toEqual([FIRST]);
+    expect(readTurnToolCalls((await turnRow(job.turnId)).toolCalls)).toMatchObject([
+      { outcome: 'ok' },
+    ]);
+  });
+
+  it.each([
+    { repeatSafe: true, sent: [FIRST, FIRST], outcome: 'ok' },
+    { repeatSafe: false, sent: [FIRST], outcome: 'unknown' },
+  ])(
+    'never sends other arguments than the event has, for a turn from before calls were stored (repeat safe: $repeatSafe)',
+    async ({ repeatSafe, sent, outcome }) => {
+      const providers = scriptedProviders([
+        toolCallReply(TOOL, FIRST),
+        // Without stored calls the model is asked from the start, and picks other dates.
+        toolCallReply(TOOL, OTHER),
+        textReply('Done.'),
+      ]);
+      const deps = {
+        ...turnDeps(providers),
+        connectorTools: around({ repeatSafe, after: stop() }),
+      };
+      const job = await guestTurn(`conv-retry-old-${repeatSafe}`, 'Is Hoxton free?');
+      await expect(attempt(job, deps)).rejects.toThrow('process stopped');
+      await withTenant(tenant, (tx) =>
+        tx
+          .update(agentTurns)
+          .set({ toolProgress: null })
+          .where(eq(agentTurns.id, job.turnId as AgentTurnId)),
+      );
+      expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+
+      expect(callsOf(job).map((c) => c.args)).toEqual(sent);
+      const published = await eventsOf(job);
+      expect(published.filter((e) => e.status === 'accepted').map((e) => e.data)).toEqual([FIRST]);
+      expect(readTurnToolCalls((await turnRow(job.turnId)).toolCalls)).toMatchObject([{ outcome }]);
+    },
+  );
+
+  it('never calls a tool with arguments that were redacted in between', async () => {
+    const providers = scriptedProviders([toolCallReply(TOOL, FIRST), textReply('One moment.')]);
+    const deps = { ...turnDeps(providers), connectorTools: around({ after: stop() }) };
+    const job = await guestTurn('conv-retry-redacted', 'Is Hoxton free?');
+    await expect(attempt(job, deps)).rejects.toThrow('process stopped');
+    const [call] = readTurnProgress((await turnRow(job.turnId)).toolProgress)?.calls ?? [];
+    if (call?.state !== 'calling') throw new Error('the call was not stored');
+    await withTenant(tenant, (tx) =>
+      tx.execute(sql`SELECT dsar_scrub(${ws}, ARRAY[${call.callEventId}]::text[], '{}', '{}',
+        '{}', '{}', '{}', ARRAY['building'], '{}')`),
+    );
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+    expect(callsOf(job)).toHaveLength(1);
+    expect(readTurnToolCalls((await turnRow(job.turnId)).toolCalls)).toMatchObject([
+      { outcome: 'unknown' },
+    ]);
+  });
+
+  it.each([
+    { does: 'calls the tool', says: toolCallReply(TOOL, FIRST) },
+    { does: 'decides', says: textReply('Yes, it is free.') },
+  ])('stops an attempt whose turn another attempt has claimed, before it $does', async (t) => {
+    const job = await guestTurn(`conv-retry-claimed-${t.does.length}`, 'Is Hoxton free?');
+    const providers = scriptedProviders([t.says]);
+    const keys: AgentTurnDeps['keys'] = {
+      // Between the claim and the tool call, as when the queue hands a slow job out again.
+      resolve: async (_orgId, provider) => {
+        await withTenant(tenant, (tx) =>
+          tx
+            .update(agentTurns)
+            .set({ attempts: 2 })
+            .where(eq(agentTurns.id, job.turnId as AgentTurnId)),
+        );
+        return { provider, apiKey: 'test-key', routing: 'eu', endpoint: null };
+      },
+    };
+    await expect(attempt(job, { ...turnDeps(providers), keys })).rejects.toMatchObject({
+      name: 'TurnTakenOverError',
+    });
+    expect(callsOf(job)).toEqual([]);
+    expect(await eventsOf(job)).toEqual([]);
+    expect(await turnRow(job.turnId)).toMatchObject({ action: null, reply: null });
+  });
+
+  it('answers with the fallback model when the outage after the tool call lasts (FR-48)', async () => {
+    const setFallback = (fallbackProvider: 'openai' | null, fallbackModel: string | null) =>
+      withTenant(tenant, (tx) =>
+        tx
+          .insert(schema.orgSettings)
+          .values({ orgId: tenant.orgId, fallbackProvider, fallbackModel })
+          .onConflictDoUpdate({
+            target: schema.orgSettings.orgId,
+            set: { fallbackProvider, fallbackModel },
+          }),
+      );
+    await setFallback('openai', 'gpt-5-mini');
+    try {
+      const providers = scriptedProviders([
+        toolCallReply(TOOL, FIRST),
+        overloaded,
+        overloaded,
+        textReply('Yes, it is free.'),
+      ]);
+      const deps = turnDeps(providers);
+      const job = await guestTurn('conv-retry-fallback', 'Is Hoxton free?');
+      await expect(attempt(job, deps)).rejects.toMatchObject({ kind: 'overloaded' });
+      expect(await attempt(job, deps, true)).toMatchObject({ action: 'called_contract' });
+      expect(callsOf(job)).toHaveLength(1);
+      expect(await turnRow(job.turnId)).toMatchObject({
+        provider: 'openai',
+        model: 'gpt-5-mini',
+        fallback: true,
+        reply: 'Yes, it is free.',
+      });
+      expect(await ledgerOfTurn('agent.fallback', job.turnId)).toHaveLength(1);
+    } finally {
+      await setFallback(null, null);
     }
   });
 });
