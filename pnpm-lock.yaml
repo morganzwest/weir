@@ -428,8 +428,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/telemetry
       pg-boss:
-        specifier: ~12.44.1
-        version: 12.44.1(@opentelemetry/api@1.10.0)
+        specifier: ~12.43.0
+        version: 12.43.0(@opentelemetry/api@1.10.0)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -648,8 +648,8 @@ importers:
         specifier: ^8.23.1
         version: 8.23.1
       pg-boss:
-        specifier: ~12.44.1
-        version: 12.44.1(@opentelemetry/api@1.10.0)
+        specifier: ~12.43.0
+        version: 12.43.0(@opentelemetry/api@1.10.0)
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -715,8 +715,8 @@ importers:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
       pg-boss:
-        specifier: ~12.44.1
-        version: 12.44.1(@opentelemetry/api@1.10.0)
+        specifier: ~12.43.0
+        version: 12.43.0(@opentelemetry/api@1.10.0)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -4338,10 +4338,6 @@ packages:
     resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
     engines: {node: '>=18'}
 
-  cron-parser@5.12.1:
-    resolution: {integrity: sha512-MH7hI3BrNqNzFvJy6czIYLVqQPkmFRDzXPf3Y0czmx8+KBaW3P0+TshOYsDixyL8eQbxmekH19cPDUCDXMeJ8w==}
-    engines: {node: '>=18'}
-
   cross-spawn@7.1.2:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
@@ -5282,8 +5278,8 @@ packages:
   path-to-regexp@8.4.2:
     resolution: {integrity: sha512-qRcuIdP69NPm4qbACK+aDogI5CBDMi1jKe0ry5rSQJz8JVLsC7jV8XpiJjGRLLol3N+R5ihGYcrPLTno6pAdBA==}
 
-  pg-boss@12.44.1:
-    resolution: {integrity: sha512-MeQoMe4NVGjeQGZaJjdGjqQqzxgqNdj3t1mm+gd/OGVGm0xedh4u2WDKwhlhYQM05PpIe3Sd6H3Nu0YFwi2hYw==}
+  pg-boss@12.43.0:
+    resolution: {integrity: sha512-24nRSYpLbPaIzHJ4xyRlfSUDX2UvLcs9QKzZe9sq5uWL15Yh6d/LJXD4NftdhoKZM0qvmbv3QEHamAGBPEB/ng==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -9114,10 +9110,6 @@ snapshots:
     dependencies:
       luxon: 3.7.2
 
-  cron-parser@5.12.1:
-    dependencies:
-      luxon: 3.7.2
-
   cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
@@ -10053,10 +10045,10 @@ snapshots:
 
   path-to-regexp@8.4.2: {}
 
-  pg-boss@12.44.1(@opentelemetry/api@1.10.0):
+  pg-boss@12.43.0(@opentelemetry/api@1.10.0):
     dependencies:
       '@opentelemetry/api': 1.10.0
-      cron-parser: 5.12.1
+      cron-parser: 5.10.7
       pg: 8.23.1
       rrule-temporal: 2.4.0
       serialize-error: 13.1.0

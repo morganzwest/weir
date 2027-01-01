@@ -27,7 +27,7 @@
     "@weir/schemas": "workspace:*",
     "@weir/telemetry": "workspace:*",
     "@opentelemetry/api": "catalog:",
-    "pg-boss": "~12.44.1",
+    "pg-boss": "~12.43.0",
     "zod": "catalog:"
   }
 }
