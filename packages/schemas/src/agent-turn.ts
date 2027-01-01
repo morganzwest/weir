@@ -103,8 +103,8 @@ export const agentTurnRetrievedListSchema = z.array(agentTurnRetrievedSchema).ma
 /**
  * One tool call of a turn, in the order made (D-267): a connector tool answered in the turn
  * (`ok`, `failed`) or a contract event for a flow (`published`), or a call the gateway refused
- * (`blocked`). `unknown` is a connector tool whose call was interrupted before its result was
- * saved and that is not safe to repeat (ADR 0008). References only: never the arguments or the result (D-95).
+ * (`blocked`). `unknown` is a connector tool call that may have gone through without Weir having its
+ * result (ADR 0008). References only: never the arguments or the result (D-95).
  */
 export const agentTurnToolCallSchema = z.strictObject({
   contract: eventNameSchema,
@@ -116,7 +116,7 @@ export const agentTurnToolCallSchema = z.strictObject({
   outcome: z.enum(['ok', 'failed', 'blocked', 'published', 'unknown']),
   /** Connector calls: how long the tool took. */
   latencyMs: z.number().int().min(0).optional(),
-  /** A failed connector call's error code (`McpError.code`). */
+  /** The error code of a call without a result (`McpError.code` for most). */
   code: z.string().max(60).optional(),
 });
 export type AgentTurnToolCall = z.infer<typeof agentTurnToolCallSchema>;
@@ -218,9 +218,9 @@ export const AGENT_TURN_COPY = {
     overBudget: 'Daily budget reached.',
     notConnected: (provider: string) =>
       `${provider} is not connected. Connect it in Settings > Model providers.`,
-    /** ADR 0008: the tool may or may not have run, and repeating it is not safe. */
+    /** ADR 0008: the tool may or may not have run, and Weir has no result. */
     resultUnknown: (contract: string) =>
-      `The call to ${contract} was interrupted before its result was saved, so it is not known whether it went through. It was not repeated. Check the connected system.`,
+      `No result was saved for the call to ${contract}, so it is not known whether it went through. Check the connected system before repeating it.`,
     /** ADR 0008: a retried turn may no longer make a call that never reached the tool. */
     notCalled: (contract: string) =>
       `${contract} was not called, because the agent could no longer make the call when the turn was retried.`,

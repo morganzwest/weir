@@ -445,16 +445,64 @@ export type TurnDecision = Pick<
   | 'toolCalls'
 >;
 
+/**
+ * Another attempt claimed the turn while this one worked on it (a job that outlived its time), so
+ * this one stops before it does anything twice (ADR 0008).
+ */
+export class TurnTakenOverError extends Error {
+  override readonly name = 'TurnTakenOverError';
+  constructor() {
+    super('Another attempt has taken this agent turn over.');
+  }
+}
+
+/**
+ * The database refused to save a turn. The driver's own error lists the query's parameters, here
+ * guest messages and tool results, and the queue stores the error of a failed job, where redaction
+ * and retention do not reach. So this one has the PostgreSQL error code only, and no `cause`.
+ */
+export class TurnSaveError extends Error {
+  override readonly name = 'TurnSaveError';
+  constructor(error: unknown) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    const code = (cause as { code?: unknown } | undefined)?.code;
+    super(`The agent turn could not be saved (${typeof code === 'string' ? code : 'no code'}).`);
+  }
+}
+
+async function savedRows<T>(query: PromiseLike<T[]>): Promise<T[]> {
+  try {
+    return await query;
+  } catch (error) {
+    throw new TurnSaveError(error);
+  }
+}
+
+/**
+ * Saves what the turn decided. Throws TurnTakenOverError, which also rolls `tx` back, when another
+ * attempt has claimed the turn since (`attempt` is the claim's `attempts`, ADR 0008).
+ */
 export async function saveDecision(
   tx: Tx,
   turnId: AgentTurnId,
+  attempt: number,
   decision: TurnDecision,
 ): Promise<void> {
-  await tx
-    .update(agentTurns)
-    // ADR 0008: a decided turn is never asked again, so its tool results are no longer needed.
-    .set({ ...decision, toolProgress: null })
-    .where(and(eq(agentTurns.id, turnId), eq(agentTurns.status, 'running')));
+  const saved = await savedRows(
+    tx
+      .update(agentTurns)
+      // ADR 0008: a decided turn is never asked again, so its tool results are no longer needed.
+      .set({ ...decision, toolProgress: null })
+      .where(
+        and(
+          eq(agentTurns.id, turnId),
+          eq(agentTurns.status, 'running'),
+          eq(agentTurns.attempts, attempt),
+        ),
+      )
+      .returning({ id: agentTurns.id }),
+  );
+  if (saved.length === 0) throw new TurnTakenOverError();
 }
 
 /**
@@ -468,18 +516,20 @@ export async function saveProgress(
   attempt: number,
   progress: AgentTurnProgress,
 ): Promise<boolean> {
-  const saved = await tx
-    .update(agentTurns)
-    .set({ toolProgress: progress })
-    .where(
-      and(
-        eq(agentTurns.id, turnId),
-        eq(agentTurns.status, 'running'),
-        eq(agentTurns.attempts, attempt),
-        isNull(agentTurns.action),
-      ),
-    )
-    .returning({ id: agentTurns.id });
+  const saved = await savedRows(
+    tx
+      .update(agentTurns)
+      .set({ toolProgress: progress })
+      .where(
+        and(
+          eq(agentTurns.id, turnId),
+          eq(agentTurns.status, 'running'),
+          eq(agentTurns.attempts, attempt),
+          isNull(agentTurns.action),
+        ),
+      )
+      .returning({ id: agentTurns.id }),
+  );
   return saved.length > 0;
 }
 

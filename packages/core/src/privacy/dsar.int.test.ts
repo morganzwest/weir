@@ -353,7 +353,7 @@ const LEFT_SCRUBBED = {
 };
 
 describe('DSAR (FR-95)', () => {
-  it('empties the tool results of a turn that has not decided, and keeps that it called (ADR 0008)', async () => {
+  it('exports and empties the tool results of a turn that has not decided, and keeps that it called (ADR 0008)', async () => {
     const s = await setup();
     await guestRun(s, GUEST);
     await withTenant(s.tenant, (tx) =>
@@ -362,7 +362,10 @@ describe('DSAR (FR-95)', () => {
         .set({ status: 'running', action: null, toolProgress: LEFT_BEHIND })
         .where(eq(agentTurns.workspaceId, s.ws)),
     );
-    await redactDataSubject({ tenant: s.tenant, role: 'owner' }, s.ws, {
+    const actor = { tenant: s.tenant, role: 'owner' };
+    const exported = await exportDataSubject(actor, s.ws, 'Amelia Hart');
+    expect(exported.agentTurns).toMatchObject([{ toolProgress: LEFT_BEHIND }]);
+    await redactDataSubject(actor, s.ws, {
       q: 'Amelia Hart',
       reason: 'erasure_request',
       confirm: 'REDACT',

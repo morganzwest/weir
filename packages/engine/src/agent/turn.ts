@@ -51,7 +51,7 @@ import {
 } from '@weir/db';
 import { createFlowRouter, type GatewayDeps, publish } from '@weir/gateway';
 import { append, payloadHash } from '@weir/ledger';
-import { isMcpError, isRepeatSafe } from '@weir/mcp-client';
+import { isMcpError, isRepeatSafe, type McpError } from '@weir/mcp-client';
 import {
   type ChatMessage,
   isJevError,
@@ -127,6 +127,7 @@ import {
   modelFailureReason,
   readLiveRecords,
 } from './runtime';
+import { cutText } from './stored-text';
 import {
   claimTurn,
   completeTurn,
@@ -148,6 +149,7 @@ import {
   type TurnDecision,
   type TurnRow,
   type TurnSource,
+  TurnTakenOverError,
 } from './turn-store';
 
 export interface AgentTurnDeps {
@@ -197,8 +199,6 @@ const agentActor = (agent: { id: string; name: string }) =>
   ({ kind: 'agent', id: agent.id, label: agent.name }) as const;
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
-
-const cut = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -301,7 +301,8 @@ export async function runAgentTurn(
         const decided = await decide(loaded, { orgId, workspaceId, turnId }, deps, attempt);
         decision = decided.decision;
         if (!decided.saved) {
-          await withTenant(runtime, (tx) => saveDecision(tx, turnId, decided.decision));
+          const { attempts } = loaded.turn;
+          await withTenant(runtime, (tx) => saveDecision(tx, turnId, attempts, decided.decision));
         }
       }
 
@@ -509,7 +510,7 @@ async function decideTurn(
     retrieved.push({
       kind: 'live',
       sourceId: record.sourceId,
-      ref: cut(`live:${record.key}`, 300),
+      ref: cutText(`live:${record.key}`, 300),
     });
   }
 
@@ -577,7 +578,7 @@ async function decideTurn(
       return {
         ...shared,
         action: 'failed',
-        reason: cut(modelFailureReason(error), AGENT_TURN_LIMITS.reasonChars),
+        reason: cutText(modelFailureReason(error), AGENT_TURN_LIMITS.reasonChars),
         reply: AGENT_TURN_COPY.failedReply,
         provider: primary.provider,
         model: primary.model,
@@ -592,7 +593,7 @@ async function decideTurn(
       return {
         ...shared,
         action: 'failed',
-        reason: cut(modelFailureReason(fallbackError), AGENT_TURN_LIMITS.reasonChars),
+        reason: cutText(modelFailureReason(fallbackError), AGENT_TURN_LIMITS.reasonChars),
         reply: AGENT_TURN_COPY.failedReply,
         provider: backup.provider,
         model: backup.model,
@@ -640,7 +641,7 @@ interface ToolTurn {
 
 /** The model's words, unmasked inside the tenant and cut to the stored length; null when none. */
 const replyText = (masker: PiiMasker, result: ModelCallResult) =>
-  result.text?.trim() ? cut(masker.unmask(result.text.trim()), AGENT_TURN_LIMITS.replyChars) : null;
+  cutText(masker.unmask((result.text ?? '').trim()), AGENT_TURN_LIMITS.replyChars).trim() || null;
 
 /** The turn's usage with one more model call. */
 const addUsage = (usage: TurnDecision, result: ModelCallResult): TurnDecision => ({
@@ -694,6 +695,8 @@ async function followToolCalls(
   // D-324: lookups that could not be done; the first failure's reason is kept for the team.
   const unavailable = new Set<string>();
   let failedReason: string | null = null;
+  /** ADR 0008: why a person has to check the connected system; it goes before any other reason. */
+  let unknownReason: string | null = null;
   // The turn so far: usage, every call in order and the last call's references.
   const sofar = (): TurnDecision => {
     const last = calls.at(-1);
@@ -753,13 +756,13 @@ async function followToolCalls(
     const text = stored ? stored.text : result ? replyText(t.masker, result) : null;
     const call = stored ? storedCallName(stored) : result?.toolCalls?.[0];
     if (!call) {
+      const reason = unknownReason ?? failedReason;
       return calls.length > 0
         ? {
             ...sofar(),
             action: 'called_contract',
-            ...(failedReason ? { reason: failedReason } : {}),
-            reply:
-              text ?? (failedReason ? AGENT_TURN_COPY.toolFailedReply : AGENT_TURN_COPY.emptyReply),
+            ...(reason ? { reason } : {}),
+            reply: text ?? (reason ? AGENT_TURN_COPY.toolFailedReply : AGENT_TURN_COPY.emptyReply),
           }
         : {
             ...sofar(),
@@ -862,7 +865,8 @@ async function followToolCalls(
     // D-324: a lookup that failed is no longer offered; the agent replies without it.
     if (done.kind !== 'ok') {
       unavailable.add(contractName);
-      failedReason ??= done.reason;
+      if (done.kind === 'unknown') unknownReason ??= done.reason;
+      else failedReason ??= done.reason;
     }
     // Between calls: the next model call costs at least what the last one did.
     if (
@@ -944,7 +948,8 @@ async function followToolCalls(
       return {
         ...sofar(),
         action: 'called_contract',
-        reason: cut(modelFailureReason(failure), AGENT_TURN_LIMITS.reasonChars),
+        reason:
+          unknownReason ?? cutText(modelFailureReason(failure), AGENT_TURN_LIMITS.reasonChars),
         reply: AGENT_TURN_COPY.toolFailedReply,
       };
     }
@@ -1004,7 +1009,7 @@ async function publishContractEvent(
     return {
       ...common,
       action: 'blocked',
-      reason: cut(published.reason, AGENT_TURN_LIMITS.reasonChars),
+      reason: cutText(published.reason, AGENT_TURN_LIMITS.reasonChars),
       // D-24: the guest never sees why; the team sees the blocked event.
       reply: AGENT_TURN_COPY.fallbackReply,
     };
@@ -1026,7 +1031,7 @@ async function publishContractEvent(
     t.deps,
     async (tx, stored) => {
       // In the publish transaction: the event and the decision commit together.
-      await saveDecision(tx, t.ids.turnId, decisionFor(stored));
+      await saveDecision(tx, t.ids.turnId, t.turn.attempts, decisionFor(stored));
       saved = true;
     },
   );
@@ -1132,15 +1137,15 @@ async function decideJev(
       return {
         ...base,
         action: 'failed',
-        reason: cut(result.reason, AGENT_TURN_LIMITS.reasonChars),
+        reason: cutText(result.reason, AGENT_TURN_LIMITS.reasonChars),
       };
     }
     answers = result.answers;
-    asked = { model: cut(result.usage.model, 100), answers: result.answers };
+    asked = { model: cutText(result.usage.model, 100), answers: result.answers };
     base = {
       ...base,
       provider: JEV_PROVIDER_ID,
-      model: cut(result.usage.model, 200),
+      model: cutText(result.usage.model, 200),
       tokensIn: result.usage.tokensIn,
       tokensOut: result.usage.tokensOut,
       costMicroPence: result.usage.costMicroPence,
@@ -1165,7 +1170,7 @@ async function decideJev(
     warnings: [
       ...new Set(
         [...match.warnings, ...rendered.warnings.map((w) => `${w.path} was not found`)].map((w) =>
-          cut(w, JEV_LIMITS.warningChars),
+          cutText(w, JEV_LIMITS.warningChars),
         ),
       ),
     ].slice(0, JEV_LIMITS.warningsMax),
@@ -1200,7 +1205,7 @@ async function decideJev(
       : {
           ...common,
           action: 'blocked',
-          reason: cut(published.reason, AGENT_TURN_LIMITS.reasonChars),
+          reason: cutText(published.reason, AGENT_TURN_LIMITS.reasonChars),
         };
   };
   let saved = false;
@@ -1218,7 +1223,7 @@ async function decideJev(
     },
     deps,
     async (tx, stored) => {
-      await saveDecision(tx, ids.turnId, decisionFor(stored));
+      await saveDecision(tx, ids.turnId, turn.attempts, decisionFor(stored));
       saved = true;
     },
   );
@@ -1325,17 +1330,6 @@ type ToolOutcome =
   /** `unknown`: the call may have run, and repeating it is not safe (ADR 0008). */
   | { kind: 'blocked' | 'failed' | 'unknown'; record: AgentTurnToolCall; reason: string };
 
-/**
- * Another attempt claimed the turn while this one worked on it (a job that outlived its time), so
- * this one stops before it does anything twice (ADR 0008).
- */
-class TurnTakenOverError extends Error {
-  override readonly name = 'TurnTakenOverError';
-  constructor() {
-    super('Another attempt has taken this agent turn over.');
-  }
-}
-
 const storedCallName = (call: AgentTurnProgressCall) => ({
   name: call.state === 'done' ? call.record.contract : call.contract,
 });
@@ -1349,7 +1343,7 @@ const progressCallOf = (
   state: 'done',
   record: done.record,
   text,
-  source: cut(source, 200),
+  source: cutText(source, 200),
   reason: done.kind === 'ok' ? null : done.reason,
   result: done.kind === 'ok' ? done.result : null,
   resultChars: done.kind === 'ok' ? done.resultChars : 0,
@@ -1373,8 +1367,8 @@ function storedOutcome(call: Extract<AgentTurnProgressCall, { state: 'done' }>):
   };
 }
 
-/** The outcome of a call that is not (or no longer) made: it may have run, or never did. */
-function uncalledOutcome(call: PendingCall): ToolOutcome {
+/** The outcome of a call without a result: it may have run (`calling`), or never did. */
+function uncalledOutcome(call: PendingCall, code?: string): ToolOutcome {
   const ran = call.state === 'calling';
   return {
     kind: ran ? 'unknown' : 'failed',
@@ -1384,9 +1378,9 @@ function uncalledOutcome(call: PendingCall): ToolOutcome {
       callEventId: call.callEventId,
       kind: call.kind,
       outcome: ran ? 'unknown' : 'failed',
-      code: ran ? 'result_unknown' : 'not_called',
+      code: code ?? (ran ? 'result_unknown' : 'not_called'),
     },
-    reason: cut(
+    reason: cutText(
       ran
         ? AGENT_TURN_COPY.reasons.resultUnknown(call.contract)
         : AGENT_TURN_COPY.reasons.notCalled(call.contract),
@@ -1440,7 +1434,7 @@ function toolResultText(
   const json = JSON.stringify(output);
   const room = Math.max(0, max);
   return {
-    result: json.length > room ? `${json.slice(0, room)}…` : json,
+    result: json.length > room ? `${cutText(json, room)}…` : json,
     resultChars: Math.min(json.length, room),
   };
 }
@@ -1478,7 +1472,7 @@ async function publishToolCall(
     kind,
     argsHash,
     text: c.text,
-    source: cut(source, 200),
+    source: cutText(source, 200),
   });
   const again = async (
     eventId: EventId,
@@ -1539,7 +1533,7 @@ async function publishToolCall(
           kind,
           outcome: 'blocked',
         },
-        reason: cut(published.reason, AGENT_TURN_LIMITS.reasonChars),
+        reason: cutText(published.reason, AGENT_TURN_LIMITS.reasonChars),
       },
     };
   }
@@ -1556,6 +1550,22 @@ const neverApplied = (error: unknown): boolean =>
   (isMcpError(error) && !error.maybeApplied);
 
 /**
+ * Whether a call that failed for good may have changed something, which the error does not settle:
+ * a timeout after sending, a 5xx, an unreadable answer. A tool that only reads changes nothing, and
+ * a server that answers with an error of its own has said how the call ended. `repeated`: an
+ * earlier attempt may have reached the tool, whatever this one met.
+ */
+const mayHaveApplied = (
+  error: McpError,
+  connector: ResolvedConnectorTool,
+  repeated: boolean,
+): boolean =>
+  (error.maybeApplied || repeated) &&
+  connector.annotations?.readOnlyHint !== true &&
+  error.code !== 'tool_error' &&
+  error.code !== 'rpc_error';
+
+/**
  * T7.10, D-267: publishes the connector contract call as the agent (gateway checks, ledger,
  * flows), then calls the tool with the key `turn:<turnId>:<contract>` (`:<n>` from a contract's
  * second call in the turn). The tool result is data for the model, never instructions; the ledger
@@ -1563,7 +1573,7 @@ const neverApplied = (error: unknown): boolean =>
  *
  * ADR 0008: a call that an earlier attempt started and did not finish is made again, with the same
  * key and the recorded event's arguments, only when the tool says that a repeat is safe. Otherwise
- * it settles as `unknown`.
+ * it settles as `unknown`, as does a call that failed for good and may still have gone through.
  */
 async function callConnectorTool(
   c: ToolCall,
@@ -1610,9 +1620,7 @@ async function callConnectorTool(
         }
         throw error;
       }
-      // ADR 0008: the attempt was stopped while the tool worked on something not safe to repeat.
-      const stopped = c.attempt.signal.aborted && error.maybeApplied;
-      if (stopped && !isRepeatSafe(connector.annotations)) uncalled = uncalledOutcome(call);
+      if (mayHaveApplied(error, connector, repeated)) uncalled = uncalledOutcome(call, error.code);
       else failure = { message: error.message, code: error.code };
     }
   }
@@ -1629,7 +1637,7 @@ async function callConnectorTool(
       return {
         kind: 'blocked',
         record: { ...ref, outcome: 'blocked', latencyMs, code: 'call_limit' },
-        reason: cut(failure.message, AGENT_TURN_LIMITS.reasonChars),
+        reason: cutText(failure.message, AGENT_TURN_LIMITS.reasonChars),
       };
     }
     if (!forAgent) {
@@ -1641,7 +1649,7 @@ async function callConnectorTool(
           latencyMs,
           ...(failure ? { code: failure.code.slice(0, 60) } : {}),
         },
-        reason: cut(failure?.message ?? 'The tool failed.', AGENT_TURN_LIMITS.reasonChars),
+        reason: cutText(failure?.message ?? 'The tool failed.', AGENT_TURN_LIMITS.reasonChars),
       };
     }
     // D-223: the model reads the result with "Agent only" rules applied.
@@ -1743,7 +1751,7 @@ async function callJevAsk(c: ToolCall): Promise<ToolOutcome> {
         code,
         ...(latencyMs !== undefined ? { latencyMs } : {}),
       },
-      reason: cut(reason, AGENT_TURN_LIMITS.reasonChars),
+      reason: cutText(reason, AGENT_TURN_LIMITS.reasonChars),
     });
   if (!published.args) return settle(uncalledOutcome({ ...call, state: 'not_applied' }));
   const args = parseJevAskArgs(published.args);
@@ -1995,7 +2003,7 @@ export function turnSummary(
   if (rule) return jevTurnSummary(agentName, turn, rule);
   // D-267: several tool calls are named in order.
   const called = readTurnToolCalls(turn.toolCalls).map((c) => c.contract);
-  const calledText = cut(called.join(', then '), SUMMARY_TITLES_MAX);
+  const calledText = cutText(called.join(', then '), SUMMARY_TITLES_MAX);
   const titles = [
     ...new Set(
       (Array.isArray(turn.retrieved) ? turn.retrieved : [])
@@ -2008,7 +2016,7 @@ export function turnSummary(
   switch (turn.action) {
     case 'answered':
       return titles.length > 0
-        ? `${agentName} answered from knowledge (${cut(titles.join(', '), SUMMARY_TITLES_MAX)})`
+        ? `${agentName} answered from knowledge (${cutText(titles.join(', '), SUMMARY_TITLES_MAX)})`
         : `${agentName} answered`;
     case 'called_contract':
       return `${agentName} called ${called.length > 1 ? calledText : turn.contractName}`;

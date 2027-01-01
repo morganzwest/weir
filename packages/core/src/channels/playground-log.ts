@@ -442,12 +442,12 @@ function toolCallItem(
   }
   if (call.kind === 'connector') {
     const took = call.latencyMs === undefined ? '' : ` in ${call.latencyMs} ms`;
-    // ADR 0008: interrupted before its result was saved, and not safe to repeat.
+    // ADR 0008: it may have gone through, and Weir has no result.
     if (call.outcome === 'unknown') {
       return {
         ...base,
         icon: 'failed',
-        text: `The call to ${call.contract} was interrupted, so it is not known whether it went through. It was not repeated.`,
+        text: `No result was saved for the call to ${call.contract}, so it is not known whether it went through.`,
       };
     }
     return call.outcome === 'failed'

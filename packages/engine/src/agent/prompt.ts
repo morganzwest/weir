@@ -102,12 +102,12 @@ export function toolUnavailableNote(contractName: string, canCallMore: boolean):
 }
 
 /**
- * ADR 0008: what the model reads when an earlier attempt's call was interrupted before its result
- * was saved and repeating it is not safe: the action may or may not have been done.
+ * ADR 0008: what the model reads when there is no result of a call that may have gone through (an
+ * earlier attempt was interrupted, or the tool did not answer): it may or may not have been done.
  */
 export function toolResultUnknownNote(contractName: string, canCallMore: boolean): string {
   return [
-    `The call to ${contractName} was interrupted, so it is not known whether it went through. Do not call it again in this reply.`,
+    `The call to ${contractName} gave no result, so it is not known whether it went through. Do not call it again in this reply.`,
     'Reply to the guest yourself: never say that it was done and never say that it failed, and do not mention systems, tools or interruptions. Say that the team will confirm it.',
     ...(canCallMore
       ? [

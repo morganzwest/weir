@@ -5,8 +5,7 @@
 
 import { type AgentTurnRetrieved, RETRIEVED_TEXT_MAX, type RetrievedChunk } from '@weir/schemas';
 import type { PiiMasker } from './pii-mask';
-
-const cut = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
+import { cutText } from './stored-text';
 
 /** The turn's record of one retrieved chunk (D-317). */
 export function retrievedChunk(
@@ -17,10 +16,10 @@ export function retrievedChunk(
     kind: 'chunk',
     chunkId: chunk.id,
     sourceId: chunk.sourceId,
-    title: cut(chunk.title, 500),
+    title: cutText(chunk.title, 500),
     score: Math.min(1, Math.max(0, chunk.score)),
-    text: cut(masker.mask(chunk.text.trim()), RETRIEVED_TEXT_MAX),
-    sourceName: cut(chunk.sourceName, 200),
-    documentTitle: cut(chunk.documentTitle, 500),
+    text: cutText(masker.mask(chunk.text.trim()), RETRIEVED_TEXT_MAX),
+    sourceName: cutText(chunk.sourceName, 200),
+    documentTitle: cutText(chunk.documentTitle, 500),
   };
 }

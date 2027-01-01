@@ -30,10 +30,12 @@ Option D, in migration 0077: `agent_turns.tool_progress`.
 - **After the call.** The result and the `connector.called` ledger entry commit in one transaction.
 - **A retry** rebuilds the conversation from the stored calls and asks the model only for what comes next. Usage of the earlier model calls still counts.
 - **A call that is still `calling`** may have run. It is made again only if the tool says that a repeat is safe (read-only or idempotent), with the same key and the recorded event's arguments. Otherwise it is not made again, and the turn, the ledger and the console say that the result is unknown. The model is told to claim neither success nor failure.
+- **A call that failed for good but may have gone through** (a timeout after sending, a 5xx, an unreadable answer) has an unknown result too, unless the tool only reads. An error that the tool or its server reports itself is a failure. An unknown result stays the turn's reason if the model fails afterwards.
 - **A call that certainly never reached the tool**, such as a 429, is marked `not_applied` and may be made again.
-- **Two attempts at once.** Each save checks that the attempt still holds the turn. An attempt that lost it stops before it calls a tool.
+- **Two attempts at once.** Each save, the decision's included, checks that the attempt still holds the turn. An attempt that lost it stops before it calls a tool or replies.
+- **Text that PostgreSQL refuses.** A refused save would fail every attempt after the tool has run. Stored text is therefore never cut inside a character, and U+0000 and half characters are taken out.
 - **The fallback model** (FR-48) now also answers after a tool call on the last attempt, because a retry no longer repeats the first question.
-- **Personal data.** The column is emptied when the decision is saved. `dsar_scrub()` and `retention_scrub()` also empty the texts and results, because an attempt that died can leave them behind. A call whose event was redacted in between is not made with what is left.
+- **Personal data.** The column is emptied when the decision is saved. `dsar_scrub()` and `retention_scrub()` also empty the texts and results, because an attempt that died can leave them behind. A call whose event was redacted in between is not made with what is left. A data subject export includes the column. A failed save reports the PostgreSQL error code only, because the queue keeps the error of a job and the driver's error lists the values.
 
 ## Consequences
 
@@ -41,4 +43,5 @@ Option D, in migration 0077: `agent_turns.tool_progress`.
 - After a crash between the call and the save, a person has to check the other system. Weir says so but cannot find out itself.
 - An MCP server that wrongly marks a tool as read-only or idempotent can still be called twice.
 - Turns in progress during the update have no stored calls. If one of them published a call before the update, it is treated as `calling`.
+- If the process dies during the last attempt, nothing picks the turn up again. It stays `running`, its last call stays `calling`, and nobody is told. This was so before, and needs a sweep for abandoned turns.
 - Plain contract events were not affected: they commit together with the turn's decision.

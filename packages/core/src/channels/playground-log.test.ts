@@ -427,7 +427,7 @@ describe('Playground log', () => {
     );
     const texts = log.items.map((i) => (i.kind === 'tool' ? i.text : i.kind));
     expect(texts).toContain(
-      'The call to pms.create_hold was interrupted, so it is not known whether it went through. It was not repeated.',
+      'No result was saved for the call to pms.create_hold, so it is not known whether it went through.',
     );
   });
 
