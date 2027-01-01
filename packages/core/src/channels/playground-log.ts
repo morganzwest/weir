@@ -442,6 +442,14 @@ function toolCallItem(
   }
   if (call.kind === 'connector') {
     const took = call.latencyMs === undefined ? '' : ` in ${call.latencyMs} ms`;
+    // ADR 0008: interrupted before its result was saved, and not safe to repeat.
+    if (call.outcome === 'unknown') {
+      return {
+        ...base,
+        icon: 'failed',
+        text: `The call to ${call.contract} was interrupted, so it is not known whether it went through. It was not repeated.`,
+      };
+    }
     return call.outcome === 'failed'
       ? {
           ...base,

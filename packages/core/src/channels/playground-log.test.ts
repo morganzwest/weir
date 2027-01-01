@@ -404,6 +404,33 @@ describe('Playground log', () => {
     ]);
   });
 
+  it('says when the result of a tool call is not known (ADR 0008)', () => {
+    const log = buildPlaygroundLog(
+      input({
+        turns: [
+          turn({
+            chunks: [],
+            toolCalls: [
+              {
+                contract: 'pms.create_hold',
+                version: 1,
+                callEventId: null,
+                kind: 'connector',
+                outcome: 'unknown',
+                code: 'result_unknown',
+              },
+            ],
+          }),
+        ],
+        runs: [],
+      }),
+    );
+    const texts = log.items.map((i) => (i.kind === 'tool' ? i.text : i.kind));
+    expect(texts).toContain(
+      'The call to pms.create_hold was interrupted, so it is not known whether it went through. It was not repeated.',
+    );
+  });
+
   it('says an LLM turn asked Jev in the turn (D-309)', () => {
     const log = buildPlaygroundLog(
       input({

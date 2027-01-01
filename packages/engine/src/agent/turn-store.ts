@@ -27,6 +27,7 @@ import {
   type WorkspaceId,
 } from '@weir/db';
 import {
+  type AgentTurnProgress,
   DEFAULT_POLICY,
   type JevRules,
   KEPT_FROM_AGENT_NOTE,
@@ -451,8 +452,35 @@ export async function saveDecision(
 ): Promise<void> {
   await tx
     .update(agentTurns)
-    .set(decision)
+    // ADR 0008: a decided turn is never asked again, so its tool results are no longer needed.
+    .set({ ...decision, toolProgress: null })
     .where(and(eq(agentTurns.id, turnId), eq(agentTurns.status, 'running')));
+}
+
+/**
+ * Saves the tool calls so far of an undecided turn (ADR 0008). False when another attempt has
+ * claimed the turn since (`attempt` is the claim's `attempts`) or it has decided: the caller must
+ * then stop, and must not call a tool.
+ */
+export async function saveProgress(
+  tx: Tx,
+  turnId: AgentTurnId,
+  attempt: number,
+  progress: AgentTurnProgress,
+): Promise<boolean> {
+  const saved = await tx
+    .update(agentTurns)
+    .set({ toolProgress: progress })
+    .where(
+      and(
+        eq(agentTurns.id, turnId),
+        eq(agentTurns.status, 'running'),
+        eq(agentTurns.attempts, attempt),
+        isNull(agentTurns.action),
+      ),
+    )
+    .returning({ id: agentTurns.id });
+  return saved.length > 0;
 }
 
 /** Settles the turn; false when another attempt settled it first. */
