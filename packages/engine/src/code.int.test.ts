@@ -262,11 +262,10 @@ describe('code steps in the sandbox (SPEC §7.5)', () => {
     );
     expect(step).toMatchObject({ status: 'failed', attempt: 2 });
     expect(run.status).toBe('failed');
-    // One call per attempt, each with its own attempt in the idempotency key.
-    expect(connectionCalls.map((c) => c.idempotencyKey.split(':').slice(1, 3).join(':'))).toEqual([
-      'b:1',
-      'b:2',
-    ]);
+    // One call per attempt; the same request keeps its key, so the service applies it once (ADR 0007).
+    expect(connectionCalls.map((c) => c.attempt)).toEqual([1, 2]);
+    expect(connectionCalls[0]?.idempotencyKey).toMatch(/:b:1:[0-9a-f]{16}$/);
+    expect(connectionCalls[1]?.idempotencyKey).toBe(connectionCalls[0]?.idempotencyKey);
   });
 
   it('stops a memory bomb without retrying', async () => {

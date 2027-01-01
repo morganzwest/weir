@@ -1,7 +1,7 @@
 // Message channels (SPEC §6.3 message, §7.3, D-106, D-123): how a message step or an agent turn
 // delivers text. An adapter is the side-effect boundary: it receives the side-effect key
-// (`runId:nodeId:attempt` for a step, `turn:<turnId>` for a turn) and must deliver at most once per
-// key (or document why it cannot).
+// (`runId:nodeId:firstAttempt` for a step, `turn:<turnId>` for a turn) and must deliver at most once
+// per key (or document why it cannot).
 
 import type { AgentTurnId, OrgId, RunId, WorkspaceId } from '@weir/db';
 

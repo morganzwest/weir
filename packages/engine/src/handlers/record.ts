@@ -1,5 +1,5 @@
 // Record step (SPEC §6.3 record, §7.3, D-17, D-97, D-106): reads or writes a record in a connected
-// system through its connector, passing the side-effect key `runId:nodeId:attempt`.
+// system through its connector, passing the side-effect key `runId:nodeId:firstAttempt`.
 //
 // Outputs: get `{ ...record, found: true }` or `{ found: false }`; create `{ ...record,
 // created: true }`; update `{ ...record, updated: true }` (a missing record fails the step);

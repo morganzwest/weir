@@ -122,7 +122,7 @@ describe('run advancement (SPEC §3.4)', () => {
     expect(queue.pending(QUEUE_NAMES.runTimeout, runId)).toHaveLength(1);
   });
 
-  it('retries a failed attempt with exponential backoff and a new idempotency key, then succeeds', async () => {
+  it('retries a failed attempt with exponential backoff and the same idempotency key, then succeeds (ADR 0007)', async () => {
     const t = await makeTenant();
     await publishFlow(t, linearFlow([{ id: 'a', name: 'Refund' }], { retries: 3 }));
     const rec = scriptedHandlers({
@@ -134,7 +134,8 @@ describe('run advancement (SPEC §3.4)', () => {
     await drain(queue, clock, depsWith(rec.registry), { untilIdle: true });
 
     expect((await runOf(t, runId)).status).toBe('completed');
-    expect(rec.calls.map((c) => c.key)).toEqual([`${runId}:a:1`, `${runId}:a:2`, `${runId}:a:3`]);
+    expect(rec.calls.map((c) => c.attempt)).toEqual([1, 2, 3]);
+    expect(rec.calls.map((c) => c.key)).toEqual([`${runId}:a:1`, `${runId}:a:1`, `${runId}:a:1`]);
     // 1 s then 2 s (random 0.5 = no jitter).
     expect(clock.now().toISOString()).toBe('2026-12-05T10:00:03.000Z');
     const [step] = await stepsOf(t, runId);
@@ -332,6 +333,7 @@ describe('run advancement (SPEC §3.4)', () => {
     await queue.send(null, QUEUE_NAMES.runStart, { runId }, { singletonKey: runId });
     await drain(queue, clock, deps, { untilIdle: true });
 
+    // A manual retry starts a new series, with a new key (ADR 0007).
     expect(rec.calls.map((c) => c.key)).toEqual([
       `${runId}:a:1`,
       `${runId}:b:1`,

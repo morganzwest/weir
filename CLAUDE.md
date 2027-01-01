@@ -59,7 +59,7 @@ pnpm check                     everything CI runs; must pass before you say a ta
 1. **Tenancy**: every DB access goes through `withTenant()`. Never import a raw client outside `packages/db`. Every new tenant table gets RLS policies and an isolation test in the same PR.
 2. **Gateway**: every event, from any source including flows and agents, goes through `gateway.publish()`. Never insert into `events` directly.
 3. **Ledger**: append only via `ledger.append()`. Never UPDATE or DELETE ledger rows. Redaction only through `ledger_redact()`.
-4. **Engine**: step handlers do not write to the DB (exception: channel adapters may write their own outbound message rows keyed by the side-effect idempotency key). Side effects use the `runId:nodeId:attempt` idempotency key. No `Date.now()` or `Math.random()` in engine code; use injected `clock` and `random`.
+4. **Engine**: step handlers do not write to the DB (exception: channel adapters may write their own outbound message rows keyed by the side-effect idempotency key). Side effects use the `runId:nodeId:firstAttempt` idempotency key, the same for every automatic retry (ADR 0007). No `Date.now()` or `Math.random()` in engine code; use injected `clock` and `random`.
 5. **Agents act only through granted contracts.** Never give an agent a tool that is not a contract.
 6. **Secrets**: never log, return or store plaintext keys. Use `vault.encrypt/decrypt`.
 7. **One task per PR.** Do not refactor unrelated code. Do not change SPEC.md or a merged migration without being asked.

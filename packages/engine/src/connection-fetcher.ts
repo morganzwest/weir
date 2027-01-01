@@ -19,8 +19,8 @@ export interface ConnectionCall {
   connectionId: string;
   request: SandboxFetchRequest;
   /**
-   * `runId:nodeId:attempt:<request hash>`: stable when an interrupted attempt runs again, distinct
-   * for different requests in one attempt. Forward it to the service (for example as an
+   * `runId:nodeId:firstAttempt:<request hash>`: the same for the same request in an automatic
+   * retry, distinct for different requests. Forward it to the service (for example as an
    * `Idempotency-Key` header) unless the code set its own.
    */
   idempotencyKey: string;

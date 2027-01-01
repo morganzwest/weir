@@ -27,6 +27,7 @@ const claimsSchema = z.strictObject({
   run: z.string().min(1).max(100),
   node: z.string().min(1).max(64),
   att: z.number().int().min(1),
+  key: z.string().min(1).max(200),
   con: z.array(z.string().min(1).max(100)).max(SANDBOX_FETCH_MAX_CONNECTIONS),
   /** Expiry, milliseconds since the epoch (from the injected clock). */
   exp: z.number().int().positive(),
@@ -39,6 +40,8 @@ export interface CapabilityClaims {
   runId: string;
   nodeId: string;
   attempt: number;
+  /** The step's side-effect key, shared by its automatic retries (ADR 0007). */
+  idempotencyKey: string;
   connectionIds: readonly string[];
   /** Milliseconds since the epoch. */
   expiresAt: number;
@@ -77,6 +80,7 @@ export function createCapabilityKeys(secret: string): CapabilityKeys {
           run: claims.runId,
           node: claims.nodeId,
           att: claims.attempt,
+          key: claims.idempotencyKey,
           con: [...claims.connectionIds],
           exp: claims.expiresAt,
         }),
@@ -115,6 +119,7 @@ export function createCapabilityKeys(secret: string): CapabilityKeys {
           runId: c.run,
           nodeId: c.node,
           attempt: c.att,
+          idempotencyKey: c.key,
           connectionIds: c.con,
           expiresAt: c.exp,
         },

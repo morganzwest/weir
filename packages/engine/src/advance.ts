@@ -13,8 +13,9 @@
 //
 // Every checkpoint commits before the next step is scheduled (FR-71), and the next `run.advance`
 // job is sent in the same transaction (NFR-04). A worker that dies mid-step leaves the attempt
-// claimed until its lease runs out; the retried job then executes the same attempt again with the
-// same idempotency key (`runId:nodeId:attempt`), so connectors that honour it apply it once.
+// claimed until its lease runs out; the retried job then executes the same attempt again. The
+// idempotency key (`runId:nodeId:firstAttempt`) is the same for that and for every automatic retry,
+// so connectors that honour it apply the step once (ADR 0007).
 
 import { newId, type RunId, type StepId, type TenantCtx, type Tx, withTenant } from '@weir/db';
 import {
@@ -203,10 +204,6 @@ async function buildRunContext(
     timeZone: await orgTimeZone(tx, run.orgId),
     definition,
   };
-}
-
-function stepKey(run: RunRow, node: FlowNode, attempt: number): string {
-  return stepIdempotencyKey(run.id, node.id, attempt);
 }
 
 async function newStep(
@@ -975,7 +972,7 @@ async function execute(planned: Plan, deps: EngineDeps): Promise<StepOutcome> {
       const stepDeps: StepDeps = {
         clock: deps.clock,
         random: deps.random,
-        idempotencyKey: stepKey(run, node, step.attempt),
+        idempotencyKey: stepIdempotencyKey(run.id, node.id, step.firstAttempt),
         attempt: step.attempt,
         signal: controller.signal,
         ...(deps.logger ? { logger: deps.logger } : {}),

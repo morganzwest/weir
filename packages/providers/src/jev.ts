@@ -95,7 +95,7 @@ export interface JevAskInput {
   state: JevState;
   questions: JevQuestions;
   signal?: AbortSignal;
-  /** `runId:nodeId:attempt` (flow steps) or `turn:<id>:jev` (agent turns). */
+  /** `runId:nodeId:firstAttempt` (flow steps) or `turn:<id>:jev` (agent turns). */
   idempotencyKey?: string;
 }
 
