@@ -35,7 +35,7 @@ import {
   updateAircallConnection,
 } from './aircall';
 
-const { events, contracts } = schema;
+const { events, contracts, policies } = schema;
 const vault = createVault(localKekProvider(Uint8Array.from(randomBytes(32))));
 const NOW = new Date('2026-12-13T10:00:00.000Z');
 const HOOKS = 'https://hooks.weir.example';
@@ -276,6 +276,31 @@ describe('webhook calls', () => {
     });
     const [listed] = await listAircallConnections(actorOf(acme), acme.workspaceId);
     expect(listed?.lastWebhookAt).toBe(NOW.toISOString());
+  });
+
+  it('publishes a rate-limited call once when Aircall sends it again', async () => {
+    const { acme, view, token, hookDeps } = await connected();
+    await withTenant(tenantOf(acme), (tx) =>
+      tx
+        .update(policies)
+        .set({ sourceRateLimit: 1 })
+        .where(eq(policies.workspaceId, acme.workspaceId)),
+    );
+    const receive = (id: number, afterSeconds: number) => {
+      const now = new Date(NOW.getTime() + afterSeconds * 1000);
+      return receiveAircallWebhook(
+        { connectionId: view.id, rawBody: callEnded(token, { id }), now, vault },
+        { ...hookDeps, clock: { now: () => now } },
+      );
+    };
+    expect(await receive(812, 0)).toMatchObject({ kind: 'ok', duplicate: false });
+    expect(await receive(813, 1)).toEqual({ kind: 'rate_limited' });
+    expect(await receive(813, 65)).toMatchObject({
+      kind: 'ok',
+      event: 'aircall.call.missed',
+      duplicate: false,
+    });
+    expect(await receive(813, 130)).toMatchObject({ kind: 'ok', duplicate: true });
   });
 
   it('refuses a forged or missing token and unknown connections, storing nothing', async () => {

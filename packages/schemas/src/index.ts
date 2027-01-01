@@ -1085,6 +1085,7 @@ export {
   hubspotPollConnectionJobSchema,
   hubspotPollJobSchema,
   hubspotSyncJobSchema,
+  hubspotSyncSingletonKey,
   type KnowledgeSyncSourceJob,
   knowledgeSyncJobSchema,
   knowledgeSyncSourceJobSchema,

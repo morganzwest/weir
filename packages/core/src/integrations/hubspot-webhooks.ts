@@ -36,6 +36,7 @@ import {
   hubspotInboxScope,
   hubspotReadsInbox,
   hubspotSyncJobSchema,
+  hubspotSyncSingletonKey,
   hubspotWebhookSecretPurpose,
   QUEUE_NAMES,
 } from '@weir/schemas';
@@ -44,6 +45,7 @@ import type { Vault } from '@weir/vault';
 import { eq } from 'drizzle-orm';
 import {
   type HubspotPollDeps,
+  type HubspotPublished,
   openReader,
   publishThreadMessages,
   publishTicket,
@@ -166,9 +168,7 @@ export async function queueHubspotWork(
               tx,
               QUEUE_NAMES.hubspotSync,
               { ...base, threadId },
-              {
-                singletonKey: `${found.connectionId}:thread:${threadId}`,
-              },
+              { singletonKey: hubspotSyncSingletonKey({ ...base, threadId }) },
             );
           }
           for (const ticketId of ticketIds) {
@@ -176,9 +176,7 @@ export async function queueHubspotWork(
               tx,
               QUEUE_NAMES.hubspotSync,
               { ...base, ticketId },
-              {
-                singletonKey: `${found.connectionId}:ticket:${ticketId}`,
-              },
+              { singletonKey: hubspotSyncSingletonKey({ ...base, ticketId }) },
             );
           }
         }
@@ -196,15 +194,27 @@ export async function queueHubspotWork(
 }
 
 export interface HubspotSyncResult {
-  status: 'done' | 'skipped' | 'failed';
+  /** `rate_limited`: the gateway's rate limit refused an item; run the job again. */
+  status: 'done' | 'skipped' | 'failed' | 'rate_limited';
   messages: number;
   tickets: number;
+  /** With `rate_limited`: seconds until the gateway has room again. */
+  retryAfterSeconds?: number;
 }
+
+const syncResult = (
+  published: HubspotPublished,
+  counts: { messages: number; tickets: number },
+): HubspotSyncResult =>
+  published.retryAfterSeconds === undefined
+    ? { status: 'done', ...counts }
+    : { status: 'rate_limited', ...counts, retryAfterSeconds: published.retryAfterSeconds };
 
 /**
  * The `hubspot.sync` job (D-238): reads one thread or ticket a webhook named and publishes what is
- * new, exactly as a poll would. A rate limit or HubSpot outage throws, so pg-boss retries the job;
- * a refused token marks the connection failed, as polling does.
+ * new, exactly as a poll would. HubSpot's own rate limit or an outage throws, so pg-boss retries the
+ * job; the gateway's rate limit answers `rate_limited` with the wait, and the worker queues the job
+ * again; a refused token marks the connection failed, as polling does.
  */
 export async function syncHubspotItem(
   data: unknown,
@@ -236,8 +246,8 @@ export async function syncHubspotItem(
           // Only messages after the poll cursor: older ones were read by a poll (or arrived before
           // the connection, or while it was paused, and are never answered).
           const fresh = incomingMessagesAfter(all, new Date(row.messagesAfter));
-          const messages = await publishThreadMessages(reader, thread, all, fresh);
-          return { status: 'done', messages, tickets: 0 };
+          const published = await publishThreadMessages(reader, thread, all, fresh);
+          return syncResult(published, { messages: published.accepted, tickets: 0 });
         }
         if (job.ticketId && row.tickets) {
           const ticket = await getHubspotTicket(token, job.ticketId, options);
@@ -245,7 +255,7 @@ export async function syncHubspotItem(
             return { status: 'skipped', messages: 0, tickets: 0 };
           }
           const published = await publishTicket(reader, ticket);
-          return { status: 'done', messages: 0, tickets: published ? 1 : 0 };
+          return syncResult(published, { messages: 0, tickets: published.accepted });
         }
         return { status: 'skipped', messages: 0, tickets: 0 };
       } catch (error) {

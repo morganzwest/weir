@@ -18,7 +18,7 @@ import {
   teamsChannel,
   withTenant,
 } from '@weir/db';
-import { createFlowRouter } from '@weir/gateway';
+import { createFlowRouter, type GatewayDeps } from '@weir/gateway';
 import { type FetchLike, hubspotSignatureV3 } from '@weir/integrations';
 import {
   blankFlowDraft,
@@ -58,7 +58,7 @@ import {
   updateTeamsTarget,
 } from './teams';
 
-const { events, ledgerEntries } = schema;
+const { events, ledgerEntries, policies } = schema;
 const vault = createVault(localKekProvider(Uint8Array.from(randomBytes(32))));
 const TOKEN = 'pat-eu1-0000-test-token';
 const PORTAL = '20000002';
@@ -682,13 +682,14 @@ describe('HubSpot channels, webhooks and attachments (D-237, D-238, D-239)', () 
       connectionId: connection.id,
     };
     const router = createFlowRouter({ queue: recordingQueue() });
-    const deps = (time: string) => ({
+    const deps = (time: string, gateway: Partial<GatewayDeps> = {}) => ({
       vault,
       fetch: hub.fetch,
       clock: clockAt(time),
-      gateway: { router },
+      gateway: { router, ...gateway },
     });
-    const poll = (time: string) => pollHubspotConnection(target, deps(time));
+    const poll = (time: string, gateway?: Partial<GatewayDeps>) =>
+      pollHubspotConnection(target, deps(time, gateway));
     const sync = (data: unknown, time = '10:06:05') => syncHubspotItem(data, deps(time));
     const setWebhooks = (input: { webhooks: boolean; appSecret?: string }) =>
       updateHubspotConnection(actorOf(acme), acme.workspaceId, connection.id, input, {
@@ -713,7 +714,32 @@ describe('HubSpot channels, webhooks and attachments (D-237, D-238, D-239)', () 
       );
       return row;
     };
-    return { acme, hub, connection, target, poll, sync, setWebhooks, eventsOf, rowOf };
+    /** One event a minute for the connection, so the second one is refused. */
+    const limitToOneAMinute = () =>
+      withTenant(tenantOf(acme), (tx) =>
+        tx
+          .update(policies)
+          .set({ sourceRateLimit: 1 })
+          .where(eq(policies.workspaceId, acme.workspaceId)),
+      );
+    /** What the agent was given, in order: message texts and ticket subjects. */
+    const acceptedOf = async () =>
+      (await eventsOf())
+        .filter((e) => e.status === 'accepted')
+        .map((e) => e.data.message ?? e.data.subject);
+    return {
+      acme,
+      hub,
+      connection,
+      target,
+      poll,
+      sync,
+      setWebhooks,
+      eventsOf,
+      rowOf,
+      limitToOneAMinute,
+      acceptedOf,
+    };
   }
 
   it('keeps the channel accounts and lists what message steps can send on', async () => {
@@ -975,6 +1001,176 @@ describe('HubSpot channels, webhooks and attachments (D-237, D-238, D-239)', () 
     expect(await sync({ ...job, threadId: '404' })).toEqual(skipped);
     expect(await sync({ ...ticket, ticketId: '404' })).toEqual(skipped);
     expect(await sync({ ...job, ticketId: '601' })).toEqual(skipped);
+    expect(await eventsOf()).toHaveLength(2);
+  });
+
+  it('polls rate-limited messages again until each was accepted once, in order', async () => {
+    const { hub, poll, eventsOf, rowOf, limitToOneAMinute, acceptedOf } = await connected();
+    await limitToOneAMinute();
+    const first = { id: '88', inboxId: '7', latestMessageTimestamp: at('10:02:00') };
+    hub.state.threads = [first, { id: '89', inboxId: '7', latestMessageTimestamp: at('10:03:00') }];
+    const messages = [
+      guestMessage('m1', at('10:01:00'), 'one'),
+      guestMessage('m2', at('10:02:00'), 'two'),
+    ];
+    hub.state.messages.set('88', messages);
+    hub.state.messages.set('89', [guestMessage('g1', at('10:03:00'), 'other guest')]);
+
+    // The poll stops at the first refused message and keeps its place.
+    expect(await poll('10:05:00')).toEqual({
+      status: 'active',
+      messages: 1,
+      tickets: 0,
+      retryAfterSeconds: 60,
+    });
+    expect((await eventsOf()).map((e) => e.status).sort()).toEqual(['accepted', 'blocked']);
+    expect(await rowOf()).toMatchObject({
+      messagesAfter: CONNECTED.toISOString(),
+      lastPolledAt: at('10:05:00'),
+      lastError: null,
+    });
+
+    // A message that arrives meanwhile waits behind the refused one.
+    messages.push(guestMessage('m3', at('10:05:10'), 'three'));
+    first.latestMessageTimestamp = at('10:05:10');
+    expect(await poll('10:06:05')).toMatchObject({
+      messages: 1,
+      retryAfterSeconds: expect.any(Number),
+    });
+    expect(await acceptedOf()).toEqual(['one', 'two']);
+    expect(await poll('10:07:10')).toMatchObject({
+      messages: 1,
+      retryAfterSeconds: expect.any(Number),
+    });
+    expect((await rowOf())?.messagesAfter).toBe(CONNECTED.toISOString());
+
+    // Nothing waits any more: the cursor moves on and no message is published again.
+    expect(await poll('10:08:15')).toEqual({ status: 'active', messages: 1, tickets: 0 });
+    expect((await rowOf())?.messagesAfter).toBe(at('10:05:10'));
+    expect(await poll('10:09:20')).toEqual({ status: 'active', messages: 0, tickets: 0 });
+    expect(await acceptedOf()).toEqual(['one', 'two', 'three', 'other guest']);
+  });
+
+  it('asks for a rate-limited webhook job again and answers a repeated webhook once', async () => {
+    const { hub, target, poll, sync, limitToOneAMinute, acceptedOf } = await connected();
+    await limitToOneAMinute();
+    hub.state.threads = [{ id: '88', inboxId: '7', latestMessageTimestamp: at('10:06:01') }];
+    hub.state.messages.set('88', [
+      guestMessage('m1', at('10:06:00'), 'one'),
+      guestMessage('m2', at('10:06:01'), 'two'),
+    ]);
+    const job = { ...target, threadId: '88' };
+    expect(await sync(job, '10:06:05')).toEqual({
+      status: 'rate_limited',
+      messages: 1,
+      tickets: 0,
+      retryAfterSeconds: 60,
+    });
+    // HubSpot calls again before there is room: still refused, and m1 is not published again.
+    expect(await sync(job, '10:06:15')).toMatchObject({ status: 'rate_limited', messages: 0 });
+    expect(await acceptedOf()).toEqual(['one']);
+
+    expect(await sync(job, '10:07:10')).toEqual({ status: 'done', messages: 1, tickets: 0 });
+    expect(await sync(job, '10:08:15')).toEqual({ status: 'done', messages: 0, tickets: 0 });
+    expect(await poll('10:09:20')).toEqual({ status: 'active', messages: 0, tickets: 0 });
+    expect(await acceptedOf()).toEqual(['one', 'two']);
+  });
+
+  it('polls a rate-limited message when its webhook job never ran again (a restart)', async () => {
+    const { hub, target, poll, sync, limitToOneAMinute, acceptedOf } = await connected();
+    await limitToOneAMinute();
+    hub.state.threads = [{ id: '88', inboxId: '7', latestMessageTimestamp: at('10:06:01') }];
+    hub.state.messages.set('88', [
+      guestMessage('m1', at('10:06:00'), 'one'),
+      guestMessage('m2', at('10:06:01'), 'two'),
+    ]);
+    const job = { ...target, threadId: '88' };
+    expect(await sync(job, '10:06:05')).toMatchObject({ status: 'rate_limited', messages: 1 });
+    // Nothing but the database is left of the refusal.
+    expect(await poll('10:11:00')).toEqual({ status: 'active', messages: 1, tickets: 0 });
+    // The job that was queued again after all finds nothing to do.
+    expect(await sync(job, '10:12:05')).toEqual({ status: 'done', messages: 0, tickets: 0 });
+    expect(await acceptedOf()).toEqual(['one', 'two']);
+  });
+
+  it('leaves a rate-limited message to the person who answered the guest meanwhile', async () => {
+    const { hub, target, poll, sync, rowOf, limitToOneAMinute, acceptedOf } = await connected();
+    await limitToOneAMinute();
+    const helped = { id: '89', inboxId: '7', latestMessageTimestamp: at('10:03:00') };
+    hub.state.threads = [
+      { id: '88', inboxId: '7', latestMessageTimestamp: at('10:02:00') },
+      helped,
+    ];
+    hub.state.messages.set('88', [guestMessage('m1', at('10:02:00'), 'one')]);
+    const thread = [guestMessage('g1', at('10:03:00'), 'help me')];
+    hub.state.messages.set('89', thread);
+    expect(await poll('10:05:00')).toMatchObject({ messages: 1, retryAfterSeconds: 60 });
+
+    thread.push(
+      {
+        ...guestMessage('p1', at('10:05:20'), 'Hi, Alex here'),
+        direction: 'OUTGOING',
+        createdBy: 'A-12',
+      },
+      guestMessage('g2', at('10:05:40'), 'thank you'),
+    );
+    helped.latestMessageTimestamp = at('10:05:40');
+    expect(await sync({ ...target, threadId: '89' }, '10:06:05')).toEqual({
+      status: 'done',
+      messages: 0,
+      tickets: 0,
+    });
+    expect(await poll('10:07:10')).toEqual({ status: 'active', messages: 0, tickets: 0 });
+    expect((await rowOf())?.messagesAfter).toBe(at('10:05:40'));
+    expect(await acceptedOf()).toEqual(['one']);
+  });
+
+  it('publishes a rate-limited ticket later, once, from a poll or a webhook job', async () => {
+    const { hub, target, poll, sync, rowOf, limitToOneAMinute, acceptedOf } = await connected();
+    await limitToOneAMinute();
+    hub.state.tickets = [
+      { id: '501', properties: { subject: 'Shower', createdate: at('10:01:00') } },
+      { id: '502', properties: { subject: 'Heating', createdate: at('10:02:00') } },
+      { id: '503', properties: { subject: 'Wi-Fi', createdate: at('10:03:00') } },
+    ];
+    expect(await poll('10:05:00')).toEqual({
+      status: 'active',
+      messages: 0,
+      tickets: 1,
+      retryAfterSeconds: 60,
+    });
+    expect((await rowOf())?.ticketsAfter).toBe(CONNECTED.toISOString());
+    const job = { ...target, ticketId: '502' };
+    expect(await sync(job, '10:05:10')).toMatchObject({ status: 'rate_limited', tickets: 0 });
+    expect(await sync(job, '10:06:05')).toEqual({ status: 'done', messages: 0, tickets: 1 });
+    // Well past the poll's overlap the last ticket is still picked up.
+    expect(await poll('10:15:00')).toEqual({ status: 'active', messages: 0, tickets: 1 });
+    expect((await rowOf())?.ticketsAfter).toBe(at('10:03:00'));
+    expect(await poll('10:16:05')).toEqual({ status: 'active', messages: 0, tickets: 0 });
+    expect(await acceptedOf()).toEqual(['Shower', 'Heating', 'Wi-Fi']);
+  });
+
+  it('does not publish what was blocked for a lasting reason again, or count it', async () => {
+    const { hub, target, poll, sync, eventsOf } = await connected();
+    hub.state.threads = [{ id: '88', inboxId: '7', latestMessageTimestamp: at('10:04:30') }];
+    hub.state.messages.set('88', [guestMessage('m1', at('10:04:30'), 'one')]);
+    hub.state.tickets = [
+      { id: '501', properties: { subject: 'Shower', createdate: at('10:04:40') } },
+    ];
+    const invalid: Partial<GatewayDeps> = {
+      checks: [
+        ['Schema', async () => ({ ok: false, d: 'Not valid', reason: 'The payload is not valid' })],
+      ],
+    };
+    const nothing = { status: 'active', messages: 0, tickets: 0 };
+    expect(await poll('10:05:00', invalid)).toEqual(nothing);
+    expect((await eventsOf()).map((e) => e.status)).toEqual(['blocked', 'blocked']);
+
+    // Both are still inside the poll's overlap, and the gateway would now accept them.
+    expect(await poll('10:05:20')).toEqual(nothing);
+    const done = { status: 'done', messages: 0, tickets: 0 };
+    expect(await sync({ ...target, threadId: '88' }, '10:05:25')).toEqual(done);
+    expect(await sync({ ...target, ticketId: '501' }, '10:05:25')).toEqual(done);
     expect(await eventsOf()).toHaveLength(2);
   });
 });
