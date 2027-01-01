@@ -20,14 +20,14 @@
     "vitest": "catalog:"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "dependencies": {
     "@weir/schemas": "workspace:*",
     "@weir/telemetry": "workspace:*",
     "@opentelemetry/api": "catalog:",
     "esbuild": "^0.28.2",
-    "isolated-vm": "6.2.0",
+    "isolated-vm": "7.0.3",
     "zod": "catalog:"
   }
 }

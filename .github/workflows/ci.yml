@@ -1,7 +1,7 @@
 # CI (T0.6, CONVENTIONS §13-14): `pnpm check` (Biome, dependency-cruiser, knip, typecheck, unit and
-# Testcontainers integration tests) on Node 22 and 24, `pnpm audit`, the self-host scripts' tests,
-# then every image is built natively for x86 and for 64-bit ARM (SH3.3) and scanned with Trivy,
-# failing on fixable critical vulnerabilities.
+# Testcontainers integration tests) on Node 24, the published CLI and SDK on Node 22, `pnpm audit`,
+# the self-host scripts' tests, then every image is built natively for x86 and for 64-bit ARM
+# (SH3.3) and scanned with Trivy, failing on fixable critical vulnerabilities.
 # release.yml calls this workflow with push-images: true to push the scanned images to the image
 # registry (ADR 0002) under one tag per processor, such as v1.2.3-arm64; release.yml tests those and
 # then publishes v1.2.3. GHCR by default, any OCI registry through repository variables
@@ -44,14 +44,10 @@ env:
 
 jobs:
   check:
-    name: check (node ${{ matrix.node }})
+    # The version the images run and package.json `engines` asks for.
+    name: check (node 24)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        # package.json engines: node >=22. Images run Node 22; local development uses 24.
-        node: [22, 24]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,7 +58,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: pnpm
 
       - name: Install
@@ -74,17 +70,48 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-node${{ matrix.node }}-${{ github.sha }}
-          restore-keys: turbo-${{ runner.os }}-node${{ matrix.node }}-
+          key: turbo-${{ runner.os }}-node24-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-node24-
 
       - name: Audit dependencies (fail on critical)
-        if: matrix.node == 22
         run: pnpm audit --audit-level critical
 
       # Integration tests start Postgres with Testcontainers (Docker is preinstalled on the runner)
       # from infra/postgres/Dockerfile.
       - name: pnpm check
         run: pnpm check
+
+  # The CLI and SDK are published for older Node versions than Weir itself runs on (the CLI from
+  # 22.18, the SDK from 20), so their own checks also run on Node 22. Only their part of the
+  # workspace is installed: the sandbox's isolated-vm does not support Node 22.
+  packages:
+    name: cli and sdk (node 22)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter '@weirlabs/cli...' --filter '@weirlabs/sdk...'
+
+      - name: Typecheck
+        run: pnpm --filter '@weirlabs/*' run typecheck
+
+      - name: Tests
+        run: pnpm --filter '@weirlabs/*' run test
+
+      # The files npm gets: tsc output for users' Node, without the tests.
+      - name: Build
+        run: pnpm --filter '@weirlabs/*' run build
 
   # SH3.2: the installer and weirctl. Quick: only `docker compose config` is real (see the header of
   # the test); release.yml does real installs.
@@ -109,7 +136,7 @@ jobs:
   # After the checks, so nothing that failed them is ever built or published (D-357).
   images:
     name: image ${{ matrix.image }} (${{ matrix.arch }})
-    needs: [check, selfhost]
+    needs: [check, packages, selfhost]
     # Each processor builds on its own kind of machine: no emulation, so what is tested is what runs.
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 40
@@ -190,7 +217,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.image == 'sandbox' && matrix.arch == 'arm64'
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Test the sandbox
         if: matrix.image == 'sandbox' && matrix.arch == 'arm64'

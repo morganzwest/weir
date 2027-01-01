@@ -7,7 +7,7 @@
 
 services:
   stub:
-    image: node:22-alpine
+    image: node:24-alpine
     init: true
     restart: unless-stopped
     user: "node"

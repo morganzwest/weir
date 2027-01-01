@@ -6,7 +6,7 @@ These rules apply to every package and every PR. CI enforces most of them; revie
 
 | Area | Choice |
 |---|---|
-| Runtime | Node.js 22 LTS, TypeScript 5.x `strict` |
+| Runtime | Node.js 24 LTS, TypeScript 5.x `strict` |
 | Package manager | pnpm (workspace), Turborepo |
 | Console | Next.js App Router (latest stable at P0), React 19, Tailwind CSS v4, shadcn/ui, lucide-react, `@xyflow/react`, TanStack Query and Table, react-hook-form, zod, sonner, cmdk, CodeMirror 6 |
 | API | Fastify 5, `fastify-type-provider-zod`, `@fastify/sensible` |

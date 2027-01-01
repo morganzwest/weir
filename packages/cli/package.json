@@ -54,7 +54,7 @@
   },
   "devDependencies": {
     "@weir/config": "workspace:*",
-    "@types/node": "catalog:",
+    "@types/node": "^22.20.7",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

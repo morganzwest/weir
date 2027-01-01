@@ -32,7 +32,7 @@ export async function buildNodeApp(options = {}) {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node22',
+    target: 'node24',
     outExtension: { '.js': '.js' },
     sourcemap: true,
     // Keeps class names readable in logs and error.name (WeirError subclasses rely on it).

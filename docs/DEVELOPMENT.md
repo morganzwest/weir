@@ -5,7 +5,7 @@ How to run Weir from source, and where things live. The rules for writing code a
 
 ## Prerequisites
 
-- Node.js 22 (`engines` allows newer, but production runs 22)
+- Node.js 24 or later (production runs 24)
 - pnpm (the version in `package.json` `packageManager`; `corepack enable` picks it up)
 - Docker with Compose v2 (Postgres 16 with pgvector, Mailpit, the OpenTelemetry collector, Jaeger)
 - OpenSSL, to create the local key-encryption key

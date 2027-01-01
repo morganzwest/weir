@@ -4,5 +4,5 @@
 
 export type Transport = (url: string, init: RequestInit) => Promise<Response>;
 
-/** The global fetch (Node 22 undici). */
+/** The global fetch (Node 24 undici). */
 export const fetchTransport: Transport = (url, init) => fetch(url, init);
