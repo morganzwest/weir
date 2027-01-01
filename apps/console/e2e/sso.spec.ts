@@ -10,7 +10,8 @@ import { setUpOrganisation } from './set-up';
 // enforces it through the confirmation. Password sign-in for the domain is then refused, and the
 // sign-in dialog redirects to the IdP with a SAML request. Keyboard path, and axe in light and
 // dark at 1440 px and 360 px. Sign-in through a real IdP is covered by packages/core
-// sso.int.test.ts against Keycloak.
+// sso.int.test.ts against Keycloak. A second test follows passkey sign-in, with Chromium's virtual
+// authenticator, for a break-glass owner, for anyone else and without enforcement.
 
 const PASSWORD = 'correct horse battery staple';
 const SLOW = { timeout: 30_000 };
@@ -140,12 +141,23 @@ test('owner configures, verifies, enables and enforces SAML SSO', async ({ page 
   await expect(card.getByText('On', { exact: true })).toBeVisible();
   await access.getByRole('switch', { name: 'Enforce SSO' }).click();
   await expect(access.getByLabel('Break-glass owner')).toContainText('Morgan West');
-  await access.getByRole('button', { name: 'Save access' }).click();
   const confirm = page.getByRole('dialog', { name: 'Enforce single sign-on?' });
-  await expect(confirm).toContainText(domain);
-  await expect(confirm.getByRole('button', { name: 'Enforce SSO' })).toBeDisabled();
-  await confirm.getByLabel('Members of these domains must use single sign-on').check();
-  await confirm.getByRole('button', { name: 'Enforce SSO' }).click();
+  const confirmEnforce = async () => {
+    await access.getByRole('button', { name: 'Save access' }).click();
+    await expect(confirm).toContainText(domain);
+    await expect(confirm.getByRole('button', { name: 'Enforce SSO' })).toBeDisabled();
+    await confirm.getByLabel('Members of these domains must use single sign-on').check();
+    await confirm.getByRole('button', { name: 'Enforce SSO' }).click();
+  };
+  // The break-glass owner needs two-factor first (two-factor.spec.ts covers setting it up).
+  await confirmEnforce();
+  await expect(
+    access.getByText(
+      'This owner must first set up an authenticator app or a passkey in Profile and security.',
+    ),
+  ).toBeVisible();
+  sql(`update users set two_factor_enabled = true where email = '${account.email}';`);
+  await confirmEnforce();
   await expect(card.getByText('On, enforced')).toBeVisible();
 
   // Axe in light and dark at 1440 px and 360 px.
@@ -187,6 +199,68 @@ test('owner configures, verifies, enables and enforces SAML SSO', async ({ page 
   await panel.getByLabel('Work email').press('Enter');
   await page.waitForURL((url) => url.href.startsWith(IDP_URL), SLOW);
   expect(new URL(page.url()).searchParams.get('SAMLRequest')).toBeTruthy();
+});
+
+test('passkey sign-in follows Enforce SSO', async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
+  // Browsers refuse an IP address as a WebAuthn relying party.
+  const context = await browser.newContext({
+    baseURL: (baseURL ?? 'http://127.0.0.1:3100').replace('127.0.0.1', 'localhost'),
+  });
+  const page = await context.newPage();
+  const domain = `passkey-${unique()}.example`;
+  const account = await createAccount(page, domain);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  await page.goto('/account');
+  await hydrated(page);
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a passkey' });
+  await dialog.getByLabel('Name (optional)').fill('Work laptop');
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('Passkey added')).toBeVisible(SLOW);
+
+  // The settings as the first test makes them, with this owner as the break-glass one.
+  const org = `(select id from organisations where slug = '${account.slug}')`;
+  const user = `(select id from users where email = '${account.email}')`;
+  sql(`
+    insert into sso_connections
+      (org_id, enabled, idp_entity_id, idp_sso_url, idp_certificates, attribute_map, break_glass_user_id)
+      values (${org}, true, 'https://idp.example/entity', '${IDP_URL}', array['pem'], '{}', ${user});
+    insert into sso_domains (org_id, domain, verification_token, verified_at)
+      values (${org}, '${domain}', 'token', now());`);
+  const signInWithPasskey = async () => {
+    await page.context().clearCookies();
+    await page.goto('/sign-in');
+    await hydrated(page);
+    await page.getByRole('button', { name: 'Use a passkey' }).click();
+  };
+
+  // Not enforced.
+  await signInWithPasskey();
+  await expect(page).toHaveURL(OVERVIEW, SLOW);
+  // Enforced: the break-glass owner.
+  sql(`update organisations set sso_enforced = true where id = ${org};`);
+  await signInWithPasskey();
+  await expect(page).toHaveURL(OVERVIEW, SLOW);
+  // Enforced: anyone else.
+  sql(`update members set role = 'admin' where org_id = ${org} and user_id = ${user};`);
+  await signInWithPasskey();
+  await expect(
+    page.getByText('Your organisation signs in with single sign-on. Choose Continue with SSO.'),
+  ).toBeVisible(SLOW);
+  await expect(page).toHaveURL(/\/sign-in/);
+  await context.close();
 });
 
 test('a failed SSO sign-in comes back to the sign-in page with an explanation', async ({

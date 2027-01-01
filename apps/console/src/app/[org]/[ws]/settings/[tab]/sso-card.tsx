@@ -720,7 +720,8 @@ function AccessSection({
           <div className="grid gap-1">
             <Label htmlFor={`${base}-enforced`}>Enforce SSO</Label>
             <p id={`${base}-enforced-hint`} className="text-muted-foreground text-xs">
-              Refuse password sign-in for your verified domains, except for one break-glass owner.
+              People from your verified domains can sign in only with SSO, not with a password or
+              passkey, except for one break-glass owner.
             </p>
             <FieldError id={`${base}-enforced-error`} message={errors.enforced} />
           </div>
@@ -745,8 +746,8 @@ function AccessSection({
               </SelectContent>
             </Select>
             <p id={`${base}-breakglass-hint`} className="text-muted-foreground text-xs">
-              Can still sign in with a password and authenticator if your identity provider is
-              unavailable.
+              Can still sign in with a password and authenticator, or a passkey, if your identity
+              provider is unavailable. Needs two-factor.
             </p>
             <FieldError id={`${base}-breakglass-error`} message={errors.breakGlassUserId} />
           </div>
@@ -771,8 +772,8 @@ function AccessSection({
             <DialogTitle>Enforce single sign-on?</DialogTitle>
             <DialogDescription>
               People with {verifiedDomains.join(', ') || 'your verified domains'} email addresses
-              can no longer sign in with a password. Only {owner?.name ?? 'the break-glass owner'}{' '}
-              keeps password sign-in.
+              can no longer sign in with a password or passkey, and anyone who did is signed out
+              now. Only {owner?.name ?? 'the break-glass owner'} can still sign in that way.
             </DialogDescription>
           </DialogHeader>
           <div className="flex items-start gap-2">

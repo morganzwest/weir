@@ -49,7 +49,7 @@ import { span } from '@weir/telemetry';
 import { and, asc, count, eq, inArray, max } from 'drizzle-orm';
 import { parseInput } from '../flows/access';
 
-const { sessions, twoFactors, users, passkeys } = schema;
+const { sessions, ssoConnections, twoFactors, users, passkeys } = schema;
 
 /** Who uses Settings > Members: the request's tenant, role and user (as SettingsActor). */
 export interface MembersActor {
@@ -547,6 +547,25 @@ async function assertAnotherOwner(tx: Tx, orgId: OrgId, leaving: MemberId): Prom
   if (!owners.some((id) => id !== leaving)) throw new Conflict(MEMBERS_COPY.lastOwner);
 }
 
+/**
+ * Refuses to take the Owner role from the break-glass Owner while SSO is enforced (ADR 0003): they
+ * are the organisation's way in when its identity provider is unavailable.
+ */
+async function assertNotBreakGlass(tx: Tx, orgId: OrgId, userId: UserId): Promise<void> {
+  const [row] = await tx
+    .select({ orgId: organisations.id })
+    .from(organisations)
+    .innerJoin(ssoConnections, eq(ssoConnections.orgId, organisations.id))
+    .where(
+      and(
+        eq(organisations.id, orgId),
+        eq(organisations.ssoEnforced, true),
+        eq(ssoConnections.breakGlassUserId, userId),
+      ),
+    );
+  if (row) throw new Conflict(MEMBERS_COPY.breakGlassOwner);
+}
+
 /** The row's role select: applies at once and writes `member.role`; unchanged writes nothing. */
 export async function changeMemberRole(
   actor: MembersActor,
@@ -565,7 +584,10 @@ export async function changeMemberRole(
         (t) => t.role === 'owner' || role === 'owner',
       );
       if (target.role === role) return { name: target.name, role, changed: false };
-      if (target.role === 'owner') await assertAnotherOwner(tx, actor.tenant.orgId, target.id);
+      if (target.role === 'owner') {
+        await assertAnotherOwner(tx, actor.tenant.orgId, target.id);
+        await assertNotBreakGlass(tx, actor.tenant.orgId, target.userId);
+      }
       await tx.update(members).set({ role }).where(eq(members.id, target.id));
       await append(tx, scope.ctx, {
         workspaceId: scope.primaryWorkspaceId,
@@ -589,7 +611,10 @@ export async function removeMember(actor: MembersActor, input: unknown): Promise
     withTenant(scope.ctx, async (tx) => {
       await lockOwners(tx, actor.tenant.orgId);
       const target = await lockTarget(tx, actor, memberId, (t) => t.role === 'owner');
-      if (target.role === 'owner') await assertAnotherOwner(tx, actor.tenant.orgId, target.id);
+      if (target.role === 'owner') {
+        await assertAnotherOwner(tx, actor.tenant.orgId, target.id);
+        await assertNotBreakGlass(tx, actor.tenant.orgId, target.userId);
+      }
       await tx.delete(members).where(eq(members.id, target.id));
       await append(tx, scope.ctx, {
         workspaceId: scope.primaryWorkspaceId,

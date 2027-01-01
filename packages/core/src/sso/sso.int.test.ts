@@ -412,6 +412,16 @@ describe('SAML SSO against Keycloak', () => {
         confirmEnforce: true,
       }),
     ).rejects.toMatchObject({ code: 'validation_failed' });
+    // The break-glass owner needs two-factor (enforce-sso.int.test.ts).
+    await withTenant(admin.tenant, (tx) =>
+      tx.insert(schema.passkeys).values({
+        id: `pk-${ownerId}`,
+        publicKey: 'key',
+        userId: ownerId,
+        credentialID: `cred-${ownerId}`,
+        deviceType: 'singleDevice',
+      }),
+    );
     await updateSsoAccess(admin, {
       enabled: true,
       enforced: true,

@@ -6,7 +6,7 @@
 // when the organisation requires it (D-160). Messages never include the address or the token,
 // and nothing personal is logged.
 
-import { isPasswordBreached, passwordSignInBlocked } from '@weir/auth';
+import { isPasswordBreached, ssoRequired } from '@weir/auth';
 import { acceptInvitationAsNewUser, acceptInvitationAsUser, viewInvitation } from '@weir/core';
 import {
   AUTH_COPY,
@@ -66,7 +66,7 @@ export async function acceptInvitationNewAction(input: unknown): Promise<AcceptR
     // D-158: a domain that signs in with SSO only gets no password account (the sign-in below
     // would be refused after the invitation was used). Signing in through the IdP accepts it.
     const invited = await viewInvitation(parsed.data.token);
-    if (invited && (await passwordSignInBlocked(invited.email, async () => null))) {
+    if (invited && (await ssoRequired(invited.email, async () => null))) {
       return { ok: false, formError: SSO_COPY.required };
     }
     const context = await auth.$context;

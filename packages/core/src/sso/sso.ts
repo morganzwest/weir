@@ -8,6 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { resolveTxt } from 'node:dns/promises';
 import { roleCan } from '@weir/auth/authz';
+import { isTwoFactorCompliant, memberTwoFactor } from '@weir/auth/two-factor-policy';
 import {
   discoverSsoDomain,
   emailDomain,
@@ -41,7 +42,7 @@ import {
   ValidationFailed,
 } from '@weir/schemas';
 import { createLogger, span } from '@weir/telemetry';
-import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { parseInput } from '../flows/access';
 import { revokeAccountAccess } from '../identity/account-access';
 import { fetchIdpMetadata } from './metadata-fetch';
@@ -62,7 +63,7 @@ import {
   validateResponse,
 } from './saml';
 
-const { members, organisations, ssoConnections, ssoDomains, users } = schema;
+const { members, organisations, passkeys, sessions, ssoConnections, ssoDomains, users } = schema;
 const logger = createLogger({ serviceName: 'weir-core' }).child({ component: 'sso' });
 
 const FORBIDDEN =
@@ -154,6 +155,40 @@ function ledgerSso(tx: Tx, scope: OrgScope, summary: string, payload: Record<str
     summary,
     payload,
   });
+}
+
+/**
+ * Ends the sessions that "Enforce SSO" would no longer allow: those of members with an address on
+ * one of the organisation's verified domains that did not come from SSO. SSO sessions, members with
+ * other addresses (who cannot use this SSO) and the break-glass Owner keep theirs.
+ */
+async function endSessionsWithoutSso(
+  tx: Tx,
+  orgId: OrgId,
+  breakGlassUserId: UserId | null,
+): Promise<void> {
+  const verified = await tx
+    .select({ domain: ssoDomains.domain })
+    .from(ssoDomains)
+    .where(and(eq(ssoDomains.orgId, orgId), isNotNull(ssoDomains.verifiedAt)));
+  const domains = new Set<string | null>(verified.map((row) => row.domain));
+  const people = await tx
+    .select({ userId: members.userId, email: users.email })
+    .from(members)
+    .innerJoin(users, eq(users.id, members.userId))
+    .where(eq(members.orgId, orgId));
+  const userIds = people
+    .filter((p) => p.userId !== breakGlassUserId && domains.has(emailDomain(p.email)))
+    .map((p) => p.userId);
+  if (userIds.length === 0) return;
+  await tx
+    .delete(sessions)
+    .where(
+      and(
+        inArray(sessions.userId, userIds),
+        or(isNull(sessions.authMethod), ne(sessions.authMethod, 'sso')),
+      ),
+    );
 }
 
 // --- Settings card -------------------------------------------------------------------------------
@@ -474,6 +509,13 @@ export async function verifySsoDomain(
   try {
     await withTenant(scope.ctx, async (tx) => {
       await tx.update(ssoDomains).set({ verifiedAt: now, lastCheckedAt: now }).where(where);
+      // While SSO is enforced, it covers the new domain from now on.
+      const [enforcing] = await tx
+        .select({ breakGlassUserId: ssoConnections.breakGlassUserId })
+        .from(ssoConnections)
+        .innerJoin(organisations, eq(organisations.id, ssoConnections.orgId))
+        .where(and(eq(ssoConnections.orgId, scope.ctx.orgId), eq(organisations.ssoEnforced, true)));
+      if (enforcing) await endSessionsWithoutSso(tx, scope.ctx.orgId, enforcing.breakGlassUserId);
       await ledgerSso(tx, scope, 'Single sign-on domain verified', { domain });
     });
   } catch (error) {
@@ -525,7 +567,11 @@ export async function removeSsoDomain(actor: SsoActor, input: unknown): Promise<
   });
 }
 
-/** "Enable single sign-on" and "Enforce SSO" with the break-glass Owner (D-158). */
+/**
+ * "Enable single sign-on" and "Enforce SSO" with the break-glass Owner (D-158), who must have
+ * two-factor when chosen. Enforcing, or choosing another break-glass Owner, ends the sessions that
+ * are no longer allowed.
+ */
 export async function updateSsoAccess(
   actor: SsoActor,
   input: unknown,
@@ -569,8 +615,9 @@ export async function updateSsoAccess(
           throw fail('breakGlassUserId', SSO_COPY.breakGlassRequired);
         }
         const [owner] = await tx
-          .select({ id: members.id })
+          .select({ totpEnabled: users.twoFactorEnabled })
           .from(members)
+          .innerJoin(users, eq(users.id, members.userId))
           .where(
             and(
               eq(members.orgId, scope.ctx.orgId),
@@ -580,6 +627,19 @@ export async function updateSsoAccess(
             ),
           );
         if (!owner) throw fail('breakGlassUserId', SSO_COPY.breakGlassNotOwner);
+        if (!org?.enforced || candidate !== connection.breakGlassUserId) {
+          const [keys] = await tx
+            .select({ n: count() })
+            .from(passkeys)
+            .where(eq(passkeys.userId, candidate));
+          const twoFactor = memberTwoFactor({
+            totpEnabled: owner.totpEnabled,
+            passkeys: Number(keys?.n ?? 0),
+          });
+          if (!isTwoFactorCompliant(twoFactor)) {
+            throw fail('breakGlassUserId', SSO_COPY.breakGlassNeedsTwoFactor);
+          }
+        }
         if (!org?.enforced && parsed.confirmEnforce !== true) {
           throw fail('confirmEnforce', SSO_COPY.enforceConfirmRequired);
         }
@@ -605,6 +665,9 @@ export async function updateSsoAccess(
         .update(organisations)
         .set({ ssoEnforced: enforced })
         .where(eq(organisations.id, scope.ctx.orgId));
+      if (enforced && (!before.enforced || breakGlassChanged)) {
+        await endSessionsWithoutSso(tx, scope.ctx.orgId, breakGlass);
+      }
       const words: string[] = [];
       if (before.enabled !== enabled) words.push(enabled ? 'turned on' : 'turned off');
       if (before.enforced !== enforced) words.push(enforced ? 'enforced' : 'no longer enforced');

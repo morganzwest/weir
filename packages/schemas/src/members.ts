@@ -20,6 +20,8 @@ export const MEMBERS_COPY = {
   emailsRequired: 'Add at least one email.',
   tooManyEmails: `Invite up to ${MAX_INVITES_PER_REQUEST} people at a time.`,
   lastOwner: 'An organisation needs at least one owner. Make someone else an owner first.',
+  breakGlassOwner:
+    'This person is the break-glass owner for single sign-on. Choose another one in Settings > Security first.',
   ownerOnly: 'Only an owner can change, remove or reset another owner, or make someone an owner.',
   notYourself: 'You cannot do this to your own membership.',
   memberNotFound: 'This member is no longer in the organisation.',

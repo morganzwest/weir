@@ -28,7 +28,7 @@ import {
   type SendEmail,
   verificationEmail,
 } from './email';
-import { ssoPlugin } from './sso';
+import { assertSessionAllowed, ssoPlugin } from './sso';
 import { clientIp, createThrottle, type Throttle, type ThrottleStore } from './throttle';
 import {
   generateRecoveryCodes,
@@ -356,14 +356,17 @@ export function createAuth(config: AuthConfig) {
       session: {
         create: {
           // A signed-in call that replaces the session (turning two-factor on or off) keeps the
-          // method of the session it replaces; a sign-in takes it from the endpoint.
+          // method of the session it replaces; a sign-in takes it from the endpoint. Every session
+          // passes here before it is stored, so "Enforce SSO" (D-158) is checked here.
           before: async (session, ctx) => {
-            const current = parseSignInMethod(
-              (ctx?.context.session?.session as { authMethod?: unknown } | undefined)?.authMethod,
-            );
-            return {
-              data: { ...session, authMethod: current ?? signInMethodForPath(ctx?.path) },
-            };
+            const active = ctx?.context.session?.session as
+              | { userId?: unknown; authMethod?: unknown }
+              | undefined;
+            const current =
+              active?.userId === session.userId ? parseSignInMethod(active.authMethod) : null;
+            const authMethod = current ?? signInMethodForPath(ctx?.path);
+            await assertSessionAllowed(session.userId, authMethod);
+            return { data: { ...session, authMethod } };
           },
         },
       },
@@ -439,7 +442,7 @@ export function createAuth(config: AuthConfig) {
         authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
       }),
       weirGuards(throttle, breachCheck, logger),
-      // D-158: SSO sessions (server-only endpoint) and "Enforce SSO" on password sign-in.
+      // D-158: SSO sessions (server-only endpoint), and "Enforce SSO" before a password is checked.
       ssoPlugin(),
       ...(config.plugins ?? []),
     ],

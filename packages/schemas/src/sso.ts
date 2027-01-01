@@ -31,8 +31,10 @@ export const SSO_COPY = {
   configureFirst: 'Save the identity provider settings first.',
   enableNeedsDomain: 'Verify at least one domain before enabling single sign-on.',
   enforceNeedsEnabled: 'Enable single sign-on before enforcing it.',
-  breakGlassRequired: 'Choose the owner who can still sign in with a password.',
+  breakGlassRequired: 'Choose the owner who can still sign in without single sign-on.',
   breakGlassNotOwner: 'The break-glass account must be an active owner.',
+  breakGlassNeedsTwoFactor:
+    'This owner must first set up an authenticator app or a passkey in Profile and security.',
   enforceConfirmRequired: 'Confirm that members of these domains must use single sign-on.',
   // Sign-in (auth#5): the "Continue with SSO" step of the sign-in panel (D-206).
   dialogTitle: 'Single sign-on',
