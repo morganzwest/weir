@@ -54,8 +54,7 @@ export interface AuthenticatedMcpGrant {
 export type McpAccessTokenFailure = 'invalid' | 'expired' | 'revoked';
 
 export type McpAccessTokenResult =
-  | { ok: true; grant: AuthenticatedMcpGrant }
-  | { ok: false; reason: McpAccessTokenFailure };
+  { ok: true; grant: AuthenticatedMcpGrant } | { ok: false; reason: McpAccessTokenFailure };
 
 /** Compared against when no token has the presented prefix, so every failure costs the same. */
 const DUMMY_HASH = '0'.repeat(64);

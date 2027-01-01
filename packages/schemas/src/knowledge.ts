@@ -293,12 +293,7 @@ export const KNOWLEDGE_COPY = {
 
 /** Why an upload was refused before storage. */
 export type UploadRejection =
-  | 'unsupported_type'
-  | 'type_mismatch'
-  | 'empty'
-  | 'too_large'
-  | 'not_text'
-  | 'bad_name';
+  'unsupported_type' | 'type_mismatch' | 'empty' | 'too_large' | 'not_text' | 'bad_name';
 
 export const UPLOAD_REJECTION_COPY: Readonly<Record<UploadRejection, (file: string) => string>> = {
   unsupported_type: (file) =>

@@ -441,12 +441,7 @@ export type ToolRedactionInput = z.input<typeof toolRedactionSchema>;
 
 /** A JSON value (a locked argument). */
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
   z.union([

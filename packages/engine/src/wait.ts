@@ -50,8 +50,7 @@ const ARRIVED_CANDIDATES = 50;
 export type WaitTarget = Pick<WaitingForEvent, 'event' | 'match' | 'key'>;
 
 export type WaitTargetResult =
-  | { ok: true; target: WaitTarget; timeoutMs: number }
-  | { ok: false; error: string };
+  { ok: true; target: WaitTarget; timeoutMs: number } | { ok: false; error: string };
 
 /**
  * The wait's target for this run (D-134): `correlationId` waits in the run's correlation; a data

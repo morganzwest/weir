@@ -20,8 +20,7 @@ import {
 } from '../identity/tenancy';
 
 export type LivePrincipal =
-  | { kind: 'session'; role: string }
-  | { kind: 'api_key'; scopes: readonly ApiKeyScope[] };
+  { kind: 'session'; role: string } | { kind: 'api_key'; scopes: readonly ApiKeyScope[] };
 
 /** Console permission behind each topic. Approvals are steps of runs, so `runs:read`. */
 const TOPIC_PERMISSION: Readonly<Record<LiveTopic, Permission>> = {

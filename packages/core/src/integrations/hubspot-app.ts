@@ -347,9 +347,7 @@ export interface HubspotWorkflowOption {
 }
 
 export type HubspotWorkflowOptionsResult =
-  | Refused
-  | { kind: 'invalid' }
-  | { kind: 'options'; options: HubspotWorkflowOption[] };
+  Refused | { kind: 'invalid' } | { kind: 'options'; options: HubspotWorkflowOption[] };
 
 /** The workspaces that connected the calling portal with "Connect with HubSpot", by name. */
 export async function hubspotWorkflowWorkspaceOptions(

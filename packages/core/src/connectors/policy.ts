@@ -386,8 +386,7 @@ function savePolicy(
 // Preview
 
 export type McpRedactionPreviewResult =
-  | { ok: true; preview: McpRedactionPreview }
-  | { ok: false; message: string };
+  { ok: true; preview: McpRedactionPreview } | { ok: false; message: string };
 
 function parseJsonObject(text: string, path: string, message: string): Record<string, unknown> {
   let parsed: unknown;

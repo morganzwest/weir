@@ -19,6 +19,6 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "@aws-sdk/client-kms": "^3.1184.0"
+    "@aws-sdk/client-kms": "^3.1200.0"
   }
 }

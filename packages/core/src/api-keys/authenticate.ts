@@ -74,8 +74,7 @@ export const isCliSession = (caller: ApiCaller): caller is AuthenticatedCliSessi
 export type ApiKeyFailure = 'invalid' | 'revoked' | 'expired';
 
 export type ApiKeyAuthResult =
-  | { ok: true; key: AuthenticatedApiKey }
-  | { ok: false; reason: ApiKeyFailure };
+  { ok: true; key: AuthenticatedApiKey } | { ok: false; reason: ApiKeyFailure };
 
 /** Compared against when no key has the presented prefix, so every failure costs the same. */
 const DUMMY_HASH = hashApiKeySecret('weir:no-such-api-key');

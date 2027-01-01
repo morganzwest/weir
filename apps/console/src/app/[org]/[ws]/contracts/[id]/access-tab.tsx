@@ -36,8 +36,7 @@ function workspaceRule(tier: ApprovalTier): string {
 }
 
 type Grantee =
-  | { kind: 'agent'; id: string; label: string }
-  | { kind: 'key'; key: ContractKeyAccess };
+  { kind: 'agent'; id: string; label: string } | { kind: 'key'; key: ContractKeyAccess };
 
 type Pending = { grantee: Grantee; grant: boolean; reason: 'high_risk' | 'restrict' };
 

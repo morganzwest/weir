@@ -16,8 +16,7 @@ const inputSchema = z.strictObject({
 });
 
 export type PaletteSearchResult =
-  | { ok: true; value: PaletteSearchResults }
-  | { ok: false; error: string };
+  { ok: true; value: PaletteSearchResults } | { ok: false; error: string };
 
 export async function searchPaletteAction(
   params: TenantParams,

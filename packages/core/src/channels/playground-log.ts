@@ -117,12 +117,7 @@ export interface PlaygroundLogInput {
 }
 
 export type PlaygroundToolIcon =
-  | 'blocked'
-  | 'retrieval'
-  | 'contract'
-  | 'approval'
-  | 'failed'
-  | 'rule';
+  'blocked' | 'retrieval' | 'contract' | 'approval' | 'failed' | 'rule';
 
 /** D-317: one passage a reply read, numbered as in the prompt. */
 export interface PlaygroundPassage {
@@ -157,8 +152,7 @@ export interface PlaygroundTurnDetail {
 }
 
 export type PlaygroundLink =
-  | { kind: 'run'; label: string; runId: string }
-  | { kind: 'approvals'; label: string };
+  { kind: 'run'; label: string; runId: string } | { kind: 'approvals'; label: string };
 
 export type PlaygroundItem =
   | { kind: 'user'; id: string; ts: string; text: string; guestName: string | null }

@@ -117,8 +117,7 @@ function failureOf(error: SandboxErrorBody, usesConnections: boolean): StepOutco
 }
 
 type Answer =
-  | { kind: 'result'; result: SandboxExecuteResponse }
-  | { kind: 'failed'; outcome: StepOutcome };
+  { kind: 'result'; result: SandboxExecuteResponse } | { kind: 'failed'; outcome: StepOutcome };
 
 /** Creates the `code` handler entry for `createHandlerRegistry({ code: … })`. */
 export function createCodeHandler(options: CodeHandlerOptions): StepHandlerEntry<'code'> {

@@ -20,8 +20,7 @@ const paramsSchema = z.strictObject({
 });
 
 export type TwoFactorPolicyResult =
-  | { ok: true; requireMfa: boolean; changed: boolean }
-  | { ok: false; error: string };
+  { ok: true; requireMfa: boolean; changed: boolean } | { ok: false; error: string };
 
 export async function setRequireTwoFactorAction(
   rawParams: unknown,

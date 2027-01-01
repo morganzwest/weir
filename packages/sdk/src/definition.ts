@@ -30,15 +30,7 @@ export type NodeType =
 
 /** D-309: `yes`, `no`, `other` and `choice:<option>` are a Jev step's routing ports. */
 export type EdgePort =
-  | 'out'
-  | 'true'
-  | 'false'
-  | 'approved'
-  | 'rejected'
-  | 'yes'
-  | 'no'
-  | 'other'
-  | `choice:${string}`;
+  'out' | 'true' | 'false' | 'approved' | 'rejected' | 'yes' | 'no' | 'other' | `choice:${string}`;
 
 export interface FlowTrigger {
   kind: TriggerKind;

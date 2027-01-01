@@ -12,8 +12,7 @@ import { z } from 'zod';
 import { getTenantContext, type TenantContext, type TenantParams } from '../server/tenant-context';
 
 export type NotificationsActionResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; code: 'not_found' | 'invalid' | 'failed'; error: string };
+  { ok: true; value: T } | { ok: false; code: 'not_found' | 'invalid' | 'failed'; error: string };
 
 const logger = createLogger({ serviceName: 'weir-console' }).child({
   component: 'notifications-actions',
