@@ -51,8 +51,7 @@ export interface CapabilityClaims {
 type CapabilityRefusal = 'malformed' | 'signature' | 'expired';
 
 type CapabilityCheck =
-  | { ok: true; claims: CapabilityClaims }
-  | { ok: false; reason: CapabilityRefusal };
+  { ok: true; claims: CapabilityClaims } | { ok: false; reason: CapabilityRefusal };
 
 export interface CapabilityKeys {
   mint(claims: CapabilityClaims): string;

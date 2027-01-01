@@ -13,11 +13,7 @@ import { type TenantCtx, withTenant } from './tenant';
 
 /** KEK provider IDs (ADR 0002 §4), as @weir/vault's KekProviderId. */
 export type DataKeyKekProvider =
-  | 'local-file'
-  | 'aws-kms'
-  | 'gcp-kms'
-  | 'azure-keyvault'
-  | 'vault-transit';
+  'local-file' | 'aws-kms' | 'gcp-kms' | 'azure-keyvault' | 'vault-transit';
 
 /** A wrapped data key, as @weir/vault's WrappedDek. */
 export interface WrappedDataKey {

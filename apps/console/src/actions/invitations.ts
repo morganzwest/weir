@@ -22,8 +22,7 @@ import { getIdentity } from '../server/identity';
 import { getSession } from '../server/session';
 
 export type AcceptResult =
-  | { ok: true }
-  | { ok: false; formError?: string; fieldErrors?: Record<string, string> };
+  { ok: true } | { ok: false; formError?: string; fieldErrors?: Record<string, string> };
 
 const logger = createLogger({ serviceName: 'weir-console' }).child({
   component: 'invitation-actions',

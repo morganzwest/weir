@@ -63,8 +63,7 @@ const COPY = INTEGRATIONS_COPY.hubspot;
 const RULES = INTEGRATION_COPY;
 
 export type HubspotSetupTarget =
-  | { mode: 'new' }
-  | { mode: 'finish'; connection: HubspotConnectionView };
+  { mode: 'new' } | { mode: 'finish'; connection: HubspotConnectionView };
 
 /** Which step a field the server refused lives on. */
 const STEP_OF_FIELD: Record<string, number> = { token: 0, inboxIds: 1, name: 2, replyAs: 2 };

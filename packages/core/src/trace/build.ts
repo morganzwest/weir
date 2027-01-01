@@ -19,14 +19,7 @@ type TraceEventStatus = 'accepted' | 'blocked';
  * `skipped` (agent paused or deleted).
  */
 export type TraceTurnOutcome =
-  | 'working'
-  | 'answered'
-  | 'replied'
-  | 'called'
-  | 'blocked'
-  | 'over_budget'
-  | 'failed'
-  | 'skipped';
+  'working' | 'answered' | 'replied' | 'called' | 'blocked' | 'over_budget' | 'failed' | 'skipped';
 
 /** How the trace words a stored turn (D-123). */
 export function traceTurnOutcome(turn: {

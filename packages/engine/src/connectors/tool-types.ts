@@ -88,10 +88,7 @@ export interface ResolvedAircallAction extends ResolvedToolBase {
 
 /** An enabled connector tool, ready to call. */
 export type ResolvedConnectorTool =
-  | ResolvedMcpTool
-  | ResolvedHubspotAction
-  | ResolvedStripeAction
-  | ResolvedAircallAction;
+  ResolvedMcpTool | ResolvedHubspotAction | ResolvedStripeAction | ResolvedAircallAction;
 
 /** The policy of a tool without one: no locks, cache, limits or redaction (D-243). */
 export const NO_TOOL_POLICY: ResolvedToolPolicy = {

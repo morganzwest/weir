@@ -680,11 +680,7 @@ export type SsoCompleteResult =
 
 /** Why a SAML sign-in failed (logged as a reason code, never with the assertion). */
 export type SsoFailureReason =
-  | 'unknown_connection'
-  | 'invalid_response'
-  | 'idp_error'
-  | 'missing_email'
-  | 'domain_mismatch';
+  'unknown_connection' | 'invalid_response' | 'idp_error' | 'missing_email' | 'domain_mismatch';
 
 export class SsoSignInFailed extends Error {
   constructor(readonly reason: SsoFailureReason) {

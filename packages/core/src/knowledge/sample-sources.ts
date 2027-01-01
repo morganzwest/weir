@@ -23,14 +23,7 @@ import type { KnowledgeActor } from './access';
 import { addKnowledgeSource, type KnowledgeDeps } from './manage';
 
 type SampleKnowledgeKey =
-  | 'handbook'
-  | 'checkin'
-  | 'rules'
-  | 'refund'
-  | 'sla'
-  | 'pms'
-  | 'dk'
-  | 'ngn';
+  'handbook' | 'checkin' | 'rules' | 'refund' | 'sla' | 'pms' | 'dk' | 'ngn';
 
 interface SampleKnowledgeSource {
   /** The prototype's ID without `ks_`. */

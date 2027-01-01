@@ -23,8 +23,7 @@ export interface CallLimits {
 }
 
 type CallLimitVerdict =
-  | { ok: true }
-  | { ok: false; window: 'minute' | 'day'; retryAfterSeconds: number };
+  { ok: true } | { ok: false; window: 'minute' | 'day'; retryAfterSeconds: number };
 
 export interface CallLimiter {
   /** Takes one call from each set limit of the tool behind `contractId`, or says which is spent. */

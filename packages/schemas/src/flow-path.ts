@@ -244,8 +244,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> => {
 };
 
 export type PathLookup =
-  | { readonly found: true; readonly value: unknown }
-  | { readonly found: false };
+  { readonly found: true; readonly value: unknown } | { readonly found: false };
 
 /**
  * Walks `segments` from `start` through own properties of plain objects and array indexes.

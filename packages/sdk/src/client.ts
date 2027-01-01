@@ -16,13 +16,7 @@ import {
 } from './stream';
 
 export type RunStatus =
-  | 'queued'
-  | 'running'
-  | 'waiting'
-  | 'completed'
-  | 'failed'
-  | 'rejected'
-  | 'cancelled';
+  'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'rejected' | 'cancelled';
 
 /** A step's type (the definition's node types). */
 export type StepType =

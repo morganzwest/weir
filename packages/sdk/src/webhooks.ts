@@ -13,8 +13,7 @@ const HEX_SHA256 = /^[0-9a-f]{64}$/;
 
 export type SignatureFailure = 'missing' | 'malformed' | 'expired' | 'mismatch';
 export type SignatureVerdict =
-  | { ok: true; timestamp: number }
-  | { ok: false; reason: SignatureFailure };
+  { ok: true; timestamp: number } | { ok: false; reason: SignatureFailure };
 
 const encoder = new TextEncoder();
 

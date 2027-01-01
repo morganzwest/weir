@@ -48,9 +48,7 @@ const COPY = HANDOFFS_COPY.card;
 const NOBODY = 'none';
 
 type Users =
-  | { state: 'loading' }
-  | { state: 'ready'; users: HubspotUserOption[] }
-  | { state: 'failed' };
+  { state: 'loading' } | { state: 'ready'; users: HubspotUserOption[] } | { state: 'failed' };
 
 export function HandoffCard({
   params,

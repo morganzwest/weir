@@ -5,14 +5,7 @@
 import { type JsonToken, tokenizeJson } from './json-tokens';
 
 export type CodeTokenKind =
-  | 'comment'
-  | 'string'
-  | 'keyword'
-  | 'number'
-  | 'literal'
-  | 'key'
-  | 'call'
-  | 'plain';
+  'comment' | 'string' | 'keyword' | 'number' | 'literal' | 'key' | 'call' | 'plain';
 
 export type CodeToken = { readonly kind: CodeTokenKind; readonly text: string };
 

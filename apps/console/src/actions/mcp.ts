@@ -22,8 +22,7 @@ import { publicApiUrl } from '../server/public-api-url';
 import { getTenantContext, type TenantContext, type TenantParams } from '../server/tenant-context';
 
 export type McpHandshakeResult =
-  | { ok: true; tools: number; ms: number }
-  | { ok: false; error: string; field?: 'apiKey' };
+  { ok: true; tools: number; ms: number } | { ok: false; error: string; field?: 'apiKey' };
 
 const logger = createLogger({ serviceName: 'weir-console' }).child({ component: 'mcp-actions' });
 

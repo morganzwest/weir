@@ -106,8 +106,7 @@ export const RUN_FILTER_PARAMS = {
 export const RUN_STEP_PARAM = 'step';
 
 type ParamSource =
-  | { get(name: string): string | null }
-  | Record<string, string | string[] | undefined>;
+  { get(name: string): string | null } | Record<string, string | string[] | undefined>;
 
 function readParam(source: ParamSource, name: string): string | null {
   if (typeof source.get === 'function') {

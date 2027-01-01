@@ -199,8 +199,7 @@ export function testFormErrors(fieldErrors: Readonly<Record<string, string>>): T
 }
 
 export type TestFormResult =
-  | { ok: true; input: AgentTestCaseInput }
-  | { ok: false; errors: TestFormErrors };
+  { ok: true; input: AgentTestCaseInput } | { ok: false; errors: TestFormErrors };
 
 /** The service input for the form, or field errors. */
 export function testFormToInput(values: TestFormValues): TestFormResult {

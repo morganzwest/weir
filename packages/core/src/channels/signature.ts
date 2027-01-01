@@ -19,8 +19,7 @@ const HEX_SHA256 = /^[0-9a-f]{64}$/;
 export type SignatureFailure = 'missing' | 'malformed' | 'expired' | 'mismatch';
 
 export type SignatureVerdict =
-  | { ok: true; timestamp: number }
-  | { ok: false; reason: SignatureFailure };
+  { ok: true; timestamp: number } | { ok: false; reason: SignatureFailure };
 
 /** A new endpoint secret: `whsec_` and 32 random bytes in base64url (D-124). */
 export function newWebhookSecret(): string {

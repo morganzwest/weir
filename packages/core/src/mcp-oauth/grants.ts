@@ -106,12 +106,7 @@ export async function personMayAuthorise(
 
 /** Why a grant was revoked, as `mcp_client.revoked` records it (D-266). */
 export type McpGrantRevokeReason =
-  | 'person'
-  | 'client'
-  | 'code_reused'
-  | 'refresh_token_reused'
-  | 'admin'
-  | 'expired';
+  'person' | 'client' | 'code_reused' | 'refresh_token_reused' | 'admin' | 'expired';
 
 /** What the ledger says about the client. Never a secret. */
 export interface GrantLedgerFacts {

@@ -125,8 +125,7 @@ function typeOf(schema: Record<string, unknown>): string | undefined {
 }
 
 export type FieldsFromSchema =
-  | { ok: true; fields: ContractField[] }
-  | { ok: false; problem: string };
+  { ok: true; fields: ContractField[] } | { ok: false; problem: string };
 
 type Shape = Pick<ContractField, 'type' | 'options' | 'format' | 'items' | 'fields'>;
 

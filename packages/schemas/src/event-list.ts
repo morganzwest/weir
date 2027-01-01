@@ -77,8 +77,7 @@ export const EVENT_FILTER_PARAMS = ['q', 'source', 'name', 'status'] as const;
 export const EVENT_SHEET_PARAM = 'event';
 
 type ParamSource =
-  | { get(name: string): string | null }
-  | Record<string, string | string[] | undefined>;
+  { get(name: string): string | null } | Record<string, string | string[] | undefined>;
 
 function readParam(source: ParamSource, name: string): string | null {
   if (typeof source.get === 'function') {

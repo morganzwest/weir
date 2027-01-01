@@ -583,12 +583,7 @@ export function agentTestOutcome(checks: readonly AgentTestCheck[]): 'passed' | 
 
 /** How a test's latest result compares with the run before (D-290). */
 export type AgentTestChange =
-  | 'new'
-  | 'not_run'
-  | 'unchanged'
-  | 'fixed'
-  | 'newly_failing'
-  | 'still_failing';
+  'new' | 'not_run' | 'unchanged' | 'fixed' | 'newly_failing' | 'still_failing';
 
 export function agentTestChange(
   latest: AgentTestSettledStatus | null,

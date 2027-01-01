@@ -42,8 +42,7 @@ export interface CreateKeyArgs {
 }
 
 export type ParsedCreateKeyArgs =
-  | { ok: true; args: CreateKeyArgs }
-  | { ok: false; message: string; help: boolean };
+  { ok: true; args: CreateKeyArgs } | { ok: false; message: string; help: boolean };
 
 const EXPIRY: Readonly<Record<string, ApiKeyExpiryDays>> = {
   '30': 30,

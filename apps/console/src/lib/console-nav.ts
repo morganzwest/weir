@@ -293,12 +293,7 @@ export const SETTINGS_NAV: readonly RailGroup<SettingsTab>[] = [
 ];
 
 export type DeveloperTab =
-  | 'api-keys'
-  | 'oauth-clients'
-  | 'webhooks'
-  | 'mcp'
-  | 'connections'
-  | 'api';
+  'api-keys' | 'oauth-clients' | 'webhooks' | 'mcp' | 'connections' | 'api';
 
 /** Developers (prototype gov-pages.md §3, regrouped by direction, D-338). Every page is per workspace. */
 export const DEVELOPER_NAV: readonly RailGroup<DeveloperTab>[] = [

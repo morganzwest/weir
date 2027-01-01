@@ -16,8 +16,7 @@ export const SEND_EVENT_COPY = {
 const PAYLOAD_TEXT_MAX = 1024 * 1024;
 
 export type ParsedPayload =
-  | { ok: true; data: Record<string, unknown> }
-  | { ok: false; error: string };
+  { ok: true; data: Record<string, unknown> } | { ok: false; error: string };
 
 /** Parses the payload text: a JSON object, or the message to show under the field. */
 export function parseEventPayload(text: string): ParsedPayload {
