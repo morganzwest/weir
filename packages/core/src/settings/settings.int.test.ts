@@ -339,8 +339,8 @@ describe('usage roll-up', () => {
       expect.arrayContaining([{ orgId: acme.orgId }, { orgId: other.orgId }]),
     );
 
-    // The events above are stamped with the database clock (now), so count at the real now.
-    const now = new Date();
+    // publish() stamps the events above with the fake clock, so count at that time.
+    const now = clock.now();
     const period = currentUsagePeriod(now, 'Europe/London');
     const [current, previous] = await rollupOrgUsage(acme.orgId, now);
     expect(current).toMatchObject({ period, events: 3, runs: 0, steps: 0, tokens: 0 });
