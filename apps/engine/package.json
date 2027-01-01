@@ -19,7 +19,7 @@
     "tsx": "^4.23.15"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "dependencies": {
     "@weir/core": "workspace:*",

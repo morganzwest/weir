@@ -3,15 +3,15 @@
 #   docker build -f apps/sandbox/Dockerfile -t weir-sandbox .
 # Stages: install the workspace slice with pnpm, bundle with esbuild (workspace packages compiled
 # in), `pnpm deploy --prod` a flat node_modules, compile isolated-vm's native module from source
-# against this exact Node 22, then copy everything onto distroless Node 22 (non-root, no shell).
+# against this exact Node 24, then copy everything onto distroless Node 24 (non-root, no shell).
 #
 # SEC-05 at run time (compose sets these; see infra/compose/docker-compose.yml): read-only root
 # filesystem, non-root user, no capabilities, default seccomp profile, sandbox_net only.
 
-# Build on Debian 12 (bookworm) to match the distroless runtime's glibc: a native module built
-# against a newer glibc would not load there.
-ARG NODE_IMAGE=node:22-bookworm-slim
-ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs22-debian12:nonroot
+# Build on Debian 13 (trixie) to match the distroless runtime's glibc: a native module built
+# against a newer glibc would not load there. Name the release: `node:24-slim` is still Debian 12.
+ARG NODE_IMAGE=node:24-trixie-slim
+ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs24-debian13:nonroot
 
 FROM ${NODE_IMAGE} AS base
 ENV CI=true PNPM_STORE_DIR=/pnpm/store

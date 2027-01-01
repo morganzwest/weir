@@ -5,10 +5,10 @@
 # Run (production: `docker compose run --rm migrate`, see infra/compose/docker-compose.yml):
 #   docker run --rm -e DATABASE_OWNER_URL=postgres://weir_owner:...@host:5432/weir weir-migrate
 # The runner (packages/db/scripts/migrate.ts) is bundled with its npm dependencies by build.mjs,
-# so the runtime image holds one JS file and the reviewed SQL migrations on distroless Node 22.
+# so the runtime image holds one JS file and the reviewed SQL migrations on distroless Node 24.
 
-ARG NODE_IMAGE=node:22-slim
-ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs22-debian12:nonroot
+ARG NODE_IMAGE=node:24-trixie-slim
+ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs24-debian13:nonroot
 
 FROM ${NODE_IMAGE} AS build
 ENV CI=true PNPM_STORE_DIR=/pnpm/store

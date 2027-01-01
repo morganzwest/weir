@@ -82,7 +82,7 @@ first account. Add `-s -- --local` after `sudo sh` to try it without a domain, a
 
 ### Run it from source
 
-You need Node.js 22, pnpm, OpenSSL and Docker with Compose v2.
+You need Node.js 24, pnpm, OpenSSL and Docker with Compose v2.
 
 ```sh
 git clone https://github.com/morganzwest/weir.git && cd weir

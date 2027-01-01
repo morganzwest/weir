@@ -31,7 +31,7 @@ node infra/load/run.mjs down
 ```
 
 Needs Docker (with the `grafana/k6` image; k6 runs on the stack's network and calls `api:3001`,
-so the Docker Desktop port proxy is not in the measurement), pnpm and Node 22 or later. Raw
+so the Docker Desktop port proxy is not in the measurement), pnpm and Node 24 or later. Raw
 results go to `infra/load/.out/*.json` (gitignored).
 
 The evidence queries read Postgres as the bootstrap superuser through `docker compose exec`; all

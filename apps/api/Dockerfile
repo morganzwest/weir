@@ -2,10 +2,10 @@
 # Weir api image (BUILD_PLAN T0.5). Build from the repository root:
 #   docker build -f apps/api/Dockerfile -t weir-api .
 # Stages: install the workspace slice with pnpm, bundle with esbuild (workspace packages compiled
-# in), `pnpm deploy --prod` a flat node_modules, then copy both onto distroless Node 22 (non-root).
+# in), `pnpm deploy --prod` a flat node_modules, then copy both onto distroless Node 24 (non-root).
 
-ARG NODE_IMAGE=node:22-slim
-ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs22-debian12:nonroot
+ARG NODE_IMAGE=node:24-trixie-slim
+ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs24-debian13:nonroot
 
 FROM ${NODE_IMAGE} AS base
 ENV CI=true PNPM_STORE_DIR=/pnpm/store

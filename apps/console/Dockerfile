@@ -2,10 +2,10 @@
 # Weir web console image (BUILD_PLAN T0.5). Build from the repository root:
 #   docker build -f apps/console/Dockerfile -t weir-console .
 # Stages: install the workspace slice with pnpm, `next build` (standalone output, which traces
-# only the files the server needs), then copy the standalone tree onto distroless Node 22 (non-root).
+# only the files the server needs), then copy the standalone tree onto distroless Node 24 (non-root).
 
-ARG NODE_IMAGE=node:22-slim
-ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs22-debian12:nonroot
+ARG NODE_IMAGE=node:24-trixie-slim
+ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs24-debian13:nonroot
 
 FROM ${NODE_IMAGE} AS base
 ENV CI=true PNPM_STORE_DIR=/pnpm/store NEXT_TELEMETRY_DISABLED=1
