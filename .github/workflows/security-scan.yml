@@ -1,0 +1,135 @@
+# Security scan (SEC-11): once a week, the published images of the latest release and the npm
+# dependencies of main are checked again, because new findings appear without any change here. The
+# dependencies are also checked when a push to main changes them.
+#
+# Findings of level high and critical go to Security > Code scanning, which only people with write
+# access can read. This repository is public, so its logs, job summaries and artifacts are too: no
+# step may print findings or upload them as an artifact. For the same reason findings do not fail
+# this workflow. ci.yml is the gate; docs/security/scan-triage.md says what to do with a finding.
+name: Security scan
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  push:
+    branches: [main]
+    paths:
+      - pnpm-lock.yaml
+      - .github/workflows/security-scan.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dependencies:
+    name: npm dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # uploads the findings to code scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Reads the lockfile only, so nothing is installed. pnpm ends with 1 both for findings and for
+      # a failed audit; the next step fails when the file is not an audit report.
+      # Not Trivy: 0.70 reads only the first of the two documents in pnpm-lock.yaml, pnpm itself.
+      - name: Audit
+        run: pnpm audit --json --audit-level high >"$RUNNER_TEMP/audit.json" || true
+
+      - name: Convert the report for code scanning
+        run: node infra/scripts/audit-sarif.mjs "$RUNNER_TEMP/audit.json" "$RUNNER_TEMP/audit.sarif"
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/audit.sarif
+          category: pnpm-audit
+
+  release:
+    name: latest release
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.latest.outputs.version }}
+    steps:
+      - name: Find the latest release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The latest release is not a version such as v1.2.3"
+            exit 1
+          fi
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+  # The images people install, pulled without signing in, as they do it.
+  images:
+    name: release image ${{ matrix.image }} (${{ matrix.arch }})
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # uploads the findings to code scanning
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        # The same list as SELFHOST_IMAGES in release.yml.
+        image: [web, api, engine, sandbox, migrate, embeddings, postgres]
+        arch: [amd64, arm64]
+    env:
+      IMAGE_REGISTRY: ${{ vars.IMAGE_REGISTRY || 'ghcr.io' }}
+      IMAGE_NAMESPACE: ${{ vars.IMAGE_NAMESPACE || github.repository }}
+      # Read by Trivy: which processor's image to take from the multi-platform one.
+      TRIVY_PLATFORM: linux/${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image name
+        id: image
+        env:
+          IMAGE: ${{ matrix.image }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="$VERSION"
+          [[ "$IMAGE" == postgres ]] && tag="16-$VERSION"
+          echo "ref=${IMAGE_REGISTRY,,}/${IMAGE_NAMESPACE,,}/weir-$IMAGE:$tag" | tee -a "$GITHUB_OUTPUT"
+
+      # Unlike ci.yml, this includes findings that have no fix yet.
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ steps.image.outputs.ref }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          limit-severities-for-sarif: "true"
+          format: sarif
+          output: ${{ runner.temp }}/trivy.sarif
+          trivyignores: .github/.trivyignore.yaml
+
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy-release-${{ matrix.image }}-${{ matrix.arch }}
