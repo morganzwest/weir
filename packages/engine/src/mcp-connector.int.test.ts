@@ -2,7 +2,7 @@
 // server: a connection is added and tested, its tools enabled as connector contracts; an agent
 // turn calls `pms.get_availability` through its contract (published as the agent, called with
 // the turn's key, answered from the result) and a flow's mcp step calls `pms.create_hold` with
-// the `runId:nodeId:attempt` key, so a repeated attempt holds once. A tool at or above the
+// the side-effect key, so a repeated attempt holds once. A tool at or above the
 // workspace approval tier needs approval even with its switch off (FR-34, D-170). A turn may call
 // several connector tools before it answers, up to the agent's limit, within its budget (D-267).
 // A retried turn goes on from its stored calls and never repeats one that may have run (ADR 0008).
@@ -557,7 +557,7 @@ describe('MCP connectors (T7.10)', () => {
     expect((await turnRow(job.turnId)).action).toBeNull();
   });
 
-  it('runs an mcp flow step with the runId:nodeId:attempt key, so a repeat holds once', async () => {
+  it('runs an mcp flow step with the side-effect key of the step, so a repeat holds once', async () => {
     const handler = createMcpHandler({ tools });
     const node: FlowNodeOf<'mcp'> = {
       id: 'n4',

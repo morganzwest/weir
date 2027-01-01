@@ -8,6 +8,7 @@ import type { SpanProcessor } from '@opentelemetry/sdk-trace';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
 import { createLogger, type Logger, type LogLevel } from './logger';
 import type { RedactOptions } from './redact';
+import { withShortAddresses } from './short-addresses';
 
 const METER_NAME = 'weir';
 const DEFAULT_METRIC_EXPORT_INTERVAL_MS = 60_000;
@@ -64,7 +65,7 @@ export function initTelemetry(serviceName: string, options: InitTelemetryOptions
     }),
     ...(options.spanProcessors
       ? { spanProcessors: options.spanProcessors }
-      : { traceExporter: new OTLPTraceExporter() }),
+      : { traceExporter: withShortAddresses(new OTLPTraceExporter()) }),
     metricReaders: options.metricReaders ?? [
       new PeriodicExportingMetricReader({
         exporter: new OTLPMetricExporter(),

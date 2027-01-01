@@ -10,6 +10,10 @@
 // it has less than BACKGROUND_VALIDITY_MS left, so these background jobs keep it fresh and flow
 // steps and channel adapters nearly never renew it themselves.
 //
+// A message or ticket the gateway refuses only for its rate limit is not done: reading stops there
+// and says how long to wait, so the next poll or job publishes it, in order. Any other refusal is
+// final and is not published again.
+//
 // D-321: an email HubSpot cut to its newest reply is read whole (a few per read), so the agent gets
 // the newest reply first and the quoted or forwarded email after it, with the email's subject.
 
@@ -24,7 +28,14 @@ import {
   type WorkspaceId,
   withTenant,
 } from '@weir/db';
-import { type GatewayDeps, publish, resolveIdempotencyKey, systemClock } from '@weir/gateway';
+import {
+  blockedError,
+  type GatewayDeps,
+  type PublishResult,
+  publish,
+  resolveIdempotencyKey,
+  systemClock,
+} from '@weir/gateway';
 import {
   channelKindsOf,
   type FetchLike,
@@ -52,6 +63,7 @@ import {
 import {
   Conflict,
   composeEmailMessage,
+  type GatewayCheckName,
   GUEST_MESSAGE_EVENT,
   GUEST_SUBJECT_MAX_CHARS,
   HUBSPOT_TICKET_EVENT,
@@ -61,11 +73,12 @@ import {
   INBOX_KEY_PATTERN,
   INTEGRATION_COPY,
   INTEGRATION_LIMITS,
+  RateLimited,
   readHubspotChannelAccounts,
 } from '@weir/schemas';
 import type { Logger } from '@weir/telemetry';
 import type { Vault } from '@weir/vault';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, gte, not, or, sql } from 'drizzle-orm';
 import { claimConversation } from '../channels/webchat';
 
 const COPY = INTEGRATION_COPY.hubspot;
@@ -222,8 +235,36 @@ const integrationOf = (reader: HubspotReader) => ({
   source: { kind: 'channel', id: reader.connectionId, label: reader.row.name } as const,
 });
 
-/** Idempotency keys of every event of a conversation (the conversation index, any status). */
-async function conversationKeys(
+/** What publishing one thread's messages or one ticket came to. */
+export interface HubspotPublished {
+  /** Events the gateway accepted. */
+  accepted: number;
+  /**
+   * Seconds until the gateway has room again, when its rate limit refused an item: that item and
+   * those after it still wait, so the caller keeps its place and comes back.
+   */
+  retryAfterSeconds?: number;
+}
+
+/** The gateway's wait when its rate limit refused the event; null for every other outcome. */
+function rateLimitWait(result: PublishResult): number | null {
+  if (result.accepted) return null;
+  const error = blockedError(result);
+  return error instanceof RateLimited ? error.retryAfter : null;
+}
+
+const RATE_LIMIT_FAILED = JSON.stringify([
+  { k: 'Rate limit' satisfies GatewayCheckName, ok: false },
+]);
+
+/** An event only the gateway's rate limit blocked: its message or ticket still waits. */
+const rateLimited = sql`(${events.status} = 'blocked' and ${events.checks} @> ${RATE_LIMIT_FAILED}::jsonb)`;
+
+/**
+ * Idempotency keys of a conversation's messages that are done: accepted, or blocked for a lasting
+ * reason (the conversation index).
+ */
+async function settledConversationKeys(
   reader: HubspotReader,
   conversationId: string,
 ): Promise<Set<string>> {
@@ -236,14 +277,22 @@ async function conversationKeys(
           eq(events.workspaceId, reader.workspaceId),
           sql`${events.meta} ? 'conversationId'`,
           sql`${events.meta}->>'conversationId' = ${conversationId}`,
+          not(rateLimited),
         ),
       ),
   );
   return new Set(rows.flatMap((row) => (row.key ? [row.key] : [])));
 }
 
-/** True when an accepted event already carries `key` (tickets have no conversation). */
-async function acceptedKeyExists(reader: HubspotReader, key: string): Promise<boolean> {
+/**
+ * True when the ticket is done: an event with its `key` was accepted, or blocked for a lasting
+ * reason (tickets have no conversation). Blocked events are looked up since the ticket was created.
+ */
+async function ticketSettled(
+  reader: HubspotReader,
+  ticket: HubspotTicket,
+  key: string,
+): Promise<boolean> {
   const [row] = await withTenant(reader.base, (tx) =>
     tx
       .select({ id: events.id })
@@ -251,8 +300,15 @@ async function acceptedKeyExists(reader: HubspotReader, key: string): Promise<bo
       .where(
         and(
           eq(events.workspaceId, reader.workspaceId),
-          eq(events.status, 'accepted'),
           eq(events.idempotencyKey, key),
+          or(
+            eq(events.status, 'accepted'),
+            and(
+              eq(events.status, 'blocked'),
+              gte(events.ts, new Date(ticket.createdAt).toISOString()),
+              not(rateLimited),
+            ),
+          ),
         ),
       )
       .limit(1),
@@ -321,32 +377,33 @@ function subjectOf(message: HubspotMessage, all: readonly HubspotMessage[]): str
 }
 
 /**
- * Publishes the guest messages `fresh` of `thread` (oldest first) that were not published yet.
- * `all` is every message of the thread, for the hand-off rule. Returns how many were published.
+ * Publishes the guest messages `fresh` of `thread` (oldest first) that are not done yet. `all` is
+ * every message of the thread, for the hand-off rule. Stops at the first message the gateway's rate
+ * limit refuses, so a conversation keeps its order.
  */
 export async function publishThreadMessages(
   reader: HubspotReader,
   thread: HubspotThread,
   all: readonly HubspotMessage[],
   fresh: readonly HubspotMessage[],
-): Promise<number> {
+): Promise<HubspotPublished> {
   const { row } = reader;
-  if (fresh.length === 0) return 0;
+  if (fresh.length === 0) return { accepted: 0 };
   // D-218 hand-off: once a person from the team replied, the agent stays out of the thread.
-  if (row.handoff && personReplied(all, row.replyAsActor)) return 0;
+  if (row.handoff && personReplied(all, row.replyAsActor)) return { accepted: 0 };
   const { tenant, principal, source } = integrationOf(reader);
   const conversationId = hubspotConversationId(row.portalId, thread.id);
-  const published = await conversationKeys(reader, conversationId);
+  const settled = await settledConversationKeys(reader, conversationId);
   const inboxKey =
     thread.inboxId && INBOX_KEY_PATTERN.test(hubspotInboxKey(row.portalId, thread.inboxId))
       ? hubspotInboxKey(row.portalId, thread.inboxId)
       : undefined;
   let contact: HubspotContact | null | undefined;
-  let count = 0;
+  let accepted = 0;
   for (const message of fresh) {
     const basis = { kind: 'channel', conversationId, clientMessageId: message.id } as const;
     const key = resolveIdempotencyKey({ source, basis, explicitKey: undefined, replay: false });
-    if (published.has(key ?? '')) continue;
+    if (settled.has(key ?? '')) continue;
     const text = await messageText(reader, thread.id, message);
     // D-239: a photo without words is still a message; the attachments say what was sent.
     if (!text && message.attachments.length === 0) continue;
@@ -359,7 +416,7 @@ export async function publishThreadMessages(
     const email = sender.email ?? contact?.email ?? null;
     const phone = sender.phone ?? contact?.phone ?? null;
     try {
-      await publish(
+      const result = await publish(
         tenant,
         {
           workspaceId: reader.workspaceId,
@@ -389,21 +446,23 @@ export async function publishThreadMessages(
           prepare: claimConversation(reader.workspaceId, conversationId, reader.connectionId),
         },
       );
-      count += 1;
+      const wait = rateLimitWait(result);
+      if (wait !== null) return { accepted, retryAfterSeconds: wait };
+      if (result.accepted) accepted += 1;
     } catch (error) {
       // Another source owns this conversation ID: nothing to answer here.
       if (error instanceof Conflict) continue;
       throw error;
     }
   }
-  return count;
+  return { accepted };
 }
 
-/** Publishes `hubspot.ticket.created` for `ticket` unless it was published. True when published. */
+/** Publishes `hubspot.ticket.created` for `ticket` unless it is done. */
 export async function publishTicket(
   reader: HubspotReader,
   ticket: HubspotTicket,
-): Promise<boolean> {
+): Promise<HubspotPublished> {
   const { row } = reader;
   const { tenant, principal, source } = integrationOf(reader);
   const basis = {
@@ -412,8 +471,8 @@ export async function publishTicket(
     clientMessageId: 'created',
   } as const;
   const key = resolveIdempotencyKey({ source, basis, explicitKey: undefined, replay: false });
-  if (key && (await acceptedKeyExists(reader, key))) return false;
-  await publish(
+  if (key && (await ticketSettled(reader, ticket, key))) return { accepted: 0 };
+  const result = await publish(
     tenant,
     {
       workspaceId: reader.workspaceId,
@@ -432,7 +491,9 @@ export async function publishTicket(
     },
     { ...reader.deps.gateway, clock: reader.clock },
   );
-  return true;
+  const wait = rateLimitWait(result);
+  if (wait !== null) return { accepted: 0, retryAfterSeconds: wait };
+  return { accepted: result.accepted ? 1 : 0 };
 }
 
 /**

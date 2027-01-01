@@ -28,6 +28,7 @@ const claims = (over: Partial<CapabilityClaims> = {}): CapabilityClaims => ({
   runId: 'run_1',
   nodeId: 'n3',
   attempt: 1,
+  idempotencyKey: 'run_1:n3:1',
   connectionIds: ['con_pms'],
   expiresAt: clock.nowMs() + 15_000,
   ...over,
@@ -85,7 +86,7 @@ async function post(token: string | null, payload: unknown = body(), init: Reque
 }
 
 describe('capability callback (SPEC §7.5, D-108)', () => {
-  it("calls the granted connection with the attempt's idempotency key", async () => {
+  it("calls the granted connection with the step's idempotency key", async () => {
     const res = await post(keys.mint(claims()));
     expect(res).toEqual({ status: 200, json: { status: 200, headers: {}, body: { unit: '4B' } } });
     expect(calls).toHaveLength(1);
@@ -110,7 +111,10 @@ describe('capability callback (SPEC §7.5, D-108)', () => {
         body({ request: { method: 'POST', path: '/refunds', body: { a: 1 } } }) as never,
       ),
     ).not.toBe(a);
-    expect(callIdempotencyKey(claims({ attempt: 2 }), body() as never)).not.toBe(a);
+    // An automatic retry keeps the key; a manual one starts a new series (ADR 0007).
+    expect(callIdempotencyKey(claims({ attempt: 2 }), body() as never)).toBe(a);
+    const manual = claims({ attempt: 2, idempotencyKey: 'run_1:n3:2' });
+    expect(callIdempotencyKey(manual, body() as never)).not.toBe(a);
   });
 
   it('refuses missing, forged and expired tokens alike, before reading the body', async () => {

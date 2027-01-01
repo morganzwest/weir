@@ -1,7 +1,8 @@
 // SAML configuration validation (T7.3, D-158): metadata parsing, certificate checks, the SP
-// identity and attribute mapping. The protocol itself is covered against Keycloak in
-// sso.int.test.ts.
+// identity and attribute mapping, and the audience and expiry of a response. The rest of the protocol
+// is covered against Keycloak in sso.int.test.ts.
 
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Profile } from '@node-saml/node-saml';
 import { DEFAULT_SSO_ATTRIBUTE_MAP, SSO_COPY } from '@weir/schemas';
@@ -12,15 +13,18 @@ import {
   normaliseCertificate,
   parseIdpMetadata,
   SamlConfigError,
+  type SamlRequestCache,
   SamlResponseError,
   serviceProvider,
   spMetadataXml,
+  validateResponse,
 } from './saml';
 
 const fixture = (name: string) =>
   readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const VALID = fixture('idp-signing.pem');
 const EXPIRED = fixture('idp-expired.pem');
+const DS_NS = 'http://www.w3.org/2000/09/xmldsig#';
 const body = (pem: string) => pem.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, '');
 
 function metadata(certs: string[], extra = ''): string {
@@ -122,5 +126,103 @@ describe('identityFromProfile', () => {
     });
     expect(identityFromProfile(profile({ nameID: 'cy@x.test' }), map).name).toBe('cy');
     expect(() => identityFromProfile(profile({}), map)).toThrow(SamlResponseError);
+  });
+});
+
+describe('validateResponse', () => {
+  const MINUTE = 60_000;
+  const IDP = 'https://idp.example/';
+  const REQUEST_ID = '_request';
+  const EXC_C14N = 'http://www.w3.org/2001/10/xml-exc-c14n#';
+  const sp = serviceProvider('https://app.example.com', 'org_01');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+
+  /**
+   * A response with a signed assertion. The XML is written in its canonical form (no self-closing
+   * tags, attributes in order), so it can be hashed and signed as it stands.
+   */
+  function response({ audience = sp.entityId, expiresInMs = 5 * MINUTE } = {}) {
+    const issued = at(-4 * MINUTE);
+    const expires = at(expiresInMs);
+    const start = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assertion" IssueInstant="${issued}" Version="2.0"><saml:Issuer>${IDP}</saml:Issuer>`;
+    const end =
+      '<saml:Subject><saml:NameID>ada@acme.test</saml:NameID>' +
+      '<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">' +
+      `<saml:SubjectConfirmationData InResponseTo="${REQUEST_ID}" NotOnOrAfter="${expires}" Recipient="${sp.acsUrl}"></saml:SubjectConfirmationData>` +
+      '</saml:SubjectConfirmation></saml:Subject>' +
+      `<saml:Conditions NotBefore="${issued}" NotOnOrAfter="${expires}"><saml:AudienceRestriction>` +
+      `<saml:Audience>${audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions></saml:Assertion>`;
+    const digest = createHash('sha256')
+      .update(start + end)
+      .digest('base64');
+    const signedInfo =
+      `<ds:SignedInfo xmlns:ds="${DS_NS}"><ds:CanonicalizationMethod Algorithm="${EXC_C14N}"></ds:CanonicalizationMethod>` +
+      '<ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"></ds:SignatureMethod>' +
+      `<ds:Reference URI="#_assertion"><ds:Transforms><ds:Transform Algorithm="${DS_NS}enveloped-signature"></ds:Transform>` +
+      `<ds:Transform Algorithm="${EXC_C14N}"></ds:Transform></ds:Transforms>` +
+      '<ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></ds:DigestMethod>' +
+      `<ds:DigestValue>${digest}</ds:DigestValue></ds:Reference></ds:SignedInfo>`;
+    const signature = sign('sha256', Buffer.from(signedInfo), privateKey).toString('base64');
+    const xml =
+      `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_response" InResponseTo="${REQUEST_ID}" IssueInstant="${issued}" Version="2.0">` +
+      '<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>' +
+      `${start}<ds:Signature xmlns:ds="${DS_NS}">${signedInfo}<ds:SignatureValue>${signature}</ds:SignatureValue></ds:Signature>${end}</samlp:Response>`;
+    return { SAMLResponse: Buffer.from(xml).toString('base64') };
+  }
+
+  /** A cache in which our request is still waiting for its response. */
+  function requestCache(): SamlRequestCache {
+    const values = new Map([[REQUEST_ID, at(-4 * MINUTE)]]);
+    const take = (key: string) => {
+      const value = values.get(key) ?? null;
+      values.delete(key);
+      return value;
+    };
+    return {
+      saveAsync: async (key, value) => {
+        values.set(key, value);
+        return { value, createdAt: Date.now() };
+      },
+      getAsync: async (key) => values.get(key) ?? null,
+      removeAsync: async (key) => (key === null ? null : take(key)),
+      consumeAsync: async (key) => take(key),
+      saveIfAbsentAsync: async (key, value) => {
+        if (values.has(key)) return false;
+        values.set(key, value);
+        return true;
+      },
+    };
+  }
+
+  const validate = (fields?: Parameters<typeof response>[0]) =>
+    validateResponse(
+      {
+        orgId: 'org_01',
+        idpEntityId: IDP,
+        idpSsoUrl: 'https://idp.example/saml2',
+        idpCertificates: [publicKey.export({ type: 'spki', format: 'pem' }).toString()],
+      },
+      sp,
+      requestCache(),
+      response(fields),
+    );
+
+  it('accepts a signed response for this organisation that is still valid', async () => {
+    await expect(validate()).resolves.toMatchObject({ nameID: 'ada@acme.test' });
+  });
+
+  it('refuses a response for another audience', async () => {
+    const audience = serviceProvider('https://app.example.com', 'org_02').entityId;
+    await expect(validate({ audience })).rejects.toMatchObject({ reason: 'invalid_response' });
+  });
+
+  it('refuses an expired response, allowing two minutes for clock differences', async () => {
+    await expect(validate({ expiresInMs: -MINUTE })).resolves.toMatchObject({
+      nameID: 'ada@acme.test',
+    });
+    await expect(validate({ expiresInMs: -3 * MINUTE })).rejects.toMatchObject({
+      reason: 'invalid_response',
+    });
   });
 });

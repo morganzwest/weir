@@ -107,7 +107,8 @@ The installer writes a random 256-bit `WEIR_SETUP_TOKEN`, passes it to the conso
 stranger who finds a new server could. The console owns the page and decides when the token is spent
 (ADR 0004). `weirctl setup-link` shows the link again until an organisation exists.
 
-The token is in a URL, so it could end up in an access log. Caddy's log drops query strings.
+The token is in a URL, so it could end up in an access log. Caddy's logs leave out query strings,
+headers and the last part of invitation links.
 
 ## 6. Backups
 

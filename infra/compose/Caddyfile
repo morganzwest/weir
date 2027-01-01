@@ -17,6 +17,20 @@
 	# Admin API stays on localhost inside the container (used by `caddy reload`).
 	admin localhost:2019
 	# No trusted_proxies: Caddy is the first hop, so it overwrites client-sent X-Forwarded-* headers.
+	# The default logger writes Caddy's own messages, errors and every access log line (access_log
+	# below). A line has the client address, method, host, path, status, size and duration. It leaves
+	# out headers, query strings and the last part of invitation links.
+	# packages/config/src/caddy-logs.test.ts checks this.
+	log {
+		output stdout
+		format filter {
+			request>uri regexp \?.* ?REDACTED
+			request>uri regexp /invite/[^/?]+ /invite/REDACTED
+			request>headers delete
+			resp_headers delete
+			wrap json
+		}
+	}
 }
 
 (security_headers) {
@@ -35,11 +49,8 @@
 }
 
 (access_log) {
-	# Caddy omits Authorization and Cookie values from access logs by default.
-	log {
-		output stdout
-		format json
-	}
+	# No options of its own, so lines go through the default logger's filter (global options).
+	log
 }
 
 (api_upstream) {

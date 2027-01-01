@@ -361,7 +361,7 @@ BEGIN
   on failure: attempt+1, retrying with backoff (enqueue advance startAfter) or failed + finish
 COMMIT
 ```
-Side-effecting nodes pass an idempotency key `run.id + ':' + node.id + ':' + attempt` to connectors so a crash between execution and checkpoint cannot double-charge (connectors must honour it or document their limitation).
+Side-effecting nodes pass an idempotency key `run.id + ':' + node.id + ':' + firstAttempt` to connectors so that neither a crash between execution and checkpoint nor an automatic retry can double-charge (connectors must honour it or document their limitation). `firstAttempt` is the first attempt of the current series: automatic retries keep the key, and "Retry from failed step" starts a new series with a new key (ADR 0007).
 
 ### 7.4 Model provider adapter
 

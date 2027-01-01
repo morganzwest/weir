@@ -151,6 +151,12 @@ export const hubspotSyncJobSchema = z
   });
 export type HubspotSyncJob = z.infer<typeof hubspotSyncJobSchema>;
 
+/** One queued `hubspot.sync` job per thread or ticket of a connection (D-238). */
+export const hubspotSyncSingletonKey = (job: HubspotSyncJob): string =>
+  job.threadId
+    ? `${job.connectionId}:thread:${job.threadId}`
+    : `${job.connectionId}:ticket:${job.ticketId}`;
+
 /** `notification.teams` payload: one card for one Teams target (D-219). */
 export const notificationTeamsJobSchema = z.strictObject({
   orgId: typeIdString('org'),

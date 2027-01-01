@@ -1,6 +1,6 @@
 // Record connectors (SPEC §6.3 record, §7.3, D-17, D-106): the systems a record step reads and
-// writes. Every operation receives the side-effect key `runId:nodeId:attempt`; a connector must
-// honour it (a repeat with the same key has no further effect and answers as the first call did)
+// writes. Every operation receives the side-effect key `runId:nodeId:firstAttempt`; a connector
+// must honour it (a repeat with the same key has no further effect and answers as the first call did)
 // or document why it cannot.
 
 import type { OrgId, WorkspaceId } from '@weir/db';
@@ -20,7 +20,7 @@ export interface ConnectorRequest {
   key: string;
   /** Rendered `fields` (JSON values) for create and update; `{}` otherwise. */
   fields: Readonly<Record<string, unknown>>;
-  /** `runId:nodeId:attempt` (SPEC §7.3). */
+  /** `runId:nodeId:firstAttempt` (SPEC §7.3). */
   idempotencyKey: string;
   /** The run is a test run (FR-67). */
   test: boolean;

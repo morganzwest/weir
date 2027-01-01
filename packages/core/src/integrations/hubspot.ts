@@ -743,6 +743,8 @@ export interface HubspotPollResult {
   tickets: number;
   /** D-238: webhooks are on, so the next poll can wait longer. */
   webhooks?: boolean;
+  /** The gateway's rate limit stopped this poll: poll again after this many seconds. */
+  retryAfterSeconds?: number;
 }
 
 /**
@@ -780,7 +782,8 @@ const OVERLAP_MS = 60_000;
 /**
  * Reads one connection's new guest messages and tickets and publishes them. On any failure the
  * cursors stay where they were, so nothing is skipped; messages and tickets already published are
- * recognised by their idempotency keys and not published again.
+ * recognised by their idempotency keys and not published again. The gateway's rate limit ends the
+ * poll at the first item it refuses, and that item's cursor stays where it was too.
  */
 export async function pollHubspotConnection(
   target: HubspotPollTargetRef,
@@ -801,6 +804,7 @@ export async function pollHubspotConnection(
       let newestTicket = ticketsAfter.getTime();
       let messages = 0;
       let tickets = 0;
+      let retryAfterSeconds: number | undefined;
 
       try {
         // D-237: the channel accounts, at most hourly, so new SMS or WhatsApp numbers are known.
@@ -820,13 +824,27 @@ export async function pollHubspotConnection(
           for (const message of fresh) {
             newestMessage = Math.max(newestMessage, Date.parse(message.createdAt));
           }
-          messages += await publishThreadMessages(reader, thread, all, fresh);
+          const published = await publishThreadMessages(reader, thread, all, fresh);
+          messages += published.accepted;
+          retryAfterSeconds = published.retryAfterSeconds;
+          if (retryAfterSeconds !== undefined) {
+            // Threads not read yet may hold messages older than this one, so the cursor stays.
+            newestMessage = messagesAfter.getTime();
+            break;
+          }
         }
 
-        if (row.tickets) {
+        // Tickets share the connection's rate limit, so they wait as well.
+        if (row.tickets && retryAfterSeconds === undefined) {
           for (const ticket of await listNewTickets(token, ticketsAfter, options)) {
             newestTicket = Math.max(newestTicket, Date.parse(ticket.createdAt));
-            if (await publishTicket(reader, ticket)) tickets += 1;
+            const published = await publishTicket(reader, ticket);
+            tickets += published.accepted;
+            retryAfterSeconds = published.retryAfterSeconds;
+            if (retryAfterSeconds !== undefined) {
+              newestTicket = ticketsAfter.getTime();
+              break;
+            }
           }
         }
       } catch (error) {
@@ -854,7 +872,13 @@ export async function pollHubspotConnection(
           })
           .where(eq(hubspotConnections.id, connectionId)),
       );
-      return { status: 'active', messages, tickets, ...webhooksOf(row, clock.now()) };
+      return {
+        status: 'active',
+        messages,
+        tickets,
+        ...webhooksOf(row, clock.now()),
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      };
     },
   );
 }

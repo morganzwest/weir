@@ -10,6 +10,7 @@ const claims: CapabilityClaims = {
   runId: 'run_1',
   nodeId: 'n3',
   attempt: 2,
+  idempotencyKey: 'run_1:n3:1',
   connectionIds: ['con_pms'],
   expiresAt: NOW + 20_000,
 };

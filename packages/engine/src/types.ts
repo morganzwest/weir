@@ -181,7 +181,10 @@ export type RunPublisher = (input: Omit<PublishInput, 'workspaceId'>) => Promise
 export interface StepDeps {
   clock: Clock;
   random: Random;
-  /** `runId:nodeId:attempt` (SPEC §7.3): pass it to every connector and side effect. */
+  /**
+   * `runId:nodeId:firstAttempt` (SPEC §7.3, ADR 0007): the same for every automatic retry. Pass it
+   * to every connector and side effect.
+   */
   idempotencyKey: string;
   attempt: number;
   /** Aborted when the step runs out of time; handlers should stop and return. */

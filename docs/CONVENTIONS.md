@@ -87,7 +87,7 @@ Every package may also use `@weir/config` (tooling) and, in test files only, `@w
 
 - A step handler is a pure function of `(node, runContext, deps)` returning `StepOutcome = { kind: 'completed', output } | { kind: 'waiting', reason } | { kind: 'failed', error, retryable }`.
 - Handlers never write to the DB directly; the advancer persists outcomes. This keeps memoisation correct.
-- Side-effecting handlers receive `idempotencyKey = runId:nodeId:attempt` and must pass it to the connector.
+- Side-effecting handlers receive `idempotencyKey = runId:nodeId:firstAttempt` and must pass it to the connector. Automatic retries share it; a manual retry gets a new one (ADR 0007).
 - Every handler is wrapped in an OTel span `step <type>` with attributes `weir.run_id`, `weir.step_id`, `weir.node_type`, `weir.attempt`.
 - Time is injected (`deps.clock`) so tests can fast-forward. No `Date.now()` in engine code.
 - Randomness is injected (`deps.random`) for jitter.
