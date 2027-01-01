@@ -736,6 +736,7 @@ export {
 } from './flow-path';
 export {
   FINAL_STEP_STATUSES,
+  STEP_CONFLICT_COPY,
   STEP_LIMITS,
   STEP_LOG_LEVELS,
   STEP_STATUSES,

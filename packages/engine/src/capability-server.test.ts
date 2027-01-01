@@ -117,6 +117,20 @@ describe('capability callback (SPEC §7.5, D-108)', () => {
     expect(callIdempotencyKey(manual, body() as never)).not.toBe(a);
   });
 
+  it('answers a call that runs out of time with 504, and a retry sends the same key', async () => {
+    answer = (call) =>
+      new Promise((_resolve, reject) => {
+        call.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+    const late = await post(keys.mint(claims({ expiresAt: clock.nowMs() + 50 })));
+    expect(late).toMatchObject({ status: 504, json: { detail: CAPABILITY_COPY.timedOut } });
+    // The service may have done the work, so the next attempt must be recognised as a repeat.
+    answer = async () => ({ status: 200, headers: {}, body: {} });
+    expect((await post(keys.mint(claims({ attempt: 2 })))).status).toBe(200);
+    expect(calls.map((c) => c.attempt)).toEqual([1, 2]);
+    expect(calls[1]?.idempotencyKey).toBe(calls[0]?.idempotencyKey);
+  });
+
   it('refuses missing, forged and expired tokens alike, before reading the body', async () => {
     const forged = createCapabilityKeys('another-capability-secret-0123456789').mint(claims());
     const expired = keys.mint(claims({ expiresAt: clock.nowMs() - 1 }));

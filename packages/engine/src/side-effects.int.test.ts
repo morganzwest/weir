@@ -13,12 +13,14 @@ import {
   conversationMessages,
   newId,
   runMigrations,
+  runs,
+  steps as stepRows,
   withTenant,
 } from '@weir/db';
-import { connectionSecretPurpose } from '@weir/schemas';
+import { connectionSecretPurpose, QUEUE_NAMES, STEP_CONFLICT_COPY } from '@weir/schemas';
 import { createFakeClock, startPostgres, type TestPostgres } from '@weir/testing';
 import { createVault, localKekProvider, type Vault, VaultError } from '@weir/vault';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createWebchatAdapter } from './channels';
 import { CONNECTION_COPY, ConnectionError, storedConnections } from './connection-store';
@@ -257,6 +259,105 @@ describe('side-effect key contract (SPEC §7.3)', () => {
     expect(step?.output).toMatchObject({ status: 201, body: { id: 're_1' } });
     // Nothing the run stored contains the credential.
     expect(JSON.stringify(step)).not.toContain('sk_live_secret');
+  });
+
+  describe('a 409 to a repeated key (ADR 0007)', () => {
+    /** Runs one HTTP step whose attempts meet `answers` in turn: a status, or a lost request. */
+    async function refundRun(answers: (number | HttpTransportError)[], retries: number) {
+      const t = await makeTenant();
+      await publishFlow(
+        t,
+        linearFlow(
+          [
+            {
+              id: 'n5',
+              name: 'Issue refund',
+              type: 'http',
+              cfg: { method: 'POST', url: 'https://api.payments.example/v1/refunds' },
+            },
+          ],
+          { retries },
+        ),
+      );
+      const keys: (string | undefined)[] = [];
+      const transport: HttpTransport = {
+        async send(request) {
+          const answer = answers[keys.length];
+          keys.push(request.headers['Idempotency-Key']);
+          if (answer === undefined) throw new Error('unexpected request');
+          if (typeof answer !== 'number') throw answer;
+          return { status: answer, headers: {}, body: '' };
+        },
+      };
+      const [runId] = await trigger(t, clock, queue, {});
+      if (!runId) throw new Error('no run');
+      const http = createHttpHandler({ connections: storedConnections(vault), transport });
+      const work = () => drain(queue, clock, deps({ http }), { untilIdle: true });
+      await work();
+      const result = async () => ({
+        run: await runOf(t, runId),
+        step: (await stepsOf(t, runId))[0],
+      });
+      return { t, runId, keys, work, result };
+    }
+    const timedOut = () =>
+      new HttpTransportError('timeout', 'No answer in time.', { maybeApplied: true });
+    const notFound = () => new HttpTransportError('dns', 'The host could not be found.');
+
+    it('is retried after a timeout, also when an attempt in between never got there', async () => {
+      const { runId, keys, result } = await refundRun([timedOut(), 409, notFound(), 409, 201], 4);
+      const { run, step } = await result();
+      expect(run.status).toBe('completed');
+      expect(step).toMatchObject({ status: 'completed', attempt: 5, output: { status: 201 } });
+      expect(new Set(keys)).toEqual(new Set([`${runId}:n5:1`]));
+    });
+
+    it.each([
+      ['a first attempt', [409], 1],
+      ['an attempt that never reached the service', [notFound(), 409], 2],
+    ])('is final after %s', async (_name, answers, attempt) => {
+      const { result } = await refundRun(answers, 3);
+      const { run, step } = await result();
+      expect(run.status).toBe('failed');
+      expect(step).toMatchObject({ status: 'failed', attempt, error: HTTP_COPY.refused(409) });
+    });
+
+    it("stops at the step's limit, and a manual retry starts over with a new key", async () => {
+      const { t, runId, keys, work, result } = await refundRun([503, 409, 409, 409], 2);
+      const failed = await result();
+      expect(failed.run).toMatchObject({
+        status: 'failed',
+        error: `Issue refund: ${STEP_CONFLICT_COPY}`,
+      });
+      expect(failed.step).toMatchObject({ status: 'failed', attempt: 3 });
+
+      // What "Retry from failed step" (packages/core retryRun, FR-75) leaves behind.
+      await withTenant(t.ctx, async (tx) => {
+        await tx
+          .update(stepRows)
+          .set({
+            status: 'retrying',
+            firstAttempt: 4,
+            resumeAt: clock.now().toISOString(),
+            endedAt: null,
+          })
+          .where(and(eq(stepRows.runId, runId), eq(stepRows.nodeId, 'n5')));
+        await tx
+          .update(runs)
+          .set({ status: 'queued', error: null, endedAt: null })
+          .where(eq(runs.id, runId));
+      });
+      await queue.send(null, QUEUE_NAMES.runStart, { runId }, { singletonKey: runId });
+      await work();
+
+      // No earlier attempt sent this key, so the 409 is a real conflict.
+      expect(keys).toEqual([`${runId}:n5:1`, `${runId}:n5:1`, `${runId}:n5:1`, `${runId}:n5:4`]);
+      expect((await result()).step).toMatchObject({
+        status: 'failed',
+        attempt: 4,
+        error: HTTP_COPY.refused(409),
+      });
+    });
   });
 
   it.each([

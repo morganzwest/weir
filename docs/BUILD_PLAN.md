@@ -204,7 +204,7 @@ export async function advance(runId: RunId, deps: EngineDeps): Promise<void> {
   });
   if (!plan) return;
   const outcome = await deps.tracer.span(`step ${plan.node.type}`, attrs(plan), () =>
-    handlers[plan.node.type](plan.node, buildRunContext(plan), { ...deps, idempotencyKey: `${plan.run.id}:${plan.node.id}:${plan.step.attempt}` }));
+    handlers[plan.node.type](plan.node, buildRunContext(plan), { ...deps, idempotencyKey: `${plan.run.id}:${plan.node.id}:${plan.step.firstAttempt}` }));
   await deps.db.withTenant(plan.ctx, async (tx) => {
     const run = await deps.runs.lockForUpdate(tx, runId);
     if (run.status !== 'running') return;                       // cancelled meanwhile

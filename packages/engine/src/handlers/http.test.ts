@@ -1,5 +1,5 @@
 import type { ConnectionId } from '@weir/db';
-import type { HttpConfig } from '@weir/schemas';
+import { type HttpConfig, STEP_CONFLICT_COPY } from '@weir/schemas';
 import { describe, expect, it } from 'vitest';
 import {
   CONNECTION_COPY,
@@ -335,6 +335,52 @@ describe('http step handler (SPEC §6.3 http, D-106)', () => {
       stepDeps(),
     );
     expect(outcome).toMatchObject({ kind: 'failed', error, retryable });
+  });
+
+  it.each([
+    [false, { error: HTTP_COPY.refused(409), retryable: false }],
+    [true, { error: STEP_CONFLICT_COPY, retryable: true }],
+  ])(
+    'retries a 409 only when an earlier attempt may have reached the service (%s, ADR 0007)',
+    async (earlierMaybeApplied, expected) => {
+      const { transport } = fakeTransport({ status: 409 });
+      const outcome = await createHttpHandler({
+        connections: fakeConnections().resolver,
+        transport,
+      }).run(refund(), stepContext({ data: { amount: 1 } }), {
+        ...stepDeps(),
+        earlierMaybeApplied,
+      });
+      // The 409 itself is no sign that this attempt's request is being worked on.
+      expect(outcome).toMatchObject({ kind: 'failed', maybeApplied: false, ...expected });
+    },
+  );
+
+  it.each([
+    [500, true],
+    [504, true],
+    [408, true],
+    [425, false],
+    [429, false],
+    [400, false],
+  ])('says whether the service may have done the work after %i: %s', async (status, maybe) => {
+    const { transport } = fakeTransport({ status });
+    const outcome = await createHttpHandler({
+      connections: fakeConnections().resolver,
+      transport,
+    }).run(refund(), stepContext({ data: { amount: 1 } }), stepDeps());
+    expect(outcome).toMatchObject({ kind: 'failed', maybeApplied: maybe });
+  });
+
+  it.each([true, false])('passes on whether a lost request was sent (%s)', async (maybeApplied) => {
+    const { transport } = fakeTransport(async () => {
+      throw new HttpTransportError('timeout', 'No answer in time.', { maybeApplied });
+    });
+    const outcome = await createHttpHandler({
+      connections: fakeConnections().resolver,
+      transport,
+    }).run(refund(), stepContext({ data: { amount: 1 } }), stepDeps());
+    expect(outcome).toMatchObject({ kind: 'failed', retryable: true, maybeApplied });
   });
 
   it('maps transport failures: blocked addresses and huge answers are final, the rest retry', async () => {

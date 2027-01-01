@@ -900,8 +900,10 @@ async function plan(runId: RunId, deps: EngineDeps): Promise<Planned> {
         [{ level: 'warn', msg: `Attempt ${existing.attempt} restarted after an interruption` }],
         now,
       );
-      await updateStep(tx, existing.id, { leaseUntil, logs });
-      step = { ...existing, leaseUntil, logs };
+      // The worker may have died after sending its request (ADR 0007).
+      const maybeAppliedAttempt = existing.attempt;
+      await updateStep(tx, existing.id, { leaseUntil, logs, maybeAppliedAttempt });
+      step = { ...existing, leaseUntil, logs, maybeAppliedAttempt };
       fresh = false;
     }
     if (node.type === 'agent' && fresh) {
@@ -965,6 +967,7 @@ async function execute(planned: Plan, deps: EngineDeps): Promise<StepOutcome> {
             kind: 'failed',
             error: RUN_COPY.stepTimedOut(Math.round(timeoutMs / 1000)),
             retryable: true,
+            maybeApplied: true,
           });
         }, timeoutMs);
         timer.unref?.();
@@ -978,6 +981,8 @@ async function execute(planned: Plan, deps: EngineDeps): Promise<StepOutcome> {
         ...(deps.logger ? { logger: deps.logger } : {}),
         publish: runPublisher(planned.tenant, run.workspaceId, deps),
         lastAttempt,
+        // Attempts before `firstAttempt` sent another key, so they do not count (ADR 0007).
+        earlierMaybeApplied: (step.maybeAppliedAttempt ?? 0) >= step.firstAttempt,
       };
       const started = performance.now();
       try {
@@ -987,7 +992,12 @@ async function execute(planned: Plan, deps: EngineDeps): Promise<StepOutcome> {
               { err: error, runId: run.id, nodeType: node.type },
               'step handler threw',
             );
-            return { kind: 'failed', error: RUN_COPY.unexpected, retryable: true };
+            return {
+              kind: 'failed',
+              error: RUN_COPY.unexpected,
+              retryable: true,
+              maybeApplied: true,
+            };
           }),
           timedOut,
         ]);
@@ -1046,6 +1056,8 @@ async function retryOrFail(
       error,
       leaseUntil: null,
       resumeAt: retryAt.toISOString(),
+      // Kept until the series ends: later attempts that never reach the service do not clear it.
+      ...(outcome.maybeApplied ? { maybeAppliedAttempt: step.attempt } : {}),
       ...(outcome.input !== undefined ? { input: outcome.input } : {}),
       logs: appendLogs(
         logs,

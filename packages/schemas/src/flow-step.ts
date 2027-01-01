@@ -114,3 +114,10 @@ export type StepRecord = z.infer<typeof stepRecordSchema>;
  */
 export const stepIdempotencyKey = (runId: string, nodeId: string, firstAttempt: number): string =>
   `${runId}:${nodeId}:${firstAttempt}`;
+
+/**
+ * Error of an attempt that got 409 after an earlier one with the same key may have reached the
+ * service (ADR 0007). It is retried, and fails the step after the last attempt.
+ */
+export const STEP_CONFLICT_COPY =
+  'The service answered 409: an earlier attempt of this step may still be in progress or already done. Check the service for its result.';
