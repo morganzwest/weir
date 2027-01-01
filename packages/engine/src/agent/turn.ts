@@ -1981,6 +1981,34 @@ async function deliver(
 
 const SUMMARY_TITLES_MAX = 160;
 
+/** Why a turn was skipped, as the ledger words it. */
+const SKIPPED_BECAUSE: ReadonlyMap<string, string> = new Map([
+  [AGENT_TURN_COPY.reasons.deleted, 'agent deleted'],
+  [AGENT_TURN_COPY.reasons.paused, 'agent paused'],
+  [AGENT_TURN_COPY.reasons.noReply, 'no reply needed'],
+  [AGENT_TURN_COPY.reasons.engineOff, 'engine switched off'],
+  [AGENT_TURN_COPY.reasons.engineNeedsKey, 'engine has no API key'],
+]);
+
+/**
+ * The ledger line for a skipped turn. Ledger entries cannot be corrected, so a reason that is not
+ * listed above is left out: it is never guessed, and never copied, as it could hold personal data.
+ */
+function skippedSummary(
+  agentName: string,
+  reason: string | null,
+  toolCalls: readonly AgentTurnToolCall[],
+): string {
+  // ADR 0008: a retried turn may be skipped after an earlier attempt called tools.
+  const called = toolCalls.filter((c) => c.code !== 'not_called').map((c) => c.contract);
+  const what =
+    called.length > 0
+      ? `stopped a turn after calling ${cutText(called.join(', then '), SUMMARY_TITLES_MAX)}`
+      : 'skipped a turn';
+  const because = reason === null ? undefined : SKIPPED_BECAUSE.get(reason);
+  return `${agentName} ${what}${because ? `: ${because}` : ''}`;
+}
+
 /** The ledger line for a settled turn (D-95: no person, no words of the guest). */
 export function turnSummary(
   agentName: string,
@@ -1992,7 +2020,8 @@ export function turnSummary(
   const rule = readJevMatch(turn.jevMatch);
   if (rule) return jevTurnSummary(agentName, turn, rule);
   // D-267: several tool calls are named in order.
-  const called = readTurnToolCalls(turn.toolCalls).map((c) => c.contract);
+  const toolCalls = readTurnToolCalls(turn.toolCalls);
+  const called = toolCalls.map((c) => c.contract);
   const calledText = cutText(called.join(', then '), SUMMARY_TITLES_MAX);
   const titles = [
     ...new Set(
@@ -2017,7 +2046,7 @@ export function turnSummary(
     case 'over_budget':
       return `${agentName} reached its daily budget and sent the fallback reply`;
     case 'skipped':
-      return `${agentName} skipped a turn: ${turn.reason === AGENT_TURN_COPY.reasons.deleted ? 'agent deleted' : 'agent paused'}`;
+      return skippedSummary(agentName, turn.reason, toolCalls);
     default:
       return `${agentName} could not reply`;
   }

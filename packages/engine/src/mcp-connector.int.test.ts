@@ -185,8 +185,11 @@ async function guestTurn(conversationId: string, message: string): Promise<Agent
   return job;
 }
 
-const setAgent = (patch: { maxToolCalls?: number; dailyBudgetPence?: number }) =>
-  withTenant(tenant, (tx) => tx.update(agents).set(patch).where(eq(agents.id, guestAgent)));
+const setAgent = (patch: {
+  maxToolCalls?: number;
+  dailyBudgetPence?: number;
+  status?: 'active' | 'paused';
+}) => withTenant(tenant, (tx) => tx.update(agents).set(patch).where(eq(agents.id, guestAgent)));
 
 const turnRow = async (turnId: string) => {
   const [row] = await withTenant(tenant, (tx) =>
@@ -1114,6 +1117,23 @@ describe('a retried turn and its tool calls (ADR 0008)', () => {
       reason: AGENT_TURN_COPY.reasons.resultUnknown(TOOL),
       reply: AGENT_TURN_COPY.toolFailedReply,
     });
+  });
+
+  it('says in the ledger that a turn called a tool before its agent was paused', async () => {
+    const providers = scriptedProviders([toolCallReply(TOOL, FIRST), overloaded]);
+    const deps = turnDeps(providers);
+    const job = await guestTurn('conv-retry-paused', 'Is Hoxton free?');
+    await expect(attempt(job, deps)).rejects.toMatchObject({ kind: 'overloaded' });
+    await setAgent({ status: 'paused' });
+    try {
+      expect(await attempt(job, deps)).toMatchObject({ action: 'skipped', delivered: false });
+    } finally {
+      await setAgent({ status: 'active' });
+    }
+    expect(callsOf(job)).toHaveLength(1);
+    expect((await ledgerOfTurn('agent.turn', job.turnId)).map((l) => l.summary)).toEqual([
+      `Guest Experience stopped a turn after calling ${TOOL}: agent paused`,
+    ]);
   });
 
   it('calls a tool again that the first call never reached, safe to repeat or not', async () => {
