@@ -91,6 +91,45 @@ describe.each([
   });
 });
 
+describe('a call answered with a JSON-RPC error', () => {
+  const answering = (code: number | undefined): McpTransport => ({
+    async send(request) {
+      const { id, method } = JSON.parse(request.body ?? '{}') as { id?: number; method?: string };
+      if (id === undefined) return { status: 202, headers: {}, body: '' };
+      const answer =
+        method === 'initialize'
+          ? {
+              result: {
+                protocolVersion: '2025-06-18',
+                capabilities: {},
+                serverInfo: { name: 'Stub', version: '1' },
+              },
+            }
+          : { error: { ...(code === undefined ? {} : { code }), message: 'Amelia Hart' } };
+      return {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id, ...answer }),
+      };
+    },
+  });
+
+  it.each([
+    { code: -32601, maybeApplied: false },
+    { code: -32602, maybeApplied: false },
+    { code: -32603, maybeApplied: true },
+    { code: -32001, maybeApplied: true },
+  ])('$code: may have been applied is $maybeApplied', async ({ code, maybeApplied }) => {
+    const error = await callMcpTool(
+      { url: 'https://pms.example/mcp', auth: { kind: 'none' } },
+      { transport: answering(code) },
+      { name: 'create_hold', args: {}, idempotencyKey: 'run_x:hold:1', signal: signal() },
+    ).catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'rpc_error', retryable: false, maybeApplied });
+    expect((error as McpError).message).not.toContain('Amelia');
+  });
+});
+
 describe('sseMessages', () => {
   it('reads each data block as one JSON message', () => {
     expect(

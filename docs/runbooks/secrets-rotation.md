@@ -133,4 +133,4 @@ An operator must never see these values. If a tenant secret leaked through Weir 
 
 1. Delete backup copies of old values (`shred -u .env.before-rotation`); keep SSM parameter history (encrypted, access-logged).
 2. Record the date, secret name (never the value), operator and reason in the change log.
-3. If the rotation followed a leak: search access logs (Caddy, CloudTrail) for use of the old value between the leak and the rotation, and record the outcome.
+3. If the rotation followed a leak: search access logs (Caddy, CloudTrail) for use of the old value between the leak and the rotation, and record the outcome. Caddy's logs have no headers or query strings, so look there by time, client address, host and path.

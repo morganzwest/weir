@@ -374,6 +374,8 @@ export async function exportDataSubject(
           message: agentTurns.message,
           reply: agentTurns.reply,
           reason: agentTurns.reason,
+          /** Tool calls and results of a turn that has not decided (ADR 0008). */
+          toolProgress: agentTurns.toolProgress,
           createdAt: agentTurns.createdAt,
         })
         .from(agentTurns)

@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import { eventNameSchema, typeIdString } from './event';
+import { PROVIDER_IDS } from './provider';
 
 /** `queued` by the router, `running` once a worker claimed it, `completed` when it settled. */
 export const AGENT_TURN_STATUSES = ['queued', 'running', 'completed'] as const;
@@ -102,7 +103,8 @@ export const agentTurnRetrievedListSchema = z.array(agentTurnRetrievedSchema).ma
 /**
  * One tool call of a turn, in the order made (D-267): a connector tool answered in the turn
  * (`ok`, `failed`) or a contract event for a flow (`published`), or a call the gateway refused
- * (`blocked`). References only: never the arguments or the result (D-95).
+ * (`blocked`). `unknown` is a connector tool call that may have gone through without Weir having its
+ * result (ADR 0008). References only: never the arguments or the result (D-95).
  */
 export const agentTurnToolCallSchema = z.strictObject({
   contract: eventNameSchema,
@@ -111,10 +113,10 @@ export const agentTurnToolCallSchema = z.strictObject({
   callEventId: typeIdString('evt').nullable(),
   /** D-309: `jev` is the built-in Ask Jev contract, answered by Jev in the turn. */
   kind: z.enum(['connector', 'event', 'jev']),
-  outcome: z.enum(['ok', 'failed', 'blocked', 'published']),
+  outcome: z.enum(['ok', 'failed', 'blocked', 'published', 'unknown']),
   /** Connector calls: how long the tool took. */
   latencyMs: z.number().int().min(0).optional(),
-  /** A failed connector call's error code (`McpError.code`). */
+  /** The error code of a call without a result (`McpError.code` for most). */
   code: z.string().max(60).optional(),
 });
 export type AgentTurnToolCall = z.infer<typeof agentTurnToolCallSchema>;
@@ -126,6 +128,72 @@ export const agentTurnToolCallListSchema = z
 export function readTurnToolCalls(value: unknown): AgentTurnToolCall[] {
   const parsed = agentTurnToolCallListSchema.safeParse(value);
   return parsed.success ? parsed.data : [];
+}
+
+/** What every stored call of an undecided turn keeps: `text` is the model's words with the call. */
+const progressCallFields = {
+  text: z.string().max(AGENT_TURN_LIMITS.replyChars).nullable(),
+  /** Who answers the call: the connection's name, or Jev. */
+  source: z.string().max(200),
+};
+
+/**
+ * One connector tool or Ask Jev call of a turn that has not decided yet (ADR 0008). `calling` is
+ * saved with the contract event, before the tool is called, so a later attempt that finds it
+ * cannot know whether the tool ran; `not_applied` failed before it reached the tool and may be
+ * called again; `done` has its result. The arguments are the contract event's, recognised by
+ * `argsHash` (SHA-256 of their canonical JSON), and are not copied here.
+ *
+ * `text`, `result` and `reason` may hold personal data. dsar_scrub() and retention_scrub() empty
+ * them by name: a new field with free text must be added there too.
+ */
+const agentTurnProgressCallSchema = z.discriminatedUnion('state', [
+  z.strictObject({
+    ...progressCallFields,
+    state: z.enum(['calling', 'not_applied']),
+    contract: eventNameSchema,
+    version: z.number().int().min(1).nullable(),
+    callEventId: typeIdString('evt'),
+    kind: z.enum(['connector', 'jev']),
+    argsHash: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+  z.strictObject({
+    ...progressCallFields,
+    state: z.literal('done'),
+    record: agentTurnToolCallSchema,
+    /** Why there is no result; null when there is one. */
+    reason: z.string().max(AGENT_TURN_LIMITS.reasonChars).nullable(),
+    /** The result as the model reads it, cut to the turn's room and not yet masked. */
+    result: z.string().nullable(),
+    /** What the result counts against the turn's tool result text (D-267). */
+    resultChars: z.number().int().min(0),
+  }),
+]);
+export type AgentTurnProgressCall = z.infer<typeof agentTurnProgressCallSchema>;
+
+/**
+ * `agent_turns.tool_progress` (ADR 0008): the tool calls of a turn that has not decided, and the
+ * usage of the model calls that led to them, so a retried job continues from here. Emptied when
+ * the turn's decision is saved.
+ */
+const agentTurnProgressSchema = z.strictObject({
+  provider: z.enum(PROVIDER_IDS),
+  model: z.string().min(1).max(200),
+  fallback: z.boolean(),
+  tokensIn: z.number().int().min(0),
+  tokensOut: z.number().int().min(0),
+  costMicroPence: z.number().int().min(0),
+  costUnknown: z.boolean(),
+  /** The cost of the newest model call: what the next one costs at least (D-267). */
+  lastCallCost: z.number().int().min(0),
+  calls: z.array(agentTurnProgressCallSchema).min(1).max(AGENT_TURN_LIMITS.toolCalls),
+});
+export type AgentTurnProgress = z.infer<typeof agentTurnProgressSchema>;
+
+/** `agent_turns.tool_progress` as stored; anything unreadable reads as no progress. */
+export function readTurnProgress(value: unknown): AgentTurnProgress | null {
+  const parsed = agentTurnProgressSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Fixed copy of the turn runtime (D-24, D-123). British English, no em dashes. */
@@ -150,6 +218,12 @@ export const AGENT_TURN_COPY = {
     overBudget: 'Daily budget reached.',
     notConnected: (provider: string) =>
       `${provider} is not connected. Connect it in Settings > Model providers.`,
+    /** ADR 0008: the tool may or may not have run, and Weir has no result. */
+    resultUnknown: (contract: string) =>
+      `No result was saved for the call to ${contract}, so it is not known whether it went through. Check the connected system before repeating it.`,
+    /** ADR 0008: a retried turn may no longer make a call that never reached the tool. */
+    notCalled: (contract: string) =>
+      `${contract} was not called, because the agent could no longer make the call when the turn was retried.`,
     unknownTool: 'The model asked for a tool that is not a contract.',
     /** D-325: an email that needed no answer (an automatic reply, a thank-you, colleagues). */
     noReply: 'The email needed no reply, so nothing was sent.',

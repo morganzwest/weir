@@ -14,6 +14,7 @@ import {
   TEAM_UPDATE_PREFIX,
   todayLine,
   toolParameters,
+  toolResultUnknownNote,
   toolUnavailableNote,
 } from './prompt';
 
@@ -414,6 +415,17 @@ describe('SMS, WhatsApp and attachments (D-239, D-240)', () => {
     expect(photoOnly.messages.at(-1)?.content).toBe(
       '[The guest attached a file: leak.jpg (image/jpeg). You cannot open attachments; if you need what is in them, ask the guest to describe it.]',
     );
+  });
+});
+
+describe('toolResultUnknownNote (ADR 0008)', () => {
+  it('claims neither success nor failure, and offers a hand-off while tools remain', () => {
+    const note = toolResultUnknownNote('pms.create_hold', true);
+    expect(note).toContain('it is not known whether it went through');
+    expect(note).toContain('Do not call it again');
+    expect(note).toContain('never say that it was done and never say that it failed');
+    expect(note).toContain('conversation.handoff');
+    expect(toolResultUnknownNote('pms.create_hold', false)).not.toContain('conversation.handoff');
   });
 });
 

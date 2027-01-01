@@ -9,6 +9,8 @@
 // `message` and `reply` are personal data kept inside the tenant (SEC-09); the ledger records only
 // their lengths. DSAR (T6.2) and retention (T6.3) scrub them. D-272: `stream_text` holds a reply
 // while it is being written live and is emptied when the turn settles, so neither has to scrub it.
+// ADR 0008: `tool_progress` holds tool results until the turn decides; both scrub it, because an
+// attempt that died can leave it behind.
 
 import { sql } from 'drizzle-orm';
 import {
@@ -93,6 +95,12 @@ export const agentTurns = pgTable(
      * call event, connector or event, outcome. References only, never arguments or results.
      */
     toolCalls: jsonb('tool_calls').$type<unknown[]>().notNull().default([]),
+    /**
+     * ADR 0008: the tool calls and results so far of a turn that has not decided
+     * (agentTurnProgressSchema), so a retried job does not call a tool again. Personal data. Null
+     * once the decision is saved.
+     */
+    toolProgress: jsonb('tool_progress').$type<Record<string, unknown>>(),
     /** System copy only: the gateway's reason, or why the turn failed or was skipped. */
     reason: text('reason'),
     /** What the agent said back. Personal data. */
@@ -215,6 +223,10 @@ export const agentTurns = pgTable(
     check(
       'agent_turns_tool_calls_check',
       sql`jsonb_typeof(${t.toolCalls}) = 'array' and jsonb_array_length(${t.toolCalls}) <= 8`,
+    ),
+    check(
+      'agent_turns_tool_progress_check',
+      sql`${t.toolProgress} is null or jsonb_typeof(${t.toolProgress}) = 'object'`,
     ),
     check(
       'agent_turns_contract_check',

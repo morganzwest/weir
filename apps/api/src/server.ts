@@ -118,6 +118,11 @@ export type ApiDeps = ApiKeyAuthDeps &
   Pick<StripeHookRoutesDeps, 'receiveStripe'> &
   Pick<AircallHookRoutesDeps, 'receiveAircall'>;
 
+/** How long a client may take to send a whole request, body included. */
+const REQUEST_TIMEOUT_MS = 30_000;
+/** How often Node looks for requests past that time (its own default is 30 seconds). */
+const REQUEST_TIMEOUT_CHECK_MS = 5_000;
+
 export type BuildServerOptions = {
   logger: Logger;
   /** Defaults to the system clock. */
@@ -128,6 +133,8 @@ export type BuildServerOptions = {
   streamLimits?: Partial<StreamLimits>;
   /** Hub timings (tests). */
   hubOptions?: HubOptions;
+  /** Time to receive a whole request (tests). Answers, such as the live stream, may take longer. */
+  requestTimeoutMs?: number;
   /** Replaces individual collaborators (tests). */
   deps?: Partial<ApiDeps>;
   /** Public base URL in the OpenAPI document (WEIR_API_PUBLIC_URL); the OAuth issuer (D-263). */
@@ -245,6 +252,7 @@ export async function buildServer({
   sessionAuth = null,
   streamLimits,
   hubOptions,
+  requestTimeoutMs = REQUEST_TIMEOUT_MS,
   deps,
   publicUrl = 'https://api.weir.morganwest.me',
   consoleUrl = null,
@@ -262,6 +270,13 @@ export async function buildServer({
     // Caddy terminates TLS in front of the api (SPEC §7.1).
     trustProxy: true,
     bodyLimit: 1_048_576,
+    requestTimeout: requestTimeoutMs,
+    http: {
+      // Node's default is 60 seconds, and a longer limit for the headers than for the whole request
+      // would leave the body without the shorter one.
+      headersTimeout: requestTimeoutMs,
+      connectionsCheckingInterval: Math.min(REQUEST_TIMEOUT_CHECK_MS, requestTimeoutMs),
+    },
   }).withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(validatorCompiler);

@@ -1,6 +1,6 @@
 {
-  "id": "14ba0e52-4a45-4127-bcee-2a56ea2ad118",
-  "prevId": "36a9b293-5bdb-45e0-8aed-ac1bae520856",
+  "id": "76e4ba4e-384b-4447-af18-c45d6063fd18",
+  "prevId": "58a0e9cc-5287-4932-baa4-3d0d8d99e5b1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2084,6 +2084,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "tool_progress": {
+          "name": "tool_progress",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "reason": {
           "name": "reason",
           "type": "text",
@@ -2504,6 +2510,10 @@
         "agent_turns_tool_calls_check": {
           "name": "agent_turns_tool_calls_check",
           "value": "jsonb_typeof(\"agent_turns\".\"tool_calls\") = 'array' and jsonb_array_length(\"agent_turns\".\"tool_calls\") <= 8"
+        },
+        "agent_turns_tool_progress_check": {
+          "name": "agent_turns_tool_progress_check",
+          "value": "\"agent_turns\".\"tool_progress\" is null or jsonb_typeof(\"agent_turns\".\"tool_progress\") = 'object'"
         },
         "agent_turns_contract_check": {
           "name": "agent_turns_contract_check",

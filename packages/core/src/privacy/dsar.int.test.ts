@@ -319,7 +319,66 @@ async function rejection(promise: Promise<unknown>): Promise<unknown> {
   throw new Error('Expected a rejection.');
 }
 
+/** What an attempt that died left on a turn that never decided (ADR 0008). */
+const LEFT_BEHIND = {
+  provider: 'anthropic',
+  model: 'claude-sonnet-5-5',
+  fallback: false,
+  tokensIn: 1,
+  tokensOut: 1,
+  costMicroPence: 0,
+  costUnknown: false,
+  lastCallCost: 0,
+  calls: [
+    {
+      state: 'done',
+      record: {
+        contract: 'pms.find_booking',
+        version: 1,
+        callEventId: null,
+        kind: 'connector',
+        outcome: 'ok',
+      },
+      text: 'Let me look, Amelia Hart.',
+      source: 'Property system',
+      reason: null,
+      result: '{"guest":"Amelia Hart"}',
+      resultChars: 23,
+    },
+  ],
+};
+const LEFT_SCRUBBED = {
+  ...LEFT_BEHIND,
+  calls: [{ ...LEFT_BEHIND.calls[0], text: '[redacted]', result: '[redacted]' }],
+};
+
 describe('DSAR (FR-95)', () => {
+  it('exports and empties the tool results of a turn that has not decided, and keeps that it called (ADR 0008)', async () => {
+    const s = await setup();
+    await guestRun(s, GUEST);
+    await withTenant(s.tenant, (tx) =>
+      tx
+        .update(agentTurns)
+        .set({ status: 'running', action: null, toolProgress: LEFT_BEHIND })
+        .where(eq(agentTurns.workspaceId, s.ws)),
+    );
+    const actor = { tenant: s.tenant, role: 'owner' };
+    const exported = await exportDataSubject(actor, s.ws, 'Amelia Hart');
+    expect(exported.agentTurns).toMatchObject([{ toolProgress: LEFT_BEHIND }]);
+    await redactDataSubject(actor, s.ws, {
+      q: 'Amelia Hart',
+      reason: 'erasure_request',
+      confirm: 'REDACT',
+    });
+    const rows = await withTenant(s.tenant, (tx) =>
+      tx
+        .select({ progress: agentTurns.toolProgress })
+        .from(agentTurns)
+        .where(eq(agentTurns.workspaceId, s.ws)),
+    );
+    expect(rows).toEqual([{ progress: LEFT_SCRUBBED }]);
+  });
+
   it('finds, exports and redacts one subject in every table, and the ledger still verifies', async () => {
     const s = await setup();
     const actor = { tenant: s.tenant, role: 'owner' };

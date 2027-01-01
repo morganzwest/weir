@@ -72,6 +72,49 @@ describe('integration workers (D-218, D-219)', () => {
     });
   });
 
+  it('polls again as soon as the gateway has room when its rate limit stopped a poll', async () => {
+    const boss = fakeBoss();
+    const poll = vi
+      .fn()
+      .mockResolvedValueOnce({ ...idle, webhooks: true, retryAfterSeconds: 45 })
+      .mockResolvedValueOnce({ ...idle, retryAfterSeconds: 1 });
+    await registerIntegrationsWorker(boss as never, { clock, poll, deliver: vi.fn() });
+    const handler = boss.handlers.get(QUEUE_NAMES.hubspotPollConnection);
+    await handler?.([{ id: 'j1', data: TARGET }]);
+    await handler?.([{ id: 'j2', data: TARGET }]);
+    expect(boss.send.mock.calls.map(([, , options]) => options.startAfter)).toEqual([45, 20]);
+  });
+
+  it('queues a rate-limited sync again after the wait the gateway gave', async () => {
+    const boss = fakeBoss();
+    const limited = { status: 'rate_limited', messages: 0, tickets: 0 } as const;
+    const sync = vi
+      .fn()
+      .mockResolvedValueOnce({ ...limited, retryAfterSeconds: 60 })
+      .mockResolvedValueOnce({ ...limited, retryAfterSeconds: 1 });
+    await registerIntegrationsWorker(boss as never, {
+      clock,
+      poll: vi.fn(),
+      sync,
+      deliver: vi.fn(),
+    });
+    const handler = boss.handlers.get(QUEUE_NAMES.hubspotSync);
+    await handler?.([{ id: 'j1', data: { ...TARGET, threadId: '77' } }]);
+    await handler?.([{ id: 'j2', data: { ...TARGET, ticketId: '601' } }]);
+    expect(boss.send.mock.calls).toEqual([
+      [
+        QUEUE_NAMES.hubspotSync,
+        { ...TARGET, threadId: '77' },
+        { singletonKey: `${TARGET.connectionId}:thread:77`, startAfter: 60 },
+      ],
+      [
+        QUEUE_NAMES.hubspotSync,
+        { ...TARGET, ticketId: '601' },
+        { singletonKey: `${TARGET.connectionId}:ticket:601`, startAfter: 10 },
+      ],
+    ]);
+  });
+
   it('syncs a webhook item and lets a retryable failure reach pg-boss (D-238)', async () => {
     const boss = fakeBoss();
     const sync = vi

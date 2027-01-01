@@ -2,6 +2,17 @@
 {
 	auto_https off
 	admin localhost:2019
+	# The same as in Caddyfile.
+	log {
+		output stdout
+		format filter {
+			request>uri regexp \?.* ?REDACTED
+			request>uri regexp /invite/[^/?]+ /invite/REDACTED
+			request>headers delete
+			resp_headers delete
+			wrap json
+		}
+	}
 }
 
 import common.caddy
