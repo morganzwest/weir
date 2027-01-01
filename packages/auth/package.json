@@ -26,10 +26,10 @@
     "vitest": "catalog:"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.29",
+    "@better-auth/passkey": "1.7.32",
     "@weir/db": "workspace:*",
     "@weir/schemas": "workspace:*",
-    "better-auth": "^1.7.29",
+    "better-auth": "^1.7.32",
     "drizzle-orm": "^0.45.4",
     "nodemailer": "^10.6.11",
     "zod": "catalog:"

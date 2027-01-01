@@ -5,6 +5,7 @@
 - **CI gate (unchanged):** `pnpm audit --audit-level critical` and Trivy `severity: CRITICAL, ignore-unfixed: true` per image, exceptions only in `.github/.trivyignore.yaml` with a statement and an expiry (`.github/workflows/ci.yml`).
 - **Re-run:** `pnpm audit`; `docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --scanners vuln --severity HIGH,CRITICAL <image>`. Update this file whenever an entry changes status.
 - **Updated:** 2027-01-01 for the move to `gcr.io/distroless/nodejs24-debian13` (issue #11). Only the `libssl3` rows changed; no new full scan was made.
+- **Updated:** 2027-01-01 for testcontainers 12.2.4 (issue #12), which no longer uses archiver. Only the four `glob` and `minimatch` rows changed; no new audit was made.
 
 Status values: **Fixed** (changed in this task), **Not applicable** (the vulnerable code is not reachable in Weir; reason given), **Accepted until** (a date by which it must be fixed or re-reviewed), **Upstream** (no fixed version exists; re-checked on every CI run because `ignore-unfixed` lets it pass only while no fix exists).
 
@@ -15,12 +16,12 @@ Result: 0 critical, 0 high, 5 moderate, 0 low. All five are in development-only 
 | Advisory | Package and path | Severity | Status |
 |---|---|---|---|
 | GHSA-67mh-4wv8-2f99 esbuild dev server answers cross-origin requests | `esbuild@0.18.20` via `drizzle-kit > @esbuild-kit/esm-loader > @esbuild-kit/core-utils` | Moderate | Not applicable: Weir never runs esbuild's `serve`; drizzle-kit runs only on developer machines for `db:generate`. Removed from the api and engine images (Fixed). Re-check when drizzle-kit drops `@esbuild-kit` (1.0) |
-| minimatch ReDoS via globparts amplification | `minimatch` via `testcontainers > archiver > archiver-utils > glob` | Moderate | Not applicable: test-only (`packages/testing`), patterns are fixed in our code. Accepted until 2027-03-01 or a testcontainers release with archiver 8 |
-| minimatch `escape()` mismatch | same path | Moderate | Not applicable: test-only, `escape()` not used. Accepted until 2027-03-01 |
-| glob AbortSignal cancellation bypass | `glob` via `testcontainers > archiver` | Moderate | Not applicable: test-only, no AbortSignal passed. Accepted until 2027-03-01 |
-| glob absolute `ignore` bypass with braces in `cwd` | `glob` via `testcontainers > archiver` | Moderate | Not applicable: test-only, no `ignore` patterns. Accepted until 2027-03-01 |
+| minimatch ReDoS via globparts amplification | `minimatch` via `testcontainers > archiver > archiver-utils > glob` | Moderate | **Fixed** (2027-01-01): testcontainers 12.2.4 no longer uses archiver, so `minimatch` is gone from the lockfile |
+| minimatch `escape()` mismatch | same path | Moderate | **Fixed** (2027-01-01): gone from the lockfile in the same way |
+| glob AbortSignal cancellation bypass | `glob` via `testcontainers > archiver` | Moderate | **Fixed** (2027-01-01): gone from the lockfile in the same way |
+| glob absolute `ignore` bypass with braces in `cwd` | `glob` via `testcontainers > archiver` | Moderate | **Fixed** (2027-01-01): gone from the lockfile in the same way |
 
-Overrides to newer major versions of glob and minimatch were considered and rejected: archiver-utils calls the glob 10 API, and forcing glob 13 risks breaking Testcontainers' build-context upload for a finding that cannot be reached.
+Until then, overrides to newer major versions of glob and minimatch were considered and rejected: archiver-utils called the glob 10 API, and forcing glob 13 risked breaking Testcontainers' build-context upload for a finding that could not be reached.
 
 ## 2. Images: before this task
 

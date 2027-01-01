@@ -42,10 +42,10 @@
     "check": "biome ci . && pnpm run lint:deps && pnpm run lint:unused && turbo run typecheck test test:integration"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.12",
     "dependency-cruiser": "^18.9.0",
-    "knip": "^6.50.0",
-    "turbo": "^2.11.13",
+    "knip": "^6.59.0",
+    "turbo": "^2.11.18",
     "typescript": "catalog:"
   }
 }
