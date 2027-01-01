@@ -42,7 +42,7 @@ export {
   verificationEmail,
 } from './email';
 export { unsignCookieValue } from './signed-cookie';
-export { passwordSignInBlocked, SSO_SESSION_PATH, samlRequestCache, ssoPlugin } from './sso';
+export { SSO_SESSION_PATH, samlRequestCache, ssoPlugin, ssoRequired } from './sso';
 export {
   AUTH_LIMITS,
   clientIp,

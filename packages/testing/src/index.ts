@@ -20,6 +20,7 @@ export {
   textReply,
   toolCallReply,
 } from './fake-providers';
+export { createTestPasskey, type TestPasskey } from './passkey';
 export {
   PMS_MCP_TOOLS,
   type PmsMcpCall,

@@ -39,7 +39,7 @@ export interface RequiringOrganisation {
   name: string;
 }
 
-/** The person's organisations that require two-factor, by name. */
+/** The organisations that require two-factor from this person (membershipQuery()), by name. */
 export async function organisationsRequiringTwoFactor(
   user: SessionUser,
 ): Promise<RequiringOrganisation[]> {

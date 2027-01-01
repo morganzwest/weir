@@ -6,7 +6,7 @@
 // through nextCookies(). The browser runs the ceremony with @simplewebauthn/browser between the
 // two calls. Logs carry user and passkey IDs only, never names, credentials or client data.
 
-import { AUTH_COPY, passkeyNameSchema } from '@weir/schemas';
+import { AUTH_COPY, passkeyNameSchema, SSO_COPY } from '@weir/schemas';
 import { createLogger } from '@weir/telemetry';
 import { isAPIError } from 'better-auth/api';
 import { headers } from 'next/headers';
@@ -28,6 +28,8 @@ function failure(action: string, error: unknown, fallback: string): Failure {
     return { ok: false, formError: AUTH_COPY.passkeyAlreadyRegistered };
   if (code === 'PASSKEY_NOT_FOUND') return { ok: false, formError: AUTH_COPY.passkeyUnknown };
   if (code === 'CHALLENGE_NOT_FOUND') return { ok: false, formError: AUTH_COPY.passkeyCancelled };
+  // D-158: the person's email domain signs in with SSO only.
+  if (code === 'SSO_REQUIRED') return { ok: false, formError: SSO_COPY.required };
   logger.warn(
     {
       action,

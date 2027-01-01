@@ -2,17 +2,26 @@
 // JIT provisioning live in @weir/core; here are only the three things that need Better Auth:
 //   1. a server-only endpoint that creates the session (and cookie) once core has accepted an
 //      assertion; it is not routable over HTTP, and sessions it creates count as `sso` (D-37);
-//   2. "Enforce SSO": `/sign-in/email` refuses users of an enforced domain, except the
-//      break-glass Owner while they are still an active Owner;
+//   2. "Enforce SSO": people of an enforced domain get a session only through SSO, except the
+//      break-glass Owner. Checked where every session is created, whatever the sign-in method, and
+//      before the password is looked at on `/sign-in/email`;
 //   3. the SAML request-ID store on Better Auth's verifications table, shared by every process.
 
-import { discoverSsoDomain, emailDomain, schema, type UserId, withTenant } from '@weir/db';
+import {
+  discoverSsoDomain,
+  emailDomain,
+  schema,
+  type UserId,
+  withTenant,
+  withUser,
+} from '@weir/db';
 import { SSO_COPY } from '@weir/schemas';
 import type { BetterAuthPlugin } from 'better-auth';
 import { APIError, createAuthEndpoint, createAuthMiddleware } from 'better-auth/api';
 import { setSessionCookie } from 'better-auth/cookies';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import type { SignInMethod } from './two-factor-policy';
 
 /** Path of the server-only session endpoint; `/sso/` makes the session's auth method `sso`. */
 export const SSO_SESSION_PATH = '/sso/session';
@@ -21,11 +30,17 @@ const REQUEST_TTL_MS = 10 * 60 * 1000;
 
 const ENFORCE_ACTOR = { kind: 'system', id: 'sso', label: 'SSO' } as const;
 
+const ssoRequiredError = () =>
+  new APIError('FORBIDDEN', { message: SSO_COPY.required, code: 'SSO_REQUIRED' });
+
 /**
- * True when password sign-in must be refused for this email: its domain is verified by an
- * organisation that enforces SSO, and the user is not that organisation's break-glass Owner.
+ * True when this person may sign in only through SSO: their email domain is verified by an
+ * organisation that enforces it, and they are not that organisation's break-glass Owner. The
+ * exception lasts only while that person is an active Owner. Should the organisation have no such
+ * Owner any more, each of its active Owners keeps it, so that a broken identity provider can never
+ * lock the whole organisation out.
  */
-export async function passwordSignInBlocked(
+export async function ssoRequired(
   email: string,
   findUserIdByEmail: (email: string) => Promise<string | null>,
 ): Promise<boolean> {
@@ -33,26 +48,41 @@ export async function passwordSignInBlocked(
   if (!domain) return false;
   const found = await discoverSsoDomain(domain);
   if (!found?.enforced) return false;
-  if (!found.breakGlassUserId) return true;
   const userId = await findUserIdByEmail(email);
-  if (userId !== found.breakGlassUserId) return true;
-  // The bypass lasts only while they are an active Owner of that organisation.
-  const [owner] = await withTenant(
+  if (!userId) return true;
+  const owners = await withTenant(
     { orgId: found.orgId, workspaceIds: [], actor: ENFORCE_ACTOR },
     (tx) =>
       tx
-        .select({ id: schema.members.id })
+        .select({ userId: schema.members.userId })
         .from(schema.members)
         .where(
           and(
             eq(schema.members.orgId, found.orgId),
-            eq(schema.members.userId, userId as UserId),
             eq(schema.members.role, 'owner'),
             eq(schema.members.status, 'active'),
           ),
         ),
   );
-  return !owner;
+  const { breakGlassUserId } = found;
+  if (breakGlassUserId && owners.some((owner) => owner.userId === breakGlassUserId)) {
+    return userId !== breakGlassUserId;
+  }
+  return !owners.some((owner) => owner.userId === userId);
+}
+
+/**
+ * Refuses a new session that "Enforce SSO" does not allow. Called for every session before it is
+ * stored, so it holds for each sign-in method, present or future. An account that cannot be read
+ * is refused too.
+ */
+export async function assertSessionAllowed(userId: string, method: SignInMethod): Promise<void> {
+  if (method === 'sso') return;
+  const id = userId as UserId;
+  const [user] = await withUser({ userId: id, actor: ENFORCE_ACTOR }, (tx) =>
+    tx.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, id)),
+  );
+  if (!user || (await ssoRequired(user.email, async () => id))) throw ssoRequiredError();
 }
 
 export function ssoPlugin() {
@@ -83,13 +113,11 @@ export function ssoPlugin() {
             const body = ctx.body as { email?: unknown } | undefined;
             const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
             if (!email) return;
-            const blocked = await passwordSignInBlocked(email, async (address) => {
+            const blocked = await ssoRequired(email, async (address) => {
               const found = await ctx.context.internalAdapter.findUserByEmail(address);
               return found?.user.id ?? null;
             });
-            if (blocked) {
-              throw new APIError('FORBIDDEN', { message: SSO_COPY.required, code: 'SSO_REQUIRED' });
-            }
+            if (blocked) throw ssoRequiredError();
           }),
         },
       ],

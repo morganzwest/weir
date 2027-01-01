@@ -47,7 +47,7 @@ export const ssoConnections = pgTable(
     jitEnabled: boolean('jit_enabled').notNull().default(true),
     /** D-38: never admin or owner. */
     jitDefaultRole: text('jit_default_role').notNull().default('viewer'),
-    /** The one Owner who may still use a password while SSO is enforced (D-158). */
+    /** The one Owner who may still sign in without SSO while it is enforced (D-158). */
     breakGlassUserId: text('break_glass_user_id')
       .$type<UserId>()
       .references(() => users.id, { onDelete: 'set null' }),
