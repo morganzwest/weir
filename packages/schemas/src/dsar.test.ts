@@ -18,6 +18,8 @@ const counts = {
   agentTurns: 1,
   messages: 0,
   approvals: 1,
+  handoffs: 2,
+  shadowRuns: 0,
   ledger: 9,
 };
 
@@ -42,7 +44,15 @@ describe('dsar rules', () => {
   it('searches the PII fields plus the reservation reference and scrubs the free-text keys', () => {
     expect(dsarSearchKeys(['guestName', 'email'])).toEqual(['guestName', 'email', 'reservationId']);
     expect(dsarScrubKeys(['guestName'])).toEqual(
-      expect.arrayContaining(['guestName', 'message', 'reason', 'reply', 'text', 'comment']),
+      expect.arrayContaining([
+        'guestName',
+        'message',
+        'reason',
+        'reply',
+        'text',
+        'comment',
+        'summary',
+      ]),
     );
   });
 
@@ -62,7 +72,10 @@ describe('dsar rules', () => {
       'Personal data redacted for one subject (Erasure request (GDPR Art. 17)): 9 ledger payloads, 2 events',
     );
     expect(dsarRedactDescription('Amelia Hart', counts)).toBe(
-      'Removes personal fields matching “Amelia Hart” from 2 events, 1 run, 1 agent turn, 1 approval and 9 ledger payloads. This cannot be undone.',
+      'Removes personal fields matching “Amelia Hart” from 2 events, 1 run, 1 agent turn, 1 approval, 2 hand-offs and 9 ledger payloads. This cannot be undone.',
+    );
+    expect(dsarRedactDescription('Amelia Hart', { ...counts, shadowRuns: 1 })).toContain(
+      '9 ledger payloads. Deletes 1 shadow run. This cannot be undone.',
     );
   });
 });

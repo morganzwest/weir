@@ -40,10 +40,12 @@ const {
   agents,
   agentTurns,
   approvals,
+  conversationHandoffs,
   conversationMessages,
   events,
   ledgerEntries,
   notifications,
+  retentionState,
   runs,
   steps,
   subjectKeys,
@@ -520,12 +522,140 @@ describe('retention.sweep (FR-96)', () => {
       messages: 0,
       agentTestRuns: 0,
       shadowRuns: 0,
+      handoffs: 0,
+      errors: 0,
       notifications: 0,
       ledgerPayloads: 1,
     });
 
     const verified = await verifyLedgerIntegrity({ tenant: s.tenant, role: 'owner' }, s.ws);
     expect(verified.ok).toBe(true);
+  });
+
+  it('clears the text of hand-offs past transcript days by their own age, open or given back', async () => {
+    const s = await setup();
+    const other = await setup();
+    const start = new Date();
+    const text = { reason: 'Amelia Hart wants a person.', summary: 'Asks for noon.' };
+    const add = async (to: Setup, daysOld: number, patch: { returnedAt?: string } = {}) => {
+      const id = newId('hof');
+      await withTenant(to.tenant, (tx) =>
+        tx.insert(conversationHandoffs).values({
+          id,
+          orgId: to.tenant.orgId,
+          workspaceId: to.ws,
+          status: patch.returnedAt ? 'returned' : 'open',
+          trigger: 'contract',
+          actor: { kind: 'agent', id: newId('ag'), label: 'Guest Experience' },
+          ...text,
+          ...patch,
+          conversationId: `conv-${id}`,
+          channel: 'webchat',
+          sourceKey: `evt:${id}`,
+          createdAt: new Date(start.getTime() - daysOld * DAY_MS).toISOString(),
+        }),
+      );
+      return id;
+    };
+    const read = (of: Setup) =>
+      withTenant(of.tenant, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(conversationHandoffs)
+          .where(eq(conversationHandoffs.workspaceId, of.ws));
+        return Object.fromEntries(
+          rows.map((r) => [r.id, { reason: r.reason, summary: r.summary, status: r.status }]),
+        );
+      });
+    const open = await add(s, 91);
+    const returned = await add(s, 120, { returnedAt: start.toISOString() });
+    const recent = await add(s, 89);
+    const elsewhere = await add(other, 91);
+    // A release before this one had already swept transcripts past these hand-offs.
+    await withTenant(s.tenant, (tx) =>
+      tx.insert(retentionState).values({
+        workspaceId: s.ws,
+        orgId: s.tenant.orgId,
+        transcriptThrough: new Date(start.getTime() - 90 * DAY_MS).toISOString(),
+      }),
+    );
+
+    const clock = createFakeClock(start);
+    const swept = await sweepRetention({ clock, workspaces: only(s) });
+    expect(swept.failed).toEqual([]);
+    expect(swept.workspaces[0]?.counts.handoffs).toBe(2);
+    const cleared = { reason: '[redacted]', summary: '[redacted]' };
+    expect(await read(s)).toEqual({
+      [open]: { ...cleared, status: 'open' },
+      [returned]: { ...cleared, status: 'returned' },
+      [recent]: { ...text, status: 'open' },
+    });
+    expect(await read(other)).toEqual({ [elsewhere]: { ...text, status: 'open' } });
+    const [entry] = await sweptEntries(s);
+    expect(entry?.payload).toMatchObject({ counts: { handoffs: 2 } });
+    expect(entry?.summary).toContain('2 transcript rows');
+
+    const again = await sweepRetention({ clock, workspaces: only(s) });
+    expect(again.workspaces[0]?.counts.handoffs).toBe(0);
+  });
+
+  it('clears the error text of ended runs and their steps past payload days, older runs included', async () => {
+    const s = await setup();
+    const other = await setup();
+    const fail = async (of: Setup, run: GuestRun) =>
+      withTenant(of.tenant, async (tx) => {
+        await tx.update(runs).set({ error: 'No room for Amelia' }).where(eq(runs.id, run.runId));
+        await tx
+          .update(steps)
+          .set({ error: 'No room for Amelia' })
+          .where(eq(steps.id, run.stepId as never));
+      });
+    const errors = (of: Setup, run: GuestRun) =>
+      withTenant(of.tenant, async (tx) => {
+        const [r] = await tx.select({ e: runs.error }).from(runs).where(eq(runs.id, run.runId));
+        const all = await tx
+          .select({ e: steps.error })
+          .from(steps)
+          .where(eq(steps.runId, run.runId));
+        return [r?.e, ...all.map((x) => x.e).filter((e) => e !== null)];
+      });
+    const kept = ['No room for Amelia', 'No room for Amelia'];
+    const ended = await guestRun(s);
+    const active = await guestRun(s, { active: true });
+    const elsewhere = await guestRun(other);
+    await fail(s, ended);
+    await fail(s, active);
+    await fail(other, elsewhere);
+
+    // Past transcript days the operator still needs the error.
+    const clock = createFakeClock(new Date());
+    clock.advance(91 * DAY_MS);
+    await sweepRetention({ clock, workspaces: only(s) });
+    expect(await errors(s, ended)).toEqual(kept);
+
+    // A release before this one had already swept payloads past these runs.
+    clock.advance(310 * DAY_MS);
+    await withTenant(s.tenant, (tx) =>
+      tx
+        .update(retentionState)
+        .set({
+          payloadThrough: new Date(clock.now().getTime() - 400 * DAY_MS).toISOString(),
+          errorThrough: null,
+        })
+        .where(eq(retentionState.workspaceId, s.ws)),
+    );
+    const swept = await sweepRetention({ clock, workspaces: only(s) });
+    expect(swept.failed).toEqual([]);
+    expect(swept.workspaces[0]?.counts).toMatchObject({ steps: 0, errors: 2 });
+    expect(await errors(s, ended)).toEqual(['[redacted]', '[redacted]']);
+    expect(await errors(s, active)).toEqual(kept);
+    expect(await errors(other, elsewhere)).toEqual(kept);
+    const [entry] = await sweptEntries(s);
+    expect(entry?.summary).toContain(', 2 error texts, ');
+    expect(entry?.payload).toMatchObject({ counts: { errors: 2 } });
+
+    const again = await sweepRetention({ clock, workspaces: only(s) });
+    expect(again.workspaces[0]?.counts.errors).toBe(0);
   });
 
   it('respects legal hold and catches up once it is lifted', async () => {

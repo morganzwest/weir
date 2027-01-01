@@ -23,6 +23,11 @@ export const retentionState = pgTable(
     payloadThrough: isoTimestamp('payload_through'),
     /** Turns, messages and chat events created before this were scrubbed (transcript days). */
     transcriptThrough: isoTimestamp('transcript_through'),
+    /**
+     * Error text of runs that ended before this, and of their steps, was cleared (payload days).
+     * Apart from `payloadThrough`, which had passed older runs before errors were swept.
+     */
+    errorThrough: isoTimestamp('error_through'),
     /** Ledger entries up to this seq were redacted or are newer than the cutoff was. */
     ledgerSeq: bigint('ledger_seq', { mode: 'number' }).notNull().default(0),
     lastSweptAt: isoTimestamp('last_swept_at'),

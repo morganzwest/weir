@@ -121,7 +121,13 @@ const LOOKUP_FUNCTIONS: Record<string, string> = {
  */
 interface Probe {
   /** B's organisation and workspace. */
-  b: { orgId: string; workspaceId: string; eventIds: string[]; runIds: string[] };
+  b: {
+    orgId: string;
+    workspaceId: string;
+    eventIds: string[];
+    runIds: string[];
+    handoffIds: string[];
+  };
   /** A's own organisation and workspace. */
   a: { orgId: string; workspaceId: string };
 }
@@ -147,7 +153,7 @@ const GUARDED_FUNCTIONS: Record<
       `dsar_scrub(${quote(b.workspaceId)}, ${arr(b.eventIds)}, ${arr(b.runIds)}, ${arr([])}, ${arr([])}, ${arr([])}, ${arr([])}, array['reservationId']::text[], array['AA-26001']::text[])`,
     // A's workspace, B's rows: forced RLS must keep them out of reach.
     foreignIds: ({ a, b }) =>
-      `dsar_scrub(${quote(a.workspaceId)}, ${arr(b.eventIds)}, ${arr(b.runIds)}, ${arr([])}, ${arr([])}, ${arr([])}, ${arr([])}, array['reservationId']::text[], array['AA-26001']::text[])`,
+      `dsar_scrub(${quote(a.workspaceId)}, ${arr(b.eventIds)}, ${arr(b.runIds)}, ${arr([])}, ${arr([])}, ${arr([])}, ${arr([])}, array['reservationId']::text[], array['AA-26001']::text[], ${arr(b.handoffIds)})`,
   },
   retention_scrub: {
     foreignWorkspace: ({ b }) =>
@@ -173,6 +179,7 @@ const probe = (): Probe => ({
     workspaceId: t.b.workspaceId,
     eventIds: t.foreign.byTable.get('events') ?? [],
     runIds: t.foreign.byTable.get('runs') ?? [],
+    handoffIds: t.foreign.byTable.get('conversation_handoffs') ?? [],
   },
 });
 

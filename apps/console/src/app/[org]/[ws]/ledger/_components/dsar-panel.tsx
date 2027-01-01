@@ -12,6 +12,7 @@ import {
   type DsarReason,
   type DsarSearchResult,
   dsarRedactDescription,
+  dsarTotal,
 } from '@weir/schemas';
 import {
   Button,
@@ -118,15 +119,7 @@ export function DsarPanel({
   }
 
   const counts = found?.result.counts;
-  const total = counts
-    ? counts.events +
-      counts.runs +
-      counts.steps +
-      counts.agentTurns +
-      counts.messages +
-      counts.approvals +
-      counts.ledger
-    : 0;
+  const total = counts ? dsarTotal(counts) : 0;
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -137,7 +130,7 @@ export function DsarPanel({
           </CardTitle>
           <CardDescription>
             Search by name, email, phone or reservation reference across events, runs, agent turns,
-            approvals and the ledger.
+            approvals, hand-offs and the ledger.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -174,10 +167,12 @@ export function DsarPanel({
                 </p>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <KpiCard size="compact" label="Events" value={counts.events} />
                     <KpiCard size="compact" label="Runs" value={counts.runs} />
                     <KpiCard size="compact" label="Agent turns" value={counts.agentTurns} />
+                    <KpiCard size="compact" label="Hand-offs" value={counts.handoffs} />
+                    <KpiCard size="compact" label="Shadow runs" value={counts.shadowRuns} />
                     <KpiCard size="compact" label="Ledger entries" value={counts.ledger} />
                   </div>
                   <div className="flex flex-wrap gap-2">
