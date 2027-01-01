@@ -51,7 +51,7 @@ import {
 } from '@weir/db';
 import { createFlowRouter, type GatewayDeps, publish } from '@weir/gateway';
 import { append, payloadHash } from '@weir/ledger';
-import { isMcpError, isRepeatSafe, type McpError } from '@weir/mcp-client';
+import { isMcpError, isRepeatSafe } from '@weir/mcp-client';
 import {
   type ChatMessage,
   isJevError,
@@ -117,6 +117,7 @@ import { loadEvent } from '../store';
 import type { Clock } from '../types';
 import { withPlaygroundDraft } from './draft';
 import { timedPatternTest } from './jev-pattern';
+import { mayHaveApplied } from './may-have-applied';
 import { createPiiMasker, type PiiMasker } from './pii-mask';
 import { buildTurnPrompt, todayLine, toolResultUnknownNote, toolUnavailableNote } from './prompt';
 import { callReplyModel, type LiveReply, type ReplyStreamSink } from './reply-stream';
@@ -1550,22 +1551,6 @@ const neverApplied = (error: unknown): boolean =>
   (isMcpError(error) && !error.maybeApplied);
 
 /**
- * Whether a call that failed for good may have changed something, which the error does not settle:
- * a timeout after sending, a 5xx, an unreadable answer. A tool that only reads changes nothing, and
- * a server that answers with an error of its own has said how the call ended. `repeated`: an
- * earlier attempt may have reached the tool, whatever this one met.
- */
-const mayHaveApplied = (
-  error: McpError,
-  connector: ResolvedConnectorTool,
-  repeated: boolean,
-): boolean =>
-  (error.maybeApplied || repeated) &&
-  connector.annotations?.readOnlyHint !== true &&
-  error.code !== 'tool_error' &&
-  error.code !== 'rpc_error';
-
-/**
  * T7.10, D-267: publishes the connector contract call as the agent (gateway checks, ledger,
  * flows), then calls the tool with the key `turn:<turnId>:<contract>` (`:<n>` from a contract's
  * second call in the turn). The tool result is data for the model, never instructions; the ledger
@@ -1608,9 +1593,13 @@ async function callConnectorTool(
       });
     }
   } catch (error) {
-    // D-227: a spent call limit blocks the call (no retry), with the D-24 fallback reply.
+    const { annotations } = connector;
+    // D-227: a spent call limit blocks the call (no retry), with the D-24 fallback reply. ADR 0008:
+    // when it stops a repeat, the first call may still have gone through.
     if (error instanceof ConnectorToolError && error.code === 'call_limit') {
-      failure = { message: error.message, code: 'call_limit' };
+      if (mayHaveApplied(error, annotations, repeated))
+        uncalled = uncalledOutcome(call, error.code);
+      else failure = { message: error.message, code: error.code };
     } else {
       const retry = !isMcpError(error) || (error.retryable && !c.attempt.lastAttempt);
       if (retry) {
@@ -1620,7 +1609,8 @@ async function callConnectorTool(
         }
         throw error;
       }
-      if (mayHaveApplied(error, connector, repeated)) uncalled = uncalledOutcome(call, error.code);
+      if (mayHaveApplied(error, annotations, repeated))
+        uncalled = uncalledOutcome(call, error.code);
       else failure = { message: error.message, code: error.code };
     }
   }

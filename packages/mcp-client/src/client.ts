@@ -399,7 +399,9 @@ async function openSession(
           : code === -32601
             ? 'The MCP server does not support this request.'
             : `The MCP server answered with error ${code ?? 'unknown'}.`,
-        { retryable: false, maybeApplied: true },
+        // Only these two say that the request was refused before anything ran. An internal error
+        // (-32603), or a timeout reported this way, can come after the tool made its change.
+        { retryable: false, maybeApplied: code !== -32601 && code !== -32602 },
       );
     }
     return rpc.data.result;

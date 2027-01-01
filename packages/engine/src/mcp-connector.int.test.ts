@@ -62,7 +62,11 @@ import { createVault, localKekProvider } from '@weir/vault';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type AgentTurnDeps, runAgentTurn } from './agent';
-import { type ConnectorTools, storedConnectorTools } from './connectors/mcp-tools';
+import {
+  ConnectorToolError,
+  type ConnectorTools,
+  storedConnectorTools,
+} from './connectors/mcp-tools';
 import { createMcpHandler } from './handlers/mcp';
 import { createKnowledgeRetriever } from './knowledge-retrieval';
 import { runContext, stepDeps } from './test/handler-context';
@@ -812,10 +816,10 @@ describe('a retried turn and its tool calls (ADR 0008)', () => {
 
   /**
    * The stored tools with `before` and `after` run around each call; `repeatSafe: false` makes the
-   * tool one that does not say a repeat is safe.
+   * tool one that does not say a repeat is safe, `idempotent` one that writes and says it is.
    */
   function around(options: {
-    repeatSafe?: boolean;
+    repeatSafe?: boolean | 'idempotent';
     before?: () => void;
     after?: () => void;
     /** What the tool answers instead of the stub's result. */
@@ -824,8 +828,12 @@ describe('a retried turn and its tool calls (ADR 0008)', () => {
     return {
       async resolve(at, contractName) {
         const tool = await tools.resolve(at, contractName);
-        return tool && options.repeatSafe === false
-          ? { ...tool, annotations: { readOnlyHint: false, idempotentHint: false } }
+        const { repeatSafe = true } = options;
+        return tool && repeatSafe !== true
+          ? {
+              ...tool,
+              annotations: { readOnlyHint: false, idempotentHint: repeatSafe === 'idempotent' },
+            }
           : tool;
       },
       async call(tool, args, callOptions) {
@@ -1051,6 +1059,46 @@ describe('a retried turn and its tool calls (ADR 0008)', () => {
     );
     const [entry] = await ledgerOfTurn('connector.called', job.turnId);
     expect(entry?.payload).toMatchObject({ ok: false, code: ended.code });
+  });
+
+  it.each([
+    {
+      code: 'tool_error',
+      refusal: new McpError('tool_error', 'Already exists.', {
+        retryable: false,
+        maybeApplied: true,
+      }),
+    },
+    {
+      code: 'call_limit',
+      refusal: new ConnectorToolError('Call limit reached.', {
+        retryable: false,
+        code: 'call_limit',
+      }),
+    },
+  ])('does not say that a repeated call failed when it ends with $code', async (ended) => {
+    const providers = scriptedProviders([toolCallReply(TOOL, FIRST), textReply('One moment.')]);
+    let calls = 0;
+    const deps = {
+      ...turnDeps(providers),
+      connectorTools: around({
+        repeatSafe: 'idempotent',
+        before: () => {
+          calls += 1;
+          if (calls > 1) throw ended.refusal;
+        },
+        after: stop(),
+      }),
+    };
+    const job = await guestTurn(`conv-repeat-${ended.code}`, 'Is Hoxton free?');
+    await expect(attempt(job, deps)).rejects.toThrow('process stopped');
+    expect(await attempt(job, deps)).toMatchObject({ action: 'called_contract' });
+    expect(calls).toBe(2);
+    const turn = await turnRow(job.turnId);
+    expect(turn.reason).toBe(AGENT_TURN_COPY.reasons.resultUnknown(TOOL));
+    expect(readTurnToolCalls(turn.toolCalls)).toMatchObject([
+      { outcome: 'unknown', code: ended.code },
+    ]);
   });
 
   it('keeps that a result is unknown when the model then fails on the last attempt', async () => {
