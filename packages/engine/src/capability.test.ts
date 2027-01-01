@@ -61,6 +61,11 @@ describe('capability tokens (SPEC §7.5, D-108)', () => {
     }
   });
 
+  it("refuses a token without the step's key, as an older engine signed it (ADR 0007)", () => {
+    const old = keys.mint({ ...claims, idempotencyKey: undefined as unknown as string });
+    expect(keys.verify(old, NOW)).toEqual({ ok: false, reason: 'malformed' });
+  });
+
   it('needs a secret of at least 32 characters', () => {
     expect(() => createCapabilityKeys('short')).toThrow(/at least 32/);
   });

@@ -10,8 +10,8 @@
 // a spent call limit fails the step retryably ("Call limit reached for <contract>"). The handler
 // itself still writes nothing (golden rule 4, D-227).
 
-import { isMcpError } from '@weir/mcp-client';
-import { renderTemplateRecord, type TemplateWarning } from '@weir/schemas';
+import { isMcpError, isRepeatSafe } from '@weir/mcp-client';
+import { renderTemplateRecord, STEP_CONFLICT_COPY, type TemplateWarning } from '@weir/schemas';
 import {
   CONNECTOR_CALL_TIMEOUT_MS,
   CONNECTOR_TOOL_COPY,
@@ -191,10 +191,16 @@ export function createMcpHandler(deps: McpHandlerDeps): StepHandlerEntry<'mcp'> 
           };
         }
         if (!isMcpError(error)) throw error;
+        // ADR 0007: the service may still be working on an earlier call with the same key.
+        const conflict =
+          error.status === 409 &&
+          stepDeps.earlierMaybeApplied === true &&
+          isRepeatSafe(tool.annotations);
         return {
           kind: 'failed',
-          error: error.message,
-          retryable: error.retryable,
+          error: conflict ? STEP_CONFLICT_COPY : error.message,
+          retryable: error.retryable || conflict,
+          maybeApplied: error.maybeApplied,
           input: target,
           logs: [
             ...logs,

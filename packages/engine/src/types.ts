@@ -97,6 +97,11 @@ export type StepOutcome =
       error: string;
       /** False for failures that will not heal on their own (invalid input, refused by policy). */
       retryable: boolean;
+      /**
+       * True when the attempt's request may have reached the service, so that a later attempt with
+       * the same key can find it still in progress (ADR 0007).
+       */
+      maybeApplied?: boolean;
     });
 
 /** The run as a handler sees it (D-97 `run` root plus tenant and trigger IDs). */
@@ -197,6 +202,12 @@ export interface StepDeps {
    * Agent steps then try the organisation's fallback model after an outage (FR-48, D-125).
    */
   lastAttempt?: boolean;
+  /**
+   * True when an earlier attempt with the same key may have reached the service (`maybeApplied`, an
+   * attempt that ran out of time, or an interrupted one). An answer of 409 is then worth retrying
+   * (ADR 0007). Set by the advancer.
+   */
+  earlierMaybeApplied?: boolean;
 }
 
 /** A step handler for node type `T` (CONVENTIONS §7). */

@@ -68,6 +68,7 @@ import {
   formatSla,
   formatWholeDuration,
   pluralise,
+  retryRepeatsCopy,
   runDurationMs,
   stepsKpi,
   waitTimeoutCopy,
@@ -403,6 +404,7 @@ const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 function RunAlerts({ run, now, base }: { run: RunDetail; now: number; base: string }) {
   const waiting = run.waiting;
+  const repeats = retryRepeatsCopy(run.steps);
   return (
     <>
       {waiting?.kind === 'approval' ? (
@@ -464,7 +466,7 @@ function RunAlerts({ run, now, base }: { run: RunDetail; now: number; base: stri
           <AlertTitle>Run failed</AlertTitle>
           <AlertDescription>
             {run.error ? `${sentence(run.error)} ` : ''}Retrying resumes from the failed step;
-            completed steps are memoised and not run again.
+            completed steps are memoised and not run again.{repeats ? ` ${repeats}` : ''}
           </AlertDescription>
         </Alert>
       ) : null}

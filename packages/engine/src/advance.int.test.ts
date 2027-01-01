@@ -403,7 +403,12 @@ describe('run advancement (SPEC §3.4)', () => {
     expect(rec.calls.map((c) => c.key)).toEqual([`${runId}:a:1`, `${runId}:a:1`, `${runId}:b:1`]);
     expect((await runOf(t, runId)).status).toBe('completed');
     const [step] = await stepsOf(t, runId);
-    expect(step).toMatchObject({ attempt: 1, output: { second: true } });
+    // The crashed worker may have sent its request (ADR 0007).
+    expect(step).toMatchObject({
+      attempt: 1,
+      maybeAppliedAttempt: 1,
+      output: { second: true },
+    });
     expect(step?.logs.map((l) => l.msg)).toContain('Attempt 1 restarted after an interruption');
     // The stale worker's late answer is thrown away.
     lateResult({ kind: 'completed', output: { first: true } });

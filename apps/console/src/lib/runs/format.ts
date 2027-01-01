@@ -244,6 +244,24 @@ export function retryCopy(resumeAt: string | null, now: number): string | null {
   return left > 0 ? `Retrying in ${formatWholeDuration(left)}` : 'Retrying now';
 }
 
+/** Step types that act on other systems with the step's idempotency key (ADR 0007). */
+const SIDE_EFFECT_TYPES: ReadonlySet<NodeType> = new Set([
+  'record',
+  'http',
+  'message',
+  'code',
+  'mcp',
+]);
+
+/** What a manual retry can repeat, for the failed run alert; null when the step sends nothing. */
+export function retryRepeatsCopy(
+  steps: readonly { type: NodeType; status: StepStatus }[],
+): string | null {
+  return steps.some((s) => s.status === 'failed' && SIDE_EFFECT_TYPES.has(s.type))
+    ? 'The retry sends a new idempotency key, so side effects the failed step already had, such as messages and refunds, can happen again.'
+    : null;
+}
+
 /** Model calls across agent steps: a step's `agent.calls` (tool loops, fallback), else one. */
 export function agentCallCount(steps: readonly { agent: { calls?: number | undefined } | null }[]) {
   return steps.reduce((sum, step) => sum + (step.agent ? (step.agent.calls ?? 1) : 0), 0);

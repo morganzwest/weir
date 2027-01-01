@@ -12,6 +12,7 @@ import {
   NODE_CATEGORY_CLASS,
   NODE_TYPES_UI,
   retryCopy,
+  retryRepeatsCopy,
   runDurationMs,
   stepDot,
   stepsKpi,
@@ -112,6 +113,15 @@ describe('copy helpers', () => {
     expect(retryCopy(iso(12_400), T0)).toBe('Retrying in 12s');
     expect(retryCopy(iso(0), T0 + 1)).toBe('Retrying now');
     expect(retryCopy(null, T0)).toBeNull();
+  });
+
+  it('warns that a retry can repeat side effects only when the failed step has them', () => {
+    const done = { type: 'http', status: 'completed' } as const;
+    expect(retryRepeatsCopy([done, { type: 'http', status: 'failed' }])).toMatch(
+      /new idempotency key.*can happen again/,
+    );
+    expect(retryRepeatsCopy([done, { type: 'condition', status: 'failed' }])).toBeNull();
+    expect(retryRepeatsCopy([done])).toBeNull();
   });
 
   it('counts model calls across agent steps for the tokens KPI', () => {

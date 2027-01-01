@@ -77,7 +77,7 @@ This signs session cookies and encrypts TOTP two-factor secrets. Replacing it ou
 Both are shared between containers on one host, so they change together in one deploy.
 
 1. Generate new values (at least the minimum length the config checks: 32 characters) and write them to `compose-env`.
-2. Deploy: `weir-deploy <current tag> /opt/weir/releases/<current tag>`. Compose recreates engine and sandbox; a code step running during the restart fails with a retryable error and pg-boss retries it with the run's idempotency key (`runId:nodeId:attempt`).
+2. Deploy: `weir-deploy <current tag> /opt/weir/releases/<current tag>`. Compose recreates engine and sandbox; a code step running during the restart fails with a retryable error and pg-boss retries it with the run's idempotency key (`runId:nodeId:firstAttempt`).
 3. Verify: start a test run of any flow with a code step in the reference tenant and confirm it completes; the engine log must show no 401 answers from the sandbox.
 
 ## 6. Postgres role passwords

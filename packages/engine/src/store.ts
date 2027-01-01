@@ -224,6 +224,8 @@ export interface StepRow {
   status: StepStatus;
   attempt: number;
   firstAttempt: number;
+  /** The latest attempt whose request may have reached the service (ADR 0007), or null. */
+  maybeAppliedAttempt: number | null;
   output: unknown;
   port: EdgePort | null;
   error: string | null;
@@ -246,6 +248,7 @@ const stepColumns = {
   status: steps.status,
   attempt: steps.attempt,
   firstAttempt: steps.firstAttempt,
+  maybeAppliedAttempt: steps.maybeAppliedAttempt,
   output: steps.output,
   port: steps.port,
   error: steps.error,
@@ -322,6 +325,7 @@ export type StepPatch = Partial<
     | 'status'
     | 'attempt'
     | 'firstAttempt'
+    | 'maybeAppliedAttempt'
     | 'input'
     | 'output'
     | 'port'

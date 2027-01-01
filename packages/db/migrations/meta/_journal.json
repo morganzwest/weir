@@ -533,6 +533,13 @@
       "when": 1798763434000,
       "tag": "0077_agent_turn_tool_progress",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798768223749,
+      "tag": "0078_step_maybe_applied_attempt",
+      "breakpoints": true
     }
   ]
 }

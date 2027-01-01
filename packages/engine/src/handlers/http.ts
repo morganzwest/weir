@@ -1,13 +1,15 @@
 // HTTP step (SPEC §6.3 http, §7.3, FR-64 "http uses https", D-97, D-98, D-106): calls an https
 // endpoint, optionally through a stored connection whose credentials are added as headers. The
 // side-effect key goes out as `Idempotency-Key`, the same for every automatic retry, so a service
-// that honours it applies the step once (ADR 0007). Never logs header values or bodies.
+// that honours it applies the step once, and may answer 409 to a retry while it still works on an
+// earlier attempt (ADR 0007). Never logs header values or bodies.
 
 import {
   hasEncodedPathSeparator,
   isUrlInsideBase,
   renderTemplateText,
   reservedHeaderProblem,
+  STEP_CONFLICT_COPY,
   TemplateValueError,
   type TemplateWarning,
 } from '@weir/schemas';
@@ -34,6 +36,9 @@ const KEPT_RESPONSE_HEADERS = [
 
 /** Statuses worth trying again: the service may answer differently later. */
 const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([408, 425, 429]);
+
+/** Answers after which the service may still do, or have done, the work. */
+const maybeAppliedStatus = (status: number): boolean => status >= 500 || status === 408;
 
 /** Step copy (British English; names hosts, statuses and header names, never values). */
 export const HTTP_COPY = {
@@ -140,10 +145,12 @@ export function createHttpHandler(deps: HttpHandlerDeps): StepHandlerEntry<'http
         error: string,
         retryable: boolean,
         extra: StepLogInput[] = [],
+        maybeApplied = false,
       ): StepOutcome => ({
         kind: 'failed',
         error,
         retryable,
+        maybeApplied,
         input: input(),
         logs: [...logs(), ...extra],
       });
@@ -226,7 +233,7 @@ export function createHttpHandler(deps: HttpHandlerDeps): StepHandlerEntry<'http
           const retryable = !['blocked_address', 'too_large', 'unsupported_scheme'].includes(
             error.code,
           );
-          return fail(error.message, retryable, extraLogs);
+          return fail(error.message, retryable, extraLogs, error.maybeApplied);
         }
         throw error;
       }
@@ -248,7 +255,16 @@ export function createHttpHandler(deps: HttpHandlerDeps): StepHandlerEntry<'http
         return fail(HTTP_COPY.redirect(status), false, [...extraLogs, answered]);
       }
       if (status >= 500 || RETRYABLE_STATUSES.has(status)) {
-        return fail(HTTP_COPY.serverError(status), true, [...extraLogs, answered]);
+        return fail(
+          HTTP_COPY.serverError(status),
+          true,
+          [...extraLogs, answered],
+          maybeAppliedStatus(status),
+        );
+      }
+      // ADR 0007: the service may still be working on an earlier request with the same key.
+      if (status === 409 && stepDeps.earlierMaybeApplied) {
+        return fail(STEP_CONFLICT_COPY, true, [...extraLogs, answered]);
       }
       return fail(HTTP_COPY.refused(status), false, [...extraLogs, answered]);
     },

@@ -94,6 +94,11 @@ export const steps = pgTable(
     attempt: integer('attempt').notNull().default(1),
     /** First attempt of the current retry series: 1, or the attempt a manual retry started. */
     firstAttempt: integer('first_attempt').notNull().default(1),
+    /**
+     * The latest attempt whose request may have reached the service without a usable answer (ADR
+     * 0007), or null. It counts only from `first_attempt` on: a manual retry sends a new key.
+     */
+    maybeAppliedAttempt: integer('maybe_applied_attempt'),
     input: jsonb('input').$type<unknown>(),
     /** Handler output; null until the step completes. */
     output: jsonb('output').$type<unknown>(),
@@ -142,6 +147,10 @@ export const steps = pgTable(
     check(
       'steps_attempt_check',
       sql`${t.firstAttempt} >= 1 and ${t.attempt} >= ${t.firstAttempt} - 1 and ${t.attempt} >= 1`,
+    ),
+    check(
+      'steps_maybe_applied_attempt_check',
+      sql`${t.maybeAppliedAttempt} is null or ${t.maybeAppliedAttempt} between 1 and ${t.attempt}`,
     ),
     check('steps_error_check', sql`${t.error} is null or length(${t.error}) <= 2000`),
     check(

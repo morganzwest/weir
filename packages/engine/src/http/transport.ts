@@ -47,10 +47,17 @@ export type HttpTransportErrorCode =
 export class HttpTransportError extends Error {
   override readonly name = 'HttpTransportError';
   readonly code: HttpTransportErrorCode;
+  /** True when the request may have reached the service (a repeat could apply twice). */
+  readonly maybeApplied: boolean;
 
-  constructor(code: HttpTransportErrorCode, message: string, options?: { cause?: unknown }) {
-    super(message, options);
+  constructor(
+    code: HttpTransportErrorCode,
+    message: string,
+    options: { cause?: unknown; maybeApplied?: boolean } = {},
+  ) {
+    super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.code = code;
+    this.maybeApplied = options.maybeApplied ?? false;
   }
 }
 
@@ -151,6 +158,8 @@ export function createHttpsTransport(options: HttpsTransportOptions = {}): HttpT
 
       return new Promise<HttpResponse>((resolvePromise, reject) => {
         let settled = false;
+        // The request is written once the connection (and TLS) is ready, never before.
+        let sent = false;
         const timers: ReturnType<typeof setTimeout>[] = [];
         const finish = (error: HttpTransportError | null, response?: HttpResponse) => {
           if (settled) return;
@@ -165,7 +174,9 @@ export function createHttpsTransport(options: HttpsTransportOptions = {}): HttpT
           }
         };
         const onAbort = () =>
-          finish(new HttpTransportError('aborted', 'The request was cancelled.'));
+          finish(
+            new HttpTransportError('aborted', 'The request was cancelled.', { maybeApplied: sent }),
+          );
 
         const outgoing = request(
           {
@@ -190,7 +201,11 @@ export function createHttpsTransport(options: HttpsTransportOptions = {}): HttpT
             res.on('data', (chunk: Buffer) => {
               size += chunk.byteLength;
               if (size > maxResponseBytes) {
-                finish(new HttpTransportError('too_large', 'The response is larger than 1 MB.'));
+                finish(
+                  new HttpTransportError('too_large', 'The response is larger than 1 MB.', {
+                    maybeApplied: true,
+                  }),
+                );
                 res.destroy();
                 return;
               }
@@ -198,7 +213,10 @@ export function createHttpsTransport(options: HttpsTransportOptions = {}): HttpT
             });
             res.on('error', (error) =>
               finish(
-                new HttpTransportError('network', 'The response was cut off.', { cause: error }),
+                new HttpTransportError('network', 'The response was cut off.', {
+                  cause: error,
+                  maybeApplied: true,
+                }),
               ),
             );
             res.on('end', () => {
@@ -222,11 +240,15 @@ export function createHttpsTransport(options: HttpsTransportOptions = {}): HttpT
               ? error
               : new HttpTransportError('network', 'The service could not be reached.', {
                   cause: error,
+                  maybeApplied: sent,
                 }),
           );
         });
         outgoing.on('socket', (socket) => {
-          if (!socket.connecting) return;
+          if (!socket.connecting) {
+            sent = true;
+            return;
+          }
           const timer = setTimeout(
             () =>
               finish(
@@ -239,6 +261,9 @@ export function createHttpsTransport(options: HttpsTransportOptions = {}): HttpT
           );
           timers.push(timer);
           socket.once('connect', () => clearTimeout(timer));
+          socket.once(scheme === 'https:' ? 'secureConnect' : 'connect', () => {
+            sent = true;
+          });
         });
         timers.push(
           setTimeout(
@@ -247,6 +272,7 @@ export function createHttpsTransport(options: HttpsTransportOptions = {}): HttpT
                 new HttpTransportError(
                   'timeout',
                   `The service did not answer within ${Math.round(requestTimeoutMs / 1000)} s.`,
+                  { maybeApplied: sent },
                 ),
               ),
             requestTimeoutMs,

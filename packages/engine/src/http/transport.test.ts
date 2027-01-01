@@ -67,6 +67,11 @@ describe('HTTPS transport (D-106)', () => {
           res.writeHead(302, { location: 'http://169.254.169.254/' }).end();
         } else if (req.url === '/big') {
           res.writeHead(200).end('x'.repeat(2048));
+        } else if (req.url === '/cut') {
+          res.writeHead(200, { 'content-length': '100' });
+          res.write('partial', () => res.destroy());
+        } else if (req.url === '/hang-up') {
+          res.destroy();
         } else if (req.url === '/slow') {
           setTimeout(() => res.writeHead(200).end('late'), 500);
         } else {
@@ -220,7 +225,7 @@ describe('HTTPS transport (D-106)', () => {
         throw Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
       },
     });
-    expect((await failure(send('/', noDns))).code).toBe('dns');
+    expect(await failure(send('/', noDns))).toMatchObject({ code: 'dns', maybeApplied: false });
   });
 
   it('does not follow redirects', async () => {
@@ -234,6 +239,32 @@ describe('HTTPS transport (D-106)', () => {
     const error = await failure(send('/slow', local({ requestTimeoutMs: 100 })));
     expect(error.code).toBe('timeout');
     expect(error.message).toBe('The service did not answer within 0 s.');
+    expect(error.maybeApplied).toBe(true);
+  });
+
+  it('says that a request whose answer was lost may have reached the service (ADR 0007)', async () => {
+    expect(await failure(send('/cut'))).toMatchObject({
+      code: 'network',
+      message: 'The response was cut off.',
+      maybeApplied: true,
+    });
+    expect(await failure(send('/hang-up'))).toMatchObject({ code: 'network', maybeApplied: true });
+  });
+
+  it('says that a request never reached the service when TLS failed before it (ADR 0007)', async () => {
+    const error = await failure(
+      createHttpsTransport({
+        isAllowedAddress: (address) => address === '127.0.0.1',
+        resolve: async () => [{ address: '127.0.0.1', family: 4 }],
+      }).send({
+        method: 'POST',
+        // The test server speaks plain HTTP, so the connection opens and the handshake fails.
+        url: new URL(`https://service.example:${port}/`),
+        headers: {},
+        signal: new AbortController().signal,
+      }),
+    );
+    expect(error).toMatchObject({ code: 'network', maybeApplied: false });
   });
 
   it('stops when the step is aborted', async () => {
@@ -259,6 +290,6 @@ describe('HTTPS transport (D-106)', () => {
         signal: new AbortController().signal,
       }),
     );
-    expect(error.code).toBe('network');
+    expect(error).toMatchObject({ code: 'network', maybeApplied: false });
   });
 });
