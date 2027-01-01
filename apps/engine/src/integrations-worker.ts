@@ -5,9 +5,11 @@
 //   restarts chains that stopped (a restart, a crash, a connection resumed).
 // - `hubspot.poll_connection`: polls one connection through @weir/core and, while it stays active,
 //   queues its next poll 20 s later (5 minutes when its webhooks are on: polling is then the
-//   fallback, D-238).
+//   fallback, D-238). When the gateway's rate limit stopped the poll, the next one follows as soon
+//   as the gateway has room again, but never sooner than 20 s.
 // - `hubspot.sync`: reads the one thread or ticket a HubSpot webhook named and publishes what is
-//   new, through the poller's code path (D-238). A rate limit or outage throws, so pg-boss retries.
+//   new, through the poller's code path (D-238). HubSpot's rate limit or an outage throws, so
+//   pg-boss retries. The gateway's rate limit queues the job again after the gateway's wait.
 // - `notification.teams`: posts one Teams card through @weir/core. A retryable failure throws, so
 //   pg-boss retries it with the queue's backoff; a refusal ends the job.
 // D-242: polls and syncs renew OAuth access tokens ten minutes before they expire, with the
@@ -30,10 +32,15 @@ import {
   HUBSPOT_POLL_INTERVAL_SECONDS,
   HUBSPOT_WEBHOOK_POLL_INTERVAL_SECONDS,
   hubspotPollConnectionJobSchema,
+  hubspotSyncJobSchema,
+  hubspotSyncSingletonKey,
   QUEUE_NAMES,
 } from '@weir/schemas';
 import type { Logger } from '@weir/telemetry';
 import type { PgBoss } from 'pg-boss';
+
+/** The shortest wait before a rate-limited `hubspot.sync` job runs again. */
+const HUBSPOT_SYNC_RETRY_MIN_SECONDS = 10;
 
 export interface IntegrationsWorkerDeps {
   clock: { now(): Date };
@@ -134,10 +141,12 @@ export async function registerIntegrationsWorker(
       const target = parsed.data;
       let status: HubspotPollResult['status'] = 'active';
       let webhooks = false;
+      let retryAfterSeconds: number | undefined;
       try {
         const result = await poll(target);
         status = result.status;
         webhooks = result.webhooks === true;
+        retryAfterSeconds = result.retryAfterSeconds;
         if (result.messages > 0 || result.tickets > 0) {
           deps.logger?.info(
             {
@@ -161,9 +170,12 @@ export async function registerIntegrationsWorker(
           { ...target },
           {
             singletonKey: target.connectionId,
-            startAfter: webhooks
-              ? HUBSPOT_WEBHOOK_POLL_INTERVAL_SECONDS
-              : HUBSPOT_POLL_INTERVAL_SECONDS,
+            startAfter:
+              retryAfterSeconds !== undefined
+                ? Math.max(HUBSPOT_POLL_INTERVAL_SECONDS, retryAfterSeconds)
+                : webhooks
+                  ? HUBSPOT_WEBHOOK_POLL_INTERVAL_SECONDS
+                  : HUBSPOT_POLL_INTERVAL_SECONDS,
           },
         );
       }
@@ -172,9 +184,26 @@ export async function registerIntegrationsWorker(
 
   await boss.work(QUEUE_NAMES.hubspotSync, { localConcurrency: 4 }, async (jobs) => {
     for (const job of jobs) {
-      // Throws on a rate limit or outage, so pg-boss retries the job with its backoff.
+      // Throws on HubSpot's rate limit or an outage, so pg-boss retries the job with its backoff.
       const result = await sync(job.data);
-      if (result.messages > 0 || result.tickets > 0 || result.status === 'failed') {
+      if (result.status === 'rate_limited') {
+        // pg-boss cannot fail a job with its own delay, so the same job is queued again.
+        const item = hubspotSyncJobSchema.parse(job.data);
+        await boss.send(
+          QUEUE_NAMES.hubspotSync,
+          { ...item },
+          {
+            singletonKey: hubspotSyncSingletonKey(item),
+            startAfter: Math.max(HUBSPOT_SYNC_RETRY_MIN_SECONDS, result.retryAfterSeconds ?? 0),
+          },
+        );
+      }
+      if (
+        result.messages > 0 ||
+        result.tickets > 0 ||
+        result.status === 'failed' ||
+        result.status === 'rate_limited'
+      ) {
         deps.logger?.info(
           {
             queue: QUEUE_NAMES.hubspotSync,
