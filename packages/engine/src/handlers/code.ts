@@ -160,6 +160,7 @@ export function createCodeHandler(options: CodeHandlerOptions): StepHandlerEntry
             runId: run.run.id,
             nodeId: node.id,
             attempt: deps.attempt,
+            idempotencyKey: deps.idempotencyKey,
             connectionIds,
             // Short-lived: queueing in the sandbox (at most 5 s) plus the code's own limit.
             expiresAt: deps.clock.now().getTime() + timeoutMs + 10_000,

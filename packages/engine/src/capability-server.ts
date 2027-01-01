@@ -34,7 +34,6 @@ import {
   type SandboxCallbackRequest,
   sandboxCallbackRequestSchema,
   sandboxFetchResponseSchema,
-  stepIdempotencyKey,
 } from '@weir/schemas';
 import { getTracer, type Logger } from '@weir/telemetry';
 import type { CapabilityClaims, CapabilityKeys } from './capability';
@@ -161,8 +160,8 @@ function readBody(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
 const BEARER = /^Bearer[ ]+(\S+)[ ]*$/i;
 
 /**
- * Idempotency key of one call: the step key plus a hash of what is sent, so an interrupted attempt
- * that runs again reuses the key, while two different requests in one attempt do not share one.
+ * Idempotency key of one call: the step key plus a hash of what is sent, so the same request in an
+ * automatic retry reuses the key, while two different requests do not share one (ADR 0007).
  */
 export function callIdempotencyKey(claims: CapabilityClaims, call: SandboxCallbackRequest): string {
   const { method, path, query, body } = call.request;
@@ -175,7 +174,7 @@ export function callIdempotencyKey(claims: CapabilityClaims, call: SandboxCallba
       body: body === undefined ? null : body,
     }),
   ).slice(0, 16);
-  return `${stepIdempotencyKey(claims.runId, claims.nodeId, claims.attempt)}:${digest}`;
+  return `${claims.idempotencyKey}:${digest}`;
 }
 
 /** Counts calls per attempt in this process, dropping counters once their token has expired. */
@@ -186,7 +185,7 @@ class CallCounter {
     for (const [key, entry] of this.#counts) {
       if (entry.expiresAt <= nowMs) this.#counts.delete(key);
     }
-    const key = stepIdempotencyKey(claims.runId, claims.nodeId, claims.attempt);
+    const key = `${claims.runId}:${claims.nodeId}:${claims.attempt}`;
     const entry = this.#counts.get(key) ?? { count: 0, expiresAt: claims.expiresAt };
     entry.count += 1;
     this.#counts.set(key, entry);

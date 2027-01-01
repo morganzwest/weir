@@ -108,6 +108,9 @@ export const stepRecordSchema = z.strictObject({
 });
 export type StepRecord = z.infer<typeof stepRecordSchema>;
 
-/** Idempotency key of a side-effecting attempt (SPEC §7.3, CONVENTIONS §7). */
-export const stepIdempotencyKey = (runId: string, nodeId: string, attempt: number): string =>
-  `${runId}:${nodeId}:${attempt}`;
+/**
+ * Idempotency key of a step's side effects (SPEC §7.3, ADR 0007). `firstAttempt` is the first
+ * attempt of the current series: automatic retries share the key, a manual retry gets a new one.
+ */
+export const stepIdempotencyKey = (runId: string, nodeId: string, firstAttempt: number): string =>
+  `${runId}:${nodeId}:${firstAttempt}`;

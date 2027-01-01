@@ -1,7 +1,7 @@
 // MCP step (T7.10, outbound MCP connectors): calls a tool of a connected MCP server through its
 // connector contract. Arguments are rendered from templates and typed by the tool's input schema;
-// the side-effect key `runId:nodeId:attempt` goes with the call (`_meta` and `Idempotency-Key`),
-// so a server that honours it applies a repeated attempt once. Test runs call read-only tools
+// the side-effect key `runId:nodeId:firstAttempt` goes with the call (`_meta` and
+// `Idempotency-Key`), so a server that honours it applies a repeated attempt once. Test runs call read-only tools
 // only (FR-67: no side effects in other systems). Logs name the contract, the connection and the
 // latency: never argument values or the result.
 //

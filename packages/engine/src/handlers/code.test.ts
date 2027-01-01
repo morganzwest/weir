@@ -77,7 +77,7 @@ const node = (cfg: Partial<FlowNodeOf<'code'>['cfg']> = {}): FlowNodeOf<'code'> 
 const deps = (signal = new AbortController().signal): StepDeps => ({
   clock,
   random: () => 0.5,
-  idempotencyKey: `${RUN}:n3:2`,
+  idempotencyKey: `${RUN}:n3:1`,
   attempt: 2,
   signal,
 });
@@ -186,6 +186,7 @@ describe('code handler (SPEC §7.5)', () => {
         runId: RUN,
         nodeId: 'n3',
         attempt: 2,
+        idempotencyKey: `${RUN}:n3:1`,
         connectionIds: ['con_pms', 'con_pay'],
         expiresAt: clock.nowMs() + 3_000 + 10_000,
       },

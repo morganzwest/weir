@@ -7,7 +7,7 @@
 // option with no connection. Without a router the step leaves through `out`.
 //
 // Read-only: asking Jev changes nothing elsewhere, so test runs call it too. The side-effect key
-// `runId:nodeId:attempt` goes as `Idempotency-Key`. Rate limits, outages and time-outs fail the
+// `runId:nodeId:firstAttempt` goes as `Idempotency-Key`. Rate limits, outages and time-outs fail the
 // attempt retryably (the advancer backs off); a refused key or a bad request does not retry. The
 // handler writes nothing (golden rule 4): Jev's tokens and cost go back as `usage`, which the
 // advancer adds to the run. Logs name questions and counts, never the state or the answers.

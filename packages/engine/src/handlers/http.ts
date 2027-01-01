@@ -1,7 +1,7 @@
 // HTTP step (SPEC §6.3 http, §7.3, FR-64 "http uses https", D-97, D-98, D-106): calls an https
 // endpoint, optionally through a stored connection whose credentials are added as headers. The
-// side-effect key goes out as `Idempotency-Key`, so a service that honours it applies a repeated
-// attempt once. Never logs header values or bodies.
+// side-effect key goes out as `Idempotency-Key`, the same for every automatic retry, so a service
+// that honours it applies the step once (ADR 0007). Never logs header values or bodies.
 
 import {
   hasEncodedPathSeparator,

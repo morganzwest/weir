@@ -8,7 +8,7 @@
 //
 // Conversation messages are what the webchat channel adapter stores for a conversation (outbound
 // replies from message steps now, inbound guest messages with T3.10). The adapter writes one row
-// per side-effect key (`runId:nodeId:attempt`), so an attempt that runs again sends nothing twice.
+// per side-effect key (`runId:nodeId:firstAttempt`), so a repeated attempt sends nothing twice.
 // Agent turns (T3.8, D-123) reply through the same adapter with the key `turn:<turnId>` and name
 // their turn instead of a run and step.
 
@@ -105,8 +105,8 @@ export const conversationMessages = pgTable(
     /** The agent turn that sent an outbound reply, if any (D-123). */
     turnId: text('turn_id').$type<AgentTurnId>(),
     /**
-     * `runId:nodeId:attempt` of the sending step (SPEC §7.3) or `turn:<turnId>` of the replying
-     * turn (D-123); unique per workspace.
+     * `runId:nodeId:firstAttempt` of the sending step (SPEC §7.3) or `turn:<turnId>` of the
+     * replying turn (D-123); unique per workspace.
      */
     idempotencyKey: text('idempotency_key'),
     test: boolean('test').notNull().default(false),

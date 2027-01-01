@@ -544,7 +544,7 @@ export async function deleteStripeWebhookEndpoint(
 // Actions
 
 export interface StripeActionContext {
-  /** The call's side-effect key (`runId:nodeId:attempt`, or an agent turn's key). */
+  /** The call's side-effect key (`runId:nodeId:firstAttempt`, or an agent turn's key). */
   idempotencyKey: string;
 }
 

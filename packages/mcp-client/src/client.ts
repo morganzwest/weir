@@ -26,7 +26,7 @@ const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = [
   '2024-11-05',
 ];
 
-/** `_meta` key that carries Weir's side-effect key (`runId:nodeId:attempt`) on tools/call. */
+/** `_meta` key that carries Weir's side-effect key (`runId:nodeId:firstAttempt`) on tools/call. */
 export const IDEMPOTENCY_META_KEY = 'ai.weirlabs/idempotency-key';
 
 export type McpAuth =

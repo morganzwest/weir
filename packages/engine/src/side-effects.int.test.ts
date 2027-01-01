@@ -1,8 +1,8 @@
 // Record, http and message steps through the real advancer, gateway and database (BUILD_PLAN
 // T2.5, SPEC §6.3, §7.3, SEC-03, D-17, D-106): the side-effect key reaches connectors, services and
-// channels as `runId:nodeId:attempt` (a new key per retry, the same key when an interrupted attempt
-// runs again); stored connections are opened with the vault in the run's tenant only; the webchat
-// channel stores one message per key.
+// channels as `runId:nodeId:firstAttempt` (the same key for automatic retries and for an interrupted
+// attempt that runs again, ADR 0007); stored connections are opened with the vault in the run's
+// tenant only; the webchat channel stores one message per key.
 
 import { randomBytes } from 'node:crypto';
 import {
@@ -31,7 +31,7 @@ import {
 import { createHttpHandler, HTTP_COPY } from './handlers/http';
 import { createMessageHandler } from './handlers/message';
 import { createRecordHandler } from './handlers/record';
-import type { HttpRequest, HttpTransport } from './http/transport';
+import { type HttpRequest, type HttpTransport, HttpTransportError } from './http/transport';
 import {
   drain,
   FakeQueue,
@@ -98,7 +98,7 @@ async function storeConnection(
 }
 
 describe('side-effect key contract (SPEC §7.3)', () => {
-  it('forwards runId:nodeId:attempt to the connector, with a new key per retry', async () => {
+  it('forwards runId:nodeId:firstAttempt to the connector, the same for a retry', async () => {
     const t = await makeTenant();
     await publishFlow(
       t,
@@ -141,7 +141,7 @@ describe('side-effect key contract (SPEC §7.3)', () => {
     if (!runId) throw new Error('no run');
     await drain(queue, clock, deps({ record: createRecordHandler({ crm }) }), { untilIdle: true });
 
-    expect(requests.map((r) => r.idempotencyKey)).toEqual([`${runId}:n7:1`, `${runId}:n7:2`]);
+    expect(requests.map((r) => r.idempotencyKey)).toEqual([`${runId}:n7:1`, `${runId}:n7:1`]);
     expect(requests[1]).toMatchObject({
       tenant: { orgId: t.orgId, workspaceId: t.ws },
       key: 'AA-24811',
@@ -206,32 +206,36 @@ describe('side-effect key contract (SPEC §7.3)', () => {
     expect(steps[1]?.output).toMatchObject({ updated: true, arrivalTime: '11:30' });
   });
 
-  it('sends the key as Idempotency-Key with the decrypted connection credentials', async () => {
+  it('sends one Idempotency-Key through a timeout and an outage, with the decrypted credentials', async () => {
     const t = await makeTenant();
     const connectionId = await storeConnection(t, { Authorization: 'Bearer sk_live_secret' });
     await publishFlow(
       t,
-      linearFlow([
-        {
-          id: 'n5',
-          name: 'Issue refund via payment provider',
-          type: 'http',
-          cfg: {
-            method: 'POST',
-            url: 'https://api.payments.example/v1/refunds',
-            connectionId,
-            headers: { 'Content-Type': 'application/json' },
-            body: '{"reservationId":"{{ event.data.reservationId }}","amount":90}',
+      linearFlow(
+        [
+          {
+            id: 'n5',
+            name: 'Issue refund via payment provider',
+            type: 'http',
+            cfg: {
+              method: 'POST',
+              url: 'https://api.payments.example/v1/refunds',
+              connectionId,
+              headers: { 'Content-Type': 'application/json' },
+              body: '{"reservationId":"{{ event.data.reservationId }}","amount":90}',
+            },
           },
-        },
-      ]),
+        ],
+        { retries: 2 },
+      ),
     );
     const sent: HttpRequest[] = [];
     const transport: HttpTransport = {
       async send(request) {
         sent.push(request);
-        // The first answer is lost to an outage; the retry succeeds.
-        return sent.length === 1
+        // The service may have applied the first request; the second meets an outage.
+        if (sent.length === 1) throw new HttpTransportError('timeout', 'No answer in time.');
+        return sent.length === 2
           ? { status: 503, headers: {}, body: '' }
           : { status: 201, headers: { 'content-type': 'application/json' }, body: '{"id":"re_1"}' };
       },
@@ -243,8 +247,10 @@ describe('side-effect key contract (SPEC §7.3)', () => {
 
     expect(sent.map((r) => r.headers['Idempotency-Key'])).toEqual([
       `${runId}:n5:1`,
-      `${runId}:n5:2`,
+      `${runId}:n5:1`,
+      `${runId}:n5:1`,
     ]);
+    expect(new Set(sent.map((r) => r.body)).size).toBe(1);
     expect(sent[1]?.headers.Authorization).toBe('Bearer sk_live_secret');
     expect(await runOf(t, runId)).toMatchObject({ status: 'completed' });
     const [step] = await stepsOf(t, runId);
