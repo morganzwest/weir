@@ -15,3 +15,8 @@ catalog:
   vitest: ^5.1.2
   zod: ^4.6.7
   '@opentelemetry/api': ~1.10.0
+
+# pnpm holds back versions less than a day old. These are exempt by exact version; remove an entry once
+# its version is older than that.
+minimumReleaseAgeExclude:
+  - pg-boss@12.44.1

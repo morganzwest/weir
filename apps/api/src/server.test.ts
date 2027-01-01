@@ -1,5 +1,6 @@
 // Contract tests for GET /health and the problem details error handler (Fastify inject).
 
+import { type AddressInfo, connect } from 'node:net';
 import { Writable } from 'node:stream';
 import { InMemorySpanExporter, SimpleSpanProcessor } from '@opentelemetry/sdk-trace';
 import {
@@ -163,6 +164,60 @@ describe('GET /health', () => {
       'http.response.status_code': 200,
     });
     expect(JSON.stringify(span?.attributes)).not.toContain('probe');
+  });
+});
+
+describe('request timeout', () => {
+  const REQUEST_TIMEOUT_MS = 200;
+  let server: FastifyInstance;
+
+  beforeAll(async () => {
+    server = await buildServer({ logger, requestTimeoutMs: REQUEST_TIMEOUT_MS });
+    server.post('/test/body', async () => ({ ok: true }));
+    server.get('/test/slow-answer', async () => {
+      await new Promise((resolve) => setTimeout(resolve, REQUEST_TIMEOUT_MS * 4));
+      return { ok: true };
+    });
+    await server.listen({ host: '127.0.0.1', port: 0 });
+  });
+
+  afterAll(async () => {
+    await server.close();
+  });
+
+  /** Sends `text` and resolves with everything received once the server closes the connection. */
+  const exchange = (text: string) =>
+    new Promise<string>((resolve, reject) => {
+      const { port } = server.server.address() as AddressInfo;
+      let received = '';
+      const socket = connect(port, '127.0.0.1', () => socket.write(text));
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk) => {
+        received += chunk;
+      });
+      socket.on('error', reject);
+      socket.on('close', () => resolve(received));
+    });
+
+  it('gives a client 30 seconds to send a request', () => {
+    expect(app.server.requestTimeout).toBe(30_000);
+    expect(app.server.headersTimeout).toBe(30_000);
+  });
+
+  it('closes the connection when the body does not arrive in time', async () => {
+    const received = await exchange(
+      'POST /test/body HTTP/1.1\r\nHost: api.weir.test\r\nContent-Type: application/json\r\n' +
+        'Transfer-Encoding: chunked\r\n\r\n1\r\n{\r\n',
+    );
+    expect(received).toMatch(/^HTTP\/1\.1 408 /);
+  });
+
+  it('lets an answer take longer than that', async () => {
+    const received = await exchange(
+      'GET /test/slow-answer HTTP/1.1\r\nHost: api.weir.test\r\nConnection: close\r\n\r\n',
+    );
+    expect(received).toMatch(/^HTTP\/1\.1 200 /);
+    expect(received).toContain('{"ok":true}');
   });
 });
 

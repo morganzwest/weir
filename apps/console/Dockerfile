@@ -9,7 +9,7 @@ ARG RUNTIME_IMAGE=gcr.io/distroless/nodejs22-debian12:nonroot
 
 FROM ${NODE_IMAGE} AS base
 ENV CI=true PNPM_STORE_DIR=/pnpm/store NEXT_TELEMETRY_DISABLED=1
-RUN npm install --global pnpm@12.18.0 && npm cache clean --force
+RUN npm install --global pnpm@12.31.0 && npm cache clean --force
 WORKDIR /repo
 
 FROM base AS build
