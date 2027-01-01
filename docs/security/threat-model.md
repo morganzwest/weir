@@ -74,11 +74,11 @@ Tenant-authored TypeScript runs in a fresh isolated-vm isolate per execution (SP
 | T | SCIM PATCH that escalates a role or renames into another domain | Group-to-role mapping set by Owners only; renames gated on verified domains; Owner cannot be removed by SCIM | `scim.int.test.ts` | None known |
 | R | A person denies a privileged action | Ledger entries for member, role, SSO, SCIM, key, provider and policy changes (SEC-10, §6.6) | ledger tests per service | None |
 | I | Account enumeration through sign-in, reset or SSO discovery | Same copy and timing for unknown emails; SSO discovery never lists providers (auth#5) | `auth.spec.ts`, `sso.spec.ts` | Sign-up reveals that an email is taken (product choice) |
-| I | TOTP secrets, backup codes or SCIM tokens readable from the database | TOTP secrets encrypted with the auth secret (Better Auth); backup codes hashed; SCIM tokens and API keys stored as SHA-256 | Better Auth tests, `scim/tokens.ts` tests | `BETTER_AUTH_SECRET` compromise exposes TOTP secrets: see the rotation runbook |
+| I | TOTP secrets, backup codes or SCIM tokens readable from the database | TOTP secrets and backup codes encrypted with the auth secret (Better Auth); SCIM tokens and API keys stored as SHA-256 | Better Auth tests, `scim/tokens.ts` tests | `BETTER_AUTH_SECRET` compromise exposes TOTP secrets and backup codes: see the rotation runbook |
 | I | IdP metadata fetch used for SSRF | Metadata URL fetch through the SSRF guard | `metadata-fetch.test.ts` | None known |
 | D | Lockout of a victim by repeated wrong codes | Account lock of 15 minutes after ten failures only; passkeys and SSO unaffected | throttle tests | Targeted nuisance is possible; the lock is short |
 | E | Member raises own role or reaches another workspace | `authorize()` per service call, roles from the membership row, workspace list in `app.workspace_ids` for RLS | `members.spec.ts`, `tenancy.spec.ts`, T8.2 suite | None known |
-| E | Enforced SSO bypassed with a password | Enforce SSO blocks password and passkey sign-in except for one break-glass Owner | `sso.spec.ts` | The break-glass Owner must have two-factor (enforced) |
+| E | Signing in without SSO while it is enforced | Checked where every session is created: only SSO is accepted for the verified domains, except for one break-glass Owner, who needs two-factor (ADR 0003). Switching it on ends other sessions | `enforce-sso.int.test.ts`, `sso.spec.ts` | With no active break-glass Owner, every active Owner may sign in without SSO until one is chosen. API keys, MCP clients and CLI sessions last until revoked or the membership ends |
 
 ## 5. Workspace MCP server (`apps/api/src/routes/mcp.ts`)
 

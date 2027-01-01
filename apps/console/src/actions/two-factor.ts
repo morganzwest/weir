@@ -15,6 +15,7 @@ import {
 import { organisationsRequiringTwoFactor } from '@weir/core';
 import {
   AUTH_COPY,
+  SSO_COPY,
   twoFactorChallengeSchema,
   twoFactorPasswordSchema,
   twoFactorVerifySchema,
@@ -64,6 +65,9 @@ function codeFailure(error: unknown, recovery: boolean): Failure | null {
       return { ok: false, formError: AUTH_COPY.twoFactorExpired, restart: true };
     case 'ACCOUNT_TEMPORARILY_LOCKED':
       return { ok: false, formError: AUTH_COPY.twoFactorLocked, restart: true };
+    // D-158: SSO was enforced between the password and the code.
+    case 'SSO_REQUIRED':
+      return { ok: false, formError: SSO_COPY.required, restart: true };
     default:
       return null;
   }

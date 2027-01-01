@@ -24,7 +24,7 @@ import {
 } from '@weir/db';
 import { ORG_ROLES, ORG_SLUG_PATTERN, type OrgRole } from '@weir/schemas';
 import { span } from '@weir/telemetry';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 
 export interface WorkspaceAccess {
   /** `timeZone` is the IANA zone times are shown in (NFR-09). */
@@ -33,7 +33,10 @@ export interface WorkspaceAccess {
     slug: string;
     name: string;
     timeZone: string;
-    /** "Require two-factor" (FR-10, D-36): the console sends non-compliant sessions to set-up. */
+    /**
+     * Whether this person's session needs two-factor here (FR-10, D-36): the console sends
+     * non-compliant sessions to set-up. See membershipQuery().
+     */
     requireMfa: boolean;
   };
   workspace: { id: WorkspaceId; name: string };
@@ -75,7 +78,11 @@ function tenantFor(
   return { orgId, workspaceIds, userId, actor: userActor(userId, name) };
 }
 
-/** The user's active memberships with their organisations, oldest first. */
+/**
+ * The user's active memberships with their organisations, oldest first. `requireMfa` is the rule for
+ * this person: the organisation's "Require two-factor", and always for an Owner while SSO is
+ * enforced (ADR 0003), so that the break-glass Owner needs two-factor without SSO.
+ */
 export function membershipQuery(tx: Tx, userId: UserId, orgSlug?: string) {
   return tx
     .select({
@@ -85,7 +92,7 @@ export function membershipQuery(tx: Tx, userId: UserId, orgSlug?: string) {
       slug: organisations.slug,
       name: organisations.name,
       timeZone: organisations.timeZone,
-      requireMfa: organisations.requireMfa,
+      requireMfa: sql<boolean>`(${organisations.requireMfa} or (${organisations.ssoEnforced} and ${members.role} = 'owner'))`,
       primaryWorkspaceId: organisations.primaryWorkspaceId,
     })
     .from(members)

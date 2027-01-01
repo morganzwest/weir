@@ -38,8 +38,19 @@ Use **`@node-saml/node-saml` 5.x** (the maintained core of passport-saml; xml-cr
 | Session | A Better Auth plugin endpoint marked `SERVER_ONLY` (not routable over HTTP) creates the session and sets the signed cookie. The ACS is a Next.js route handler in `apps/console` that validates the response, calls core to provision, calls the server-only endpoint and redirects (303). SSO sign-in skips the OTP screen. |
 | Account matching | The asserted email must belong to one of the connection's verified domains; otherwise the response is refused (an IdP cannot sign in users of domains its organisation has not proved). The user is found by email (`users.email` is unique and lower case). |
 | JIT | A user who is not a member gets an `active` membership with `jit_default_role` (Viewer, Approver or Builder; never Admin or Owner) when JIT is on, in one `withTenant()` transaction that also creates the user if needed (`email_verified = true`, no password) and appends `member.joined` (new type) with a system actor `SSO`. Suspended members are refused. With JIT off, non-members are refused. |
-| Enforce SSO | `organisations.sso_enforced` (exists since migration 0000). When on, `/sign-in/email` refuses users whose email domain is a verified domain of that organisation, except the connection's **break-glass Owner** (required to turn enforcement on). Checked in the existing `weir-guards` Better Auth hook through `sso_discover()`. |
+| Enforce SSO | `organisations.sso_enforced` (exists since migration 0000). When on, people whose email domain is a verified domain of that organisation get a session only through SSO, except the connection's **break-glass Owner** (required to turn enforcement on). Checked through `sso_discover()` in Better Auth's `session.create.before` hook, so it covers every sign-in method, and on `/sign-in/email` before the password is looked at. See "Enforce SSO in detail". |
 | Domain verification | TXT record `weir-verification=<token>` at the domain apex, checked on demand with `node:dns` (injectable resolver for tests). A verified domain belongs to one organisation only (partial unique index). |
+
+#### Enforce SSO in detail
+
+| Question | Decision |
+|---|---|
+| Who it covers | People with an address on a verified domain. A member with another address cannot use this SSO (the response would be refused), so they keep their own sign-in methods. |
+| Which methods | All of them, where the session is created: password, passkey, and an authenticator or recovery code for a sign-in that started earlier. Only sessions created by the SSO endpoint pass. A refused sign-in never stores a session. |
+| Existing sessions | Switching it on deletes the sessions of members it covers that did not come from SSO. SSO sessions and every session of the break-glass Owner stay. The same happens for a domain verified later and when another break-glass Owner is chosen. |
+| Two-factor for the break-glass Owner | Needed when they are chosen: an authenticator app or a passkey. Afterwards, an Owner's session that did not come from SSO must meet the two-factor rule while SSO is enforced, whatever the organisation's own setting: a password session without an authenticator app goes to two-factor set-up first. Sign-in itself is not refused, so a break-glass Owner from before this rule, or one whose authenticator was reset, can always get in and set it up. |
+| Keeping a way in | The break-glass Owner cannot be demoted or removed until another one is chosen. If the organisation still has no active break-glass Owner (for example because the account was deleted), its active Owners may sign in without SSO, with the same two-factor rule, until one is chosen. |
+| Not covered | API keys, MCP clients and Weir CLI sessions that were already authorised. They end when the membership does, or when they are revoked. A new one needs a console session. |
 
 ### SCIM 2.0: own endpoints in `apps/api` (for T7.4)
 

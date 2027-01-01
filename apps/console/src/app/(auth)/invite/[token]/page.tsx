@@ -4,7 +4,7 @@
 // click. Unknown, used, revoked and expired links say so. The page is anonymous: it finds the
 // invitation only by the link's secret.
 
-import { passwordSignInBlocked } from '@weir/auth';
+import { ssoRequired } from '@weir/auth';
 import { viewInvitation } from '@weir/core';
 import { MEMBERS_COPY, SSO_COPY } from '@weir/schemas';
 import { Button } from '@weir/ui';
@@ -85,7 +85,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
 
   // The address's domain signs in with SSO only (D-158): no password form, which could create
   // the account but never sign in. Signing in through the IdP accepts the invitation.
-  if (await passwordSignInBlocked(view.email, async () => null)) {
+  if (await ssoRequired(view.email, async () => null)) {
     return (
       <div className="wa-step w-full">
         <AuthHeading align="left" title={`Join ${view.organisationName}`} subtitle={intro} />

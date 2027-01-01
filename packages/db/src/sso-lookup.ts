@@ -10,9 +10,9 @@ import type { OrgId, UserId } from './ids';
 
 export interface SsoDiscovery {
   orgId: OrgId;
-  /** organisations.sso_enforced: password sign-in is refused for this domain. */
+  /** organisations.sso_enforced: this domain signs in only with SSO. */
   enforced: boolean;
-  /** The Owner who may still sign in with a password while enforced. */
+  /** The Owner who may still sign in without SSO while enforced. */
   breakGlassUserId: UserId | null;
 }
 
