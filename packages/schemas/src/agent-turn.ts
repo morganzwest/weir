@@ -15,7 +15,8 @@ export type AgentTurnStatus = (typeof AGENT_TURN_STATUSES)[number];
  * What the turn did (FR-43, D-24, D-123): answered in text, called a contract that the gateway
  * accepted, called one the gateway blocked, stopped by the daily budget before the model was
  * called, failed (the model could not be reached or refused), or skipped (agent paused or deleted
- * after the event was routed).
+ * after the event was routed, no reply needed, or a decision agent whose engine is off or has no
+ * key, or whose rules did nothing).
  */
 export const AGENT_TURN_ACTIONS = [
   'answered',

@@ -378,6 +378,9 @@ describe('Jev questions (D-309)', () => {
     expect(await turnOf(w, job.turnId)).toMatchObject({
       reason: AGENT_TURN_COPY.reasons.engineNeedsKey,
     });
+    expect((await ledgerOfTurn(w, job.turnId)).map((l) => l.summary)).toEqual([
+      'Front desk rules skipped a turn: engine has no API key',
+    ]);
   });
 });
 
@@ -561,6 +564,9 @@ describe('Jev turns (D-256)', () => {
       reason: AGENT_TURN_COPY.reasons.engineOff,
       jevMatch: null,
     });
+    expect((await ledgerOfTurn(w, job.turnId)).map((l) => l.summary)).toEqual([
+      'Front desk rules skipped a turn: engine switched off',
+    ]);
     expect(await repliesOf(w, job.turnId)).toEqual([]);
   });
 

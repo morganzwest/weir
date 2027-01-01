@@ -16,7 +16,7 @@ type TraceEventStatus = 'accepted' | 'blocked';
  * FR-43 outcomes of an agent turn (T3.8, D-123), as the trace words them: `working` until the turn
  * settles, `answered` from knowledge, `replied` without knowledge, `called` a contract the gateway
  * accepted, `blocked` by the gateway, stopped at its daily budget, `failed` (no model answer) or
- * `skipped` (agent paused or deleted).
+ * `skipped` (for example the agent was paused, or no reply was needed).
  */
 export type TraceTurnOutcome =
   | 'working'
