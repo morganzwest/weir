@@ -1476,14 +1476,18 @@ fetch_backup() {
 }
 
 # Loads the dump $1 next to the live database and swaps the two only when it loaded completely.
-# The replaced database is kept as weir_replaced until the caller drops it.
-load_database() {
+load_database() { load_incoming "$1" && swap_in_incoming; }
+# Loads the dump $1 as weir_incoming, next to the live database.
+load_incoming() {
   admin_sql 'drop database if exists weir_incoming with (force)' \
     'create database weir_incoming template template0' || return 1
   compose exec -T postgres pg_restore -U postgres -d weir_incoming --exit-on-error <"$1" || {
     drop_database weir_incoming || true
     return 1
   }
+}
+# The replaced database is kept as weir_replaced until the caller drops it.
+swap_in_incoming() {
   drop_database weir_replaced || return 1
   admin_sql --single-transaction \
     "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'weir'" \
@@ -1492,7 +1496,7 @@ load_database() {
   apply_roles
 }
 
-# Puts the database that load_database replaced back.
+# Puts the database that swap_in_incoming replaced back.
 undo_load_database() {
   admin_sql --single-transaction \
     "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'weir'" \
@@ -1503,6 +1507,49 @@ undo_load_database() {
 drop_database() { admin_sql "drop database if exists $1 with (force)" 2>/dev/null; }
 
 stop_apps() { compose stop caddy web api engine >/dev/null 2>&1; }
+
+# What the backup in weir_incoming had not finished, as runs|agent turns|approvals|messages.
+count_unfinished() {
+  postgres_sql weir_incoming "select
+    (select count(*) from runs where status in ('queued', 'running', 'waiting')),
+    (select count(*) from agent_turns where status <> 'completed'),
+    (select count(*) from approvals where status = 'pending'),
+    (select count(*) from conversation_handoffs, jsonb_each(deliveries) d where d.value->>'state' = 'pending')
+      + (select count(*) from pgboss.job where state < 'completed'
+         and name in ('notification.email', 'notification.push', 'notification.teams'))" 2>/dev/null
+}
+
+# Sets OPEN_WORK to cancel or continue, unless --unfinished did. Work that the backup caught half way
+# may have been finished since, so it never runs again without an answer.
+OPEN_WORK=""
+ask_unfinished() {
+  local found runs turns approvals messages
+  found="$(count_unfinished)" || found=""
+  [[ "${found}" != "0|0|0|0" ]] || { OPEN_WORK=none; return 0; }
+  say ""
+  if [[ "${found}" =~ ^[0-9]+(\|[0-9]+){3}$ ]]; then
+    IFS='|' read -r runs turns approvals messages <<<"${found}"
+    say "When this backup was made, this was unfinished:"
+    say "  flow runs: ${runs}, agent turns: ${turns}, approvals: ${approvals}, messages and alerts to send: ${messages}"
+  else
+    say "Weir could not count what was unfinished when this backup was made."
+  fi
+  if [[ -z "${OPEN_WORK}" ]] && have_tty; then
+    say "Some of it may have been done since. If it continues, messages and requests can be sent twice."
+    say "Weir stays offline until you answer."
+    while [[ ! "${OPEN_WORK}" =~ ^(cancel|continue)$ ]]; do
+      printf 'Type continue to run it, or cancel [cancel]: ' >/dev/tty
+      # No answer, for example because the connection was lost, is not a yes.
+      IFS= read -r OPEN_WORK </dev/tty || OPEN_WORK=cancel
+      OPEN_WORK="${OPEN_WORK:-cancel}"
+    done
+  fi
+  OPEN_WORK="${OPEN_WORK:-cancel}"
+}
+
+cancel_unfinished() {
+  compose --progress quiet run --rm -T --no-deps engine --enable-source-maps dist/cancel-unfinished.js </dev/null >/dev/null
+}
 
 # Extracts and checks the backup $1 into the directory $2.
 open_backup() {
@@ -1528,6 +1575,10 @@ cmd_restore() {
     case "$1" in
       --keys) keys="${2:-}"; [[ -f "${keys}" ]] || die "--keys needs the file written by: weirctl backup --keys"; shift ;;
       --remote) remote=true ;;
+      --unfinished)
+        OPEN_WORK="${2:-}"
+        [[ "${OPEN_WORK}" =~ ^(cancel|continue)$ ]] || die "--unfinished needs cancel or continue"
+        shift ;;
       --yes | -y) ASSUME_YES=true ;;
       -*) die "unknown option $1. See: weirctl help" ;;
       *) file="$1" ;;
@@ -1589,14 +1640,21 @@ Nothing was changed"
   ok "${saved}"
 
   step "Restoring the backup of ${made}"
-  if ! load_database "${work}/database.dump"; then
+  if ! load_incoming "${work}/database.dump"; then
+    start_all || true
+    die "the backup did not load; the current data is unchanged"
+  fi
+  ask_unfinished
+  # Without its container, a restart of the server cannot start the engine before the work is cancelled.
+  [[ "${OPEN_WORK}" != cancel ]] || compose rm --stop --force engine >/dev/null 2>&1 || true
+  if ! swap_in_incoming; then
     start_all || true
     die "the backup did not load; the current data is unchanged"
   fi
   if [[ -n "${new_key}" ]]; then
     use_keys "${keys}" "${new_key}"
   fi
-  if ! run_migrations || ! start_all; then
+  if ! run_migrations || ! { [[ "${OPEN_WORK}" != cancel ]] || cancel_unfinished; } || ! start_all; then
     show_unhealthy
     warn "Weir did not start with the restored data; putting the previous data back"
     stop_apps
@@ -1610,6 +1668,10 @@ Nothing was changed"
   say ""
   say "Weir now holds the data of ${made}. The data it replaced is in"
   say "${saved}"
+  case "${OPEN_WORK}" in
+    cancel) say "What was unfinished in the backup was cancelled. The runs show \"Cancelled after a restore\"." ;;
+    continue) say "What was unfinished in the backup continues." ;;
+  esac
   [[ -z "${new_key}" ]] || say "The keys it replaced are in ${WEIR_DIR}/kek/replaced-*."
   missing="$(comm -23 <(env_value APP_SETTINGS "${work}/backup.env" | tr ',' '\n' | sort) <(app_settings | tr ',' '\n' | sort) | paste -sd' ' -)"
   if [[ -n "${missing}" ]]; then
@@ -1960,6 +2022,9 @@ weirctl looks after Weir on this server. Run it as root (sudo).
                                      replace all data with a backup
   weirctl restore --remote [<id>] [--keys <file>]
                                      the same, with a copy from your storage
+  weirctl restore ... --unfinished cancel|continue
+                                     what to do with runs, agent turns and approvals that were
+                                     unfinished in the backup, without a question (cancel)
   weirctl doctor                     look for problems and say how to fix them
   weirctl restart                    start everything, applying changes to app.env
   weirctl setup-link                 show the one-time link that creates the first account

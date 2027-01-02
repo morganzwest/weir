@@ -1,4 +1,5 @@
 // Agent turns (T3.8, FR-43, D-123).
+export { cancelUnfinishedTurns } from './cancel-unfinished';
 export { createPiiMasker, type PiiMasker } from './pii-mask';
 export { buildTurnPrompt } from './prompt';
 // Agent test suites (D-288 to D-290): the runtime's test entry point and the worker.

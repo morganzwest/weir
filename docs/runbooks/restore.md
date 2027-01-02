@@ -160,10 +160,21 @@ host. Every step is **OWNER**.
    (and `recovery_target_time`, `recovery_target_action` if set), then
    `docker compose exec postgres psql -U postgres -c "SELECT pg_reload_conf()"`.
 7. **Smoke test** with the drill's checks (the queries in step 3 of `restore-drill.sh`), then, once
-   the apps are up (step 8), "Verify ledger integrity" from the command palette or the Ledger page.
-8. **Start the apps:** `docker compose up -d`; check `/health`, sign in, open Runs and Ledger.
-9. **Take a fresh base backup at once:** `systemctl start weir-walg-backup.service`.
-10. Record the incident RTO in section 6 and write the post-incident review.
+   the apps are up (step 9), "Verify ledger integrity" from the command palette or the Ledger page.
+8. **Decide about unfinished work, before the engine starts.** Runs, agent turns, approvals and
+   messages that were under way at the recovered moment are still queued. Anything that finished after
+   that moment would run a second time, and overdue steps run at once.
+   - To cancel them (the safe choice, and the right one after recovering to an earlier point in time):
+     `docker compose run --rm --no-deps engine --enable-source-maps dist/cancel-unfinished.js`. The
+     runs then show "Cancelled after a restore", with a ledger entry each. It prints how many it
+     cancelled and can be run again after an error. Regular jobs continue.
+   - To let them continue, skip this step. With the latest recovery point, at most the last few
+     minutes can repeat.
+
+   `weirctl restore` on a self-hosted server asks this question itself (ADR 0006, section 6).
+9. **Start the apps:** `docker compose up -d`; check `/health`, sign in, open Runs and Ledger.
+10. **Take a fresh base backup at once:** `systemctl start weir-walg-backup.service`.
+11. Record the incident RTO in section 6 and write the post-incident review.
 
 ## 6. Drill log
 

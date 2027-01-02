@@ -45,7 +45,8 @@ describe('MCP OAuth secrets (D-264)', () => {
     expect(hash).toMatch(/^[0-9a-f]{64}$/);
     expect(hash).not.toContain(secret.slice(4));
     expect(mcpOAuthSecretMatches(secret, hash)).toBe(true);
-    expect(mcpOAuthSecretMatches(`${secret.slice(0, -1)}0`, hash)).toBe(false);
+    const otherEnd = secret.endsWith('0') ? '1' : '0';
+    expect(mcpOAuthSecretMatches(`${secret.slice(0, -1)}${otherEnd}`, hash)).toBe(false);
     expect(mcpOAuthSecretMatches(secret, 'not-a-hash')).toBe(false);
   });
 });

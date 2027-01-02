@@ -10,8 +10,10 @@ import {
   type JobQueue,
   jobQueue,
   newId,
+  type RetentionWorkspace,
   type RunId,
   schema,
+  type TenantCtx,
   type Tx,
   type WorkspaceId,
   withTenant,
@@ -145,26 +147,66 @@ export async function cancelRun(
     withTenant(tenant, async (tx) => {
       const run = await lockRun(tx, workspaceId, runId);
       if (!isActiveRunStatus(run.status)) throw new Conflict(RUN_COPY.alreadyFinished);
-      await cancelLocked(tx, actor, workspaceId, run, now, queue);
+      await cancelLocked(tx, tenant, workspaceId, run, now, queue);
       return { runId, status: 'cancelled' as const };
     }),
   );
 }
 
+/** Who cancels what was unfinished in a restored backup. */
+const RESTORE_ACTOR = { kind: 'system', id: 'restore', label: 'Restore' } as const;
+
+/**
+ * After a restore (ADR 0006 section 6): cancels every queued, running or waiting run of a workspace,
+ * with "Cancelled after a restore" as the reason, and withdraws their approvals. The engine must be
+ * stopped. Each run has its own transaction, so a pass that was cut off can be repeated. Returns how
+ * many runs were unfinished.
+ */
+export async function cancelUnfinishedRuns(
+  { orgId, workspaceId }: RetentionWorkspace,
+  deps: RunActionDeps = {},
+): Promise<number> {
+  const tenant: TenantCtx = { orgId, workspaceIds: [workspaceId], actor: RESTORE_ACTOR };
+  const now = (deps.now ?? (() => new Date()))();
+  const queue = deps.queue ?? jobQueue;
+  // Oldest first: a parent is cancelled with the children it waits for.
+  const unfinished = await withTenant(tenant, (tx) =>
+    tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, [...ACTIVE_RUN_STATUSES])))
+      .orderBy(asc(runs.createdAt), asc(runs.id)),
+  );
+  for (const { id } of unfinished) {
+    await withTenant(tenant, async (tx) => {
+      const run = await lockRun(tx, workspaceId, id);
+      if (!isActiveRunStatus(run.status)) return;
+      await cancelLocked(tx, tenant, workspaceId, run, now, queue, { afterRestore: true });
+    });
+  }
+  return unfinished.length;
+}
+
 /** Cancels a locked, active run and the active children it waits for (D-246). */
 async function cancelLocked(
   tx: Tx,
-  actor: FlowActor,
+  tenant: TenantCtx,
   workspaceId: WorkspaceId,
   run: LockedRun,
   now: Date,
   queue: JobQueue,
-  /** False for a child cancelled with its parent, which has nothing left to wake. */
-  wakeParent = true,
+  options: {
+    /** A child cancelled with its parent, which has nothing left to wake. */
+    withParent?: boolean;
+    /** Every other unfinished run is cancelled too, so there is none to start or wake. */
+    afterRestore?: boolean;
+  } = {},
 ): Promise<void> {
-  const { tenant } = actor;
+  const { withParent = false, afterRestore = false } = options;
   const runId = run.id;
-  const error = RUN_COPY.cancelled(tenant.actor.kind);
+  const error = afterRestore
+    ? RUN_COPY.cancelledAfterRestore
+    : RUN_COPY.cancelled(tenant.actor.kind);
   const open = await tx
     .select({ id: steps.id, logs: steps.logs })
     .from(steps)
@@ -183,7 +225,7 @@ async function cancelLocked(
           {
             ts: now.toISOString(),
             level: 'warn' as const,
-            msg: RUN_COPY.log.cancelled(tenant.actor.kind),
+            msg: afterRestore ? error : RUN_COPY.log.cancelled(tenant.actor.kind),
           },
         ].slice(-STEP_LIMITS.maxLogs),
       })
@@ -219,7 +261,7 @@ async function cancelLocked(
   // (D-114, D-134). A wait step's `wait.timeout` job is keyed by the step.
   await queue.cancelQueued(tx, QUEUE_NAMES.runAdvance, runId);
   for (const step of open) await queue.cancelQueued(tx, QUEUE_NAMES.waitTimeout, step.id);
-  if (!run.test) await admitNext(tx, run.flowId, queue);
+  if (!run.test && !afterRestore) await admitNext(tx, run.flowId, queue);
   const children = await tx
     .select({ id: runs.id })
     .from(runs)
@@ -234,10 +276,13 @@ async function cancelLocked(
   for (const child of children) {
     const locked = await lockRun(tx, workspaceId, child.id);
     if (isActiveRunStatus(locked.status)) {
-      await cancelLocked(tx, actor, workspaceId, locked, now, queue, false);
+      await cancelLocked(tx, tenant, workspaceId, locked, now, queue, {
+        withParent: true,
+        afterRestore,
+      });
     }
   }
-  if (wakeParent && run.parentRunId && run.parentWaits) {
+  if (!withParent && !afterRestore && run.parentRunId && run.parentWaits) {
     await queue.schedule(
       tx,
       QUEUE_NAMES.runAdvance,

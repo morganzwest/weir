@@ -28,7 +28,7 @@ server and never delete the only good backup.
 | 3 | Connecting | `weirctl backup connect`, which proves write, read and delete first |
 | 4 | Keys | Encrypted before leaving. The keys file gains the backup password |
 | 5 | Off-server retention | 35 daily backups |
-| 6 | Restore | `weirctl restore --remote --keys <file>` on a blank server |
+| 6 | Restore | `weirctl restore --remote --keys <file>` on a blank server. Unfinished work is cancelled unless a person lets it continue |
 | 7 | Warnings | `status` and `doctor`, then the console and email |
 
 ## 1. Every night
@@ -151,6 +151,32 @@ is caught by the checksum of the dump. Writing respects locks: `weirctl` removes
 The new server only reads until somebody runs `backup connect` on it. Copies are grouped by domain, so a
 Weir that moved carries on its own series. Two servers with one domain must not both be connected to the
 same folder: they would share the 35 days.
+
+### Work that was unfinished in the backup (added 2027-01-02)
+
+The dump holds the job queue too. Runs, agent turns, approvals and messages that were under way when it
+was made would go on after a restore, although they may have been finished since. That can send a message
+or a request twice.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Ask, and cancel without an answer (chosen)** | Nothing runs twice unless a person says so; every cancelled run, approval and turn says why, in Weir and in the ledger | A restore right after a backup also stops work that could safely go on |
+| B. Hold the work in Weir until somebody releases it | The choice can be made for each run | A new state for runs, turns and approvals, in the engine and the console, for a rare event |
+| C. Empty the job queue | One statement | Runs stay "running" for ever, and nothing says why |
+
+**Decision: A.**
+
+- `weirctl restore` counts the work after loading the backup and before it replaces the live data, and
+  asks. `--unfinished cancel|continue` answers in advance. Without a terminal, without an answer or if
+  the count fails, it cancels.
+- Cancelling runs in the engine's image, after the migrations and before the engine starts, through the
+  same code as a person's cancel. Runs and approvals end with a ledger entry; agent turns are settled as
+  skipped. If it fails, the restore is undone.
+- Messages of hand-offs are marked as not sent. Queued alerts (email, browser, Teams) are deleted: the job
+  is all there is of them, so they leave no ledger entry.
+- Regular jobs continue. So do agent tests and shadow runs, which change nothing outside Weir.
+- What other systems hold is not rolled back. HubSpot messages newer than the backup are read again, as
+  new ones, and may be answered again.
 
 ## 7. Knowing when it stops
 

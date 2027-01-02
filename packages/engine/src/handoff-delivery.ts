@@ -17,6 +17,7 @@ import {
   hubspotConnections,
   type OrgId,
   organisations,
+  type RetentionWorkspace,
   schema,
   type TenantCtx,
   type Tx,
@@ -34,6 +35,7 @@ import {
 import {
   conversationChannel,
   HANDOFF_COPY,
+  HANDOFF_DELIVERY_PARTS,
   HANDOFF_LIMITS,
   HANDOFF_SHEET_PARAM,
   type HandoffDelivery,
@@ -47,7 +49,7 @@ import {
 } from '@weir/schemas';
 import type { Logger } from '@weir/telemetry';
 import type { Vault } from '@weir/vault';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, or, sql } from 'drizzle-orm';
 import { type ChannelRegistry, createChannelRegistry } from './channels';
 import { ChannelError } from './channels/types';
 import { engineVaultFromEnv } from './connection-store';
@@ -399,6 +401,49 @@ export async function deliverHandoff(
   return job.part === 'guest'
     ? deliverGuest(tenant, workspaceId, loaded, deps, attempt)
     : deliverHubspot(tenant, workspaceId, loaded, deps, attempt);
+}
+
+/**
+ * After a restore (ADR 0006 section 6): what a workspace's hand-offs still had to send is marked as
+ * not sent, so their queued jobs do nothing. The engine must be stopped. Returns how many.
+ */
+export async function skipPendingDeliveries(
+  { orgId, workspaceId }: RetentionWorkspace,
+  clock: Clock,
+): Promise<number> {
+  const tenant: TenantCtx = { orgId, workspaceIds: [workspaceId], actor: ACTOR };
+  const pending = await withTenant(tenant, (tx) =>
+    tx
+      .select({ id: conversationHandoffs.id, deliveries: conversationHandoffs.deliveries })
+      .from(conversationHandoffs)
+      .where(
+        and(
+          eq(conversationHandoffs.workspaceId, workspaceId),
+          or(
+            ...HANDOFF_DELIVERY_PARTS.map(
+              (part) =>
+                sql`${conversationHandoffs.deliveries}->${part}::text->>'state' = 'pending'`,
+            ),
+          ),
+        ),
+      ),
+  );
+  let skipped = 0;
+  for (const { id, deliveries } of pending) {
+    const read = readHandoffDeliveries(deliveries);
+    for (const part of HANDOFF_DELIVERY_PARTS) {
+      const delivery = read[part];
+      if (delivery?.state !== 'pending') continue;
+      await record(tenant, id, part, {
+        ...delivery,
+        state: 'skipped',
+        at: clock.now().toISOString(),
+        detail: HANDOFF_COPY.delivery.restored,
+      });
+      skipped += 1;
+    }
+  }
+  return skipped;
 }
 
 const RETRY_LIMIT =

@@ -196,7 +196,7 @@ export type TurnOutcome =
 
 const RUNTIME_ACTOR = { kind: 'system', id: 'agent-runtime', label: 'Agent runtime' } as const;
 
-const agentActor = (agent: { id: string; name: string }) =>
+export const agentActor = (agent: { id: string; name: string }) =>
   ({ kind: 'agent', id: agent.id, label: agent.name }) as const;
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -1391,7 +1391,7 @@ function uncalledOutcome(call: PendingCall, code?: string): ToolOutcome {
 }
 
 /** What an undecided turn did so far: the usage and calls of its earlier attempts (ADR 0008). */
-function decisionSoFar(progress: AgentTurnProgress): TurnDecision {
+export function decisionSoFar(progress: AgentTurnProgress): TurnDecision {
   const toolCalls = progress.calls.map((call) =>
     call.state === 'done' ? call.record : uncalledOutcome(call).record,
   );
@@ -1986,6 +1986,7 @@ const SKIPPED_BECAUSE: ReadonlyMap<string, string> = new Map([
   [AGENT_TURN_COPY.reasons.deleted, 'agent deleted'],
   [AGENT_TURN_COPY.reasons.paused, 'agent paused'],
   [AGENT_TURN_COPY.reasons.noReply, 'no reply needed'],
+  [AGENT_TURN_COPY.reasons.restored, 'cancelled after a restore'],
   [AGENT_TURN_COPY.reasons.engineOff, 'engine switched off'],
   [AGENT_TURN_COPY.reasons.engineNeedsKey, 'engine has no API key'],
 ]);
@@ -2073,7 +2074,8 @@ function jevTurnSummary(
   }
 }
 
-async function ledgerTurn(
+/** The `agent.turn` ledger entry of a settled turn. */
+export async function ledgerTurn(
   tx: Tx,
   ctx: TenantCtx,
   input: {

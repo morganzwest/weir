@@ -46,6 +46,8 @@ export const actorNoun = (kind: string): string => ACTOR_NOUN[kind] ?? 'the syst
 export const RUN_COPY = {
   notFound: 'Run not found.',
   cancelled: (actorKind: string) => `Cancelled by ${actorNoun(actorKind)}`,
+  /** ADR 0006 section 6: the run was unfinished in a backup that was restored. */
+  cancelledAfterRestore: 'Cancelled after a restore',
   timedOut: (minutes: number) => `Run timed out after ${minutes} min`,
   alreadyFinished: 'This run has already finished.',
   retryNotFailed: 'Only a failed run can be retried.',

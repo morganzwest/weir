@@ -8,7 +8,7 @@ import { startPostgres, type TestPostgres } from '@weir/testing';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appDatabase, closeDatabase, configureDatabase, type Tx } from './client';
-import { jobQueue } from './job-queue';
+import { clearQueue, jobQueue } from './job-queue';
 import { runMigrations } from './migrate';
 
 let pg: TestPostgres;
@@ -139,5 +139,33 @@ describe('jobQueue.cancelQueued (D-114)', () => {
     expect(await queued(key)).toEqual([]);
     expect(await queued(other)).toEqual([later.getTime()]);
     expect(await inTx((tx) => jobQueue.cancelQueued(tx, QUEUE_NAMES.runAdvance, key))).toBe(0);
+  });
+});
+
+describe('clearQueue (ADR 0006)', () => {
+  it('deletes the queued and the started jobs of one queue only', async () => {
+    const key = nextKey();
+    const later = new Date(Date.now() + DAY);
+    await inTx(async (tx) => {
+      await jobQueue.send(tx, QUEUE_NAMES.notificationEmail, { n: 1 }, { startAfter: later });
+      await jobQueue.send(tx, QUEUE_NAMES.notificationEmail, { n: 2 });
+      await jobQueue.send(
+        tx,
+        QUEUE_NAMES.runAdvance,
+        { runId: key },
+        { singletonKey: key, startAfter: later },
+      );
+    });
+    const db = await appDatabase();
+    await db.execute(
+      sql`update pgboss.job set state = 'active', started_on = now()
+          where name = ${QUEUE_NAMES.notificationEmail} and data->>'n' = '2'`,
+    );
+    await clearQueue(QUEUE_NAMES.notificationEmail);
+    const left = await db.execute(
+      sql`select 1 from pgboss.job where name = ${QUEUE_NAMES.notificationEmail}`,
+    );
+    expect(left.rows).toEqual([]);
+    expect(await queued(key)).toEqual([later.getTime()]);
   });
 });

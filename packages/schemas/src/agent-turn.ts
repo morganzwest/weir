@@ -216,6 +216,8 @@ export const AGENT_TURN_COPY = {
     /** D-309: Jev is set up without an API key (the 0059 backfill). */
     engineNeedsKey: 'Jev needs an API key. Add one in Settings > Model providers.',
     deleted: 'The agent was deleted.',
+    /** ADR 0006 section 6: the turn was unfinished in a backup that was restored. */
+    restored: 'Cancelled after a restore.',
     overBudget: 'Daily budget reached.',
     notConnected: (provider: string) =>
       `${provider} is not connected. Connect it in Settings > Model providers.`,
