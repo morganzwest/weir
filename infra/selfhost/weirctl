@@ -1519,13 +1519,13 @@ count_unfinished() {
          and name in ('notification.email', 'notification.push', 'notification.teams'))" 2>/dev/null
 }
 
-# Sets UNFINISHED to cancel or continue, unless --unfinished did. Work that the backup caught half way
+# Sets OPEN_WORK to cancel or continue, unless --unfinished did. Work that the backup caught half way
 # may have been finished since, so it never runs again without an answer.
-UNFINISHED=""
+OPEN_WORK=""
 ask_unfinished() {
   local found runs turns approvals messages
   found="$(count_unfinished)" || found=""
-  [[ "${found}" != "0|0|0|0" ]] || { UNFINISHED=none; return 0; }
+  [[ "${found}" != "0|0|0|0" ]] || { OPEN_WORK=none; return 0; }
   say ""
   if [[ "${found}" =~ ^[0-9]+(\|[0-9]+){3}$ ]]; then
     IFS='|' read -r runs turns approvals messages <<<"${found}"
@@ -1534,17 +1534,17 @@ ask_unfinished() {
   else
     say "Weir could not count what was unfinished when this backup was made."
   fi
-  if [[ -z "${UNFINISHED}" ]] && have_tty; then
+  if [[ -z "${OPEN_WORK}" ]] && have_tty; then
     say "Some of it may have been done since. If it continues, messages and requests can be sent twice."
     say "Weir stays offline until you answer."
-    while [[ ! "${UNFINISHED}" =~ ^(cancel|continue)$ ]]; do
+    while [[ ! "${OPEN_WORK}" =~ ^(cancel|continue)$ ]]; do
       printf 'Type continue to run it, or cancel [cancel]: ' >/dev/tty
       # No answer, for example because the connection was lost, is not a yes.
-      IFS= read -r UNFINISHED </dev/tty || UNFINISHED=cancel
-      UNFINISHED="${UNFINISHED:-cancel}"
+      IFS= read -r OPEN_WORK </dev/tty || OPEN_WORK=cancel
+      OPEN_WORK="${OPEN_WORK:-cancel}"
     done
   fi
-  UNFINISHED="${UNFINISHED:-cancel}"
+  OPEN_WORK="${OPEN_WORK:-cancel}"
 }
 
 cancel_unfinished() {
@@ -1576,8 +1576,8 @@ cmd_restore() {
       --keys) keys="${2:-}"; [[ -f "${keys}" ]] || die "--keys needs the file written by: weirctl backup --keys"; shift ;;
       --remote) remote=true ;;
       --unfinished)
-        UNFINISHED="${2:-}"
-        [[ "${UNFINISHED}" =~ ^(cancel|continue)$ ]] || die "--unfinished needs cancel or continue"
+        OPEN_WORK="${2:-}"
+        [[ "${OPEN_WORK}" =~ ^(cancel|continue)$ ]] || die "--unfinished needs cancel or continue"
         shift ;;
       --yes | -y) ASSUME_YES=true ;;
       -*) die "unknown option $1. See: weirctl help" ;;
@@ -1646,7 +1646,7 @@ Nothing was changed"
   fi
   ask_unfinished
   # Without its container, a restart of the server cannot start the engine before the work is cancelled.
-  [[ "${UNFINISHED}" != cancel ]] || compose rm --stop --force engine >/dev/null 2>&1 || true
+  [[ "${OPEN_WORK}" != cancel ]] || compose rm --stop --force engine >/dev/null 2>&1 || true
   if ! swap_in_incoming; then
     start_all || true
     die "the backup did not load; the current data is unchanged"
@@ -1654,7 +1654,7 @@ Nothing was changed"
   if [[ -n "${new_key}" ]]; then
     use_keys "${keys}" "${new_key}"
   fi
-  if ! run_migrations || ! { [[ "${UNFINISHED}" != cancel ]] || cancel_unfinished; } || ! start_all; then
+  if ! run_migrations || ! { [[ "${OPEN_WORK}" != cancel ]] || cancel_unfinished; } || ! start_all; then
     show_unhealthy
     warn "Weir did not start with the restored data; putting the previous data back"
     stop_apps
@@ -1668,7 +1668,7 @@ Nothing was changed"
   say ""
   say "Weir now holds the data of ${made}. The data it replaced is in"
   say "${saved}"
-  case "${UNFINISHED}" in
+  case "${OPEN_WORK}" in
     cancel) say "What was unfinished in the backup was cancelled. The runs show \"Cancelled after a restore\"." ;;
     continue) say "What was unfinished in the backup continues." ;;
   esac
