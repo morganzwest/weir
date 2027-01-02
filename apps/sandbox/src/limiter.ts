@@ -1,6 +1,6 @@
-// Bounds how many isolates run at once (D-100). isolated-vm's memory limit is a guideline: hostile
-// code can reach two to three times it, so the container's memory limit must cover
-// `concurrency x 3 x 128 MB` plus Node itself. Requests beyond the limit wait in a short queue;
+// Bounds how many isolates run at once (D-100). isolated-vm's memory limit is a guideline: many
+// small objects can take up to about three and a half times it, so the container's memory limit must
+// cover `concurrency x 3.5 x 128 MB` plus Node itself. Requests beyond the limit wait in a short queue;
 // when the queue is full or the wait is too long the caller gets `busy` and retries later.
 
 type Release = () => void;

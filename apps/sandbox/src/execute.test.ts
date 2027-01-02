@@ -335,6 +335,126 @@ describe('executeStep: limits and isolation (SEC-05)', () => {
     });
   });
 
+  it.each([
+    ['DateTimeFormat', "new Intl.DateTimeFormat('en-GB', { dateStyle: 'full' })"],
+    ['DateTimeFormat without new', "Intl.DateTimeFormat('en-GB')"],
+    ['its constructor property', "new (Intl.DateTimeFormat.prototype.constructor)('en-GB')"],
+    ['its format function', "new Intl.DateTimeFormat('en-GB').format"],
+    ['NumberFormat', "new Intl.NumberFormat('en-GB')"],
+    ['Collator', "new Intl.Collator('en-GB')"],
+    ['PluralRules', "new Intl.PluralRules('en-GB')"],
+    ['RelativeTimeFormat', "new Intl.RelativeTimeFormat('en-GB')"],
+    ['ListFormat', "new Intl.ListFormat('en-GB')"],
+    ['DisplayNames', "new Intl.DisplayNames('en-GB', { type: 'region' })"],
+    ['DurationFormat', "new Intl.DurationFormat('en-GB')"],
+    ['Segmenter', "new Intl.Segmenter('en-GB')"],
+    ['Segments', 'segmenter.segment(text)'],
+    ['Segments iterator', 'segments[Symbol.iterator]()'],
+    ['Locale', "new Intl.Locale('en-GB')"],
+    ['Locale.maximize', 'locale.maximize()'],
+  ])('counts Intl objects towards the memory limit: %s', async (_kind, create) => {
+    const result = await run(
+      `
+        const text = 'word '.repeat(1000);
+        const segmenter = new Intl.Segmenter('en-GB');
+        const segments = segmenter.segment(text);
+        const locale = new Intl.Locale('en-GB');
+        export default () => {
+          const kept: unknown[] = [];
+          for (let i = 0; i < 9000; i++) kept.push(${create});
+          return kept.length;
+        };
+      `,
+      { memoryMb: 32 },
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: 'memory_limit' } });
+  });
+
+  it('counts the text of a list while Intl.ListFormat joins it', async () => {
+    const result = await run(
+      `export default () => {
+        const list = new Array(40).fill('x'.repeat(1024 * 1024));
+        return new Intl.ListFormat('en-GB').format(list).length;
+      };`,
+      { memoryMb: 32 },
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: 'memory_limit' } });
+  });
+
+  it('formats dates, numbers and text in a long loop', async () => {
+    const result = await run(
+      `export default () => {
+        for (let i = 0; i < 1000; i++) {
+          new Intl.DateTimeFormat('en-GB').format(0);
+          new Intl.NumberFormat('en-GB').format(i);
+          new Date(0).toLocaleDateString('en-GB');
+          i.toLocaleString('en-GB');
+          'a'.localeCompare('b', 'en-GB');
+        }
+        const list = new Intl.ListFormat('en-GB');
+        const segments = new Intl.Segmenter('en-GB', { granularity: 'word' }).segment('two words');
+        const errorOf = (make: () => unknown) => {
+          try { make(); return 'none'; } catch (error: any) { return error.name; }
+        };
+        return {
+          date: new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC' }).format(0),
+          number: Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP' }).format(1234.5),
+          list: [list.format(['a', 'b', 'c']), list.format(new Set(['a', 'b'])), list.format()],
+          parts: list.formatToParts(['a', 'b']).length,
+          words: Array.from(segments, (part) => part.segment),
+          locale: new Intl.Locale('en').maximize().toString(),
+          identity: [
+            new Intl.DateTimeFormat() instanceof Intl.DateTimeFormat,
+            new Intl.DateTimeFormat().constructor === Intl.DateTimeFormat,
+            Intl.DateTimeFormat.name,
+            Intl.Segmenter.prototype.segment.name,
+          ],
+          errors: [
+            errorOf(() => list.format(['a', 1] as any)),
+            errorOf(() => (Intl as any).ListFormat('en-GB')),
+            errorOf(() => new Intl.NumberFormat('en-GB', { style: 'currency' })),
+          ],
+        };
+      };`,
+      { memoryMb: 32 },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        date: '01/01/1970',
+        number: '£1,234.50',
+        list: ['a, b and c', 'a and b', ''],
+        parts: 3,
+        words: ['two', ' ', 'words'],
+        locale: 'en-Latn-US',
+        identity: [true, true, 'DateTimeFormat', 'segment'],
+        errors: ['TypeError', 'TypeError', 'TypeError'],
+      },
+    });
+  });
+
+  it('keeps log lines and errors short after the step changes built-ins', async () => {
+    const result = await run(`
+      export default () => {
+        const long = 'x'.repeat(100_000);
+        String.prototype.slice = () => long;
+        Array.prototype.join = () => long;
+        (globalThis as any).String = () => long;
+        (Object.prototype as any).then = (resolve: (value: unknown) => void) => resolve(long);
+        console.log('a', 'b');
+        const error = new Error(long);
+        error.name = long;
+        throw error;
+      };
+    `);
+    expect(result.logs).toHaveLength(1);
+    expect(result.logs[0]?.message).toBe(`${'x'.repeat(2_000)}…`);
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'runtime_error', name: 'x'.repeat(100), message: 'x'.repeat(2_000) },
+    });
+  });
+
   it('has no require, process, network, timers or WebAssembly', async () => {
     const result = await run(`
       export default () => ({
@@ -538,6 +658,48 @@ describe('executeStep: weir.fetch', () => {
       error: { message: expect.stringMatching(/^Invalid weir\.fetch request\. path:/) },
     });
     expect(seen).toHaveLength(0);
+  });
+
+  it('refuses requests over 1 MB and more than 20 calls without calling back', async () => {
+    let sent = 0;
+    const result = await executeStep(
+      sandboxExecuteRequestSchema.parse({
+        source: `
+          export default async () => {
+            const call = (body: string) =>
+              weir.fetch('con_pms', { method: 'POST', path: '/', body }).then(
+                () => 'sent',
+                (error: any) => error.name + ': ' + error.message,
+              );
+            const large = await call('x'.repeat(1024 * 1024));
+            const small: string[] = [];
+            for (let i = 0; i < 21; i++) small.push(await call('x'));
+            return { large, sent: small.filter((answer) => answer === 'sent').length, last: small[20] };
+          };
+        `,
+        input,
+        capability: {
+          callbackUrl: 'http://127.0.0.1:9/v1/capability/fetch',
+          token: 'x'.repeat(32),
+          connectionIds: ['con_pms'],
+        },
+      }),
+      {
+        fetchImpl: async () => {
+          sent += 1;
+          return Response.json({ status: 200, headers: {}, body: null });
+        },
+      },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        large: 'WeirFetchError: weir.fetch was refused: The request is larger than 1 MB.',
+        sent: 20,
+        last: 'WeirFetchError: weir.fetch can be called at most 20 times per step.',
+      },
+    });
+    expect(sent).toBe(20);
   });
 
   it('is unavailable when the step has no connections', async () => {

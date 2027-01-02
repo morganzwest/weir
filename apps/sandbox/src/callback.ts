@@ -16,6 +16,7 @@ import {
   sandboxFetchRequestSchema,
   sandboxFetchResponseSchema,
 } from '@weir/schemas';
+import { shorten } from './shorten';
 
 /** What the isolate calls: request JSON in, response JSON out. */
 export type FetchBridge = (connectionId: unknown, requestJson: unknown) => Promise<string>;
@@ -76,7 +77,7 @@ function simulatedRequest({
   const json = request.body === undefined ? '' : JSON.stringify(request.body);
   const body =
     json.length > SANDBOX_SIMULATED_BODY_MAX_CHARS
-      ? `${json.slice(0, SANDBOX_SIMULATED_BODY_MAX_CHARS)}…`
+      ? `${shorten(json, SANDBOX_SIMULATED_BODY_MAX_CHARS)}…`
       : request.body;
   return {
     connectionId,

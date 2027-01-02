@@ -35,6 +35,8 @@ export const SANDBOX_LOG_MESSAGE_MAX_CHARS = 2_000;
 /** `weir.fetch` limits per execution (D-100). */
 export const SANDBOX_FETCH_MAX_CALLS = 20;
 export const SANDBOX_FETCH_MAX_CONNECTIONS = 50;
+/** Largest callback body the engine accepts (a `weir.fetch` request with its body). */
+export const SANDBOX_FETCH_REQUEST_MAX_BYTES = 1024 * 1024;
 export const SANDBOX_FETCH_RESPONSE_MAX_BYTES = 1024 * 1024;
 
 const utf8Bytes = (value: string): number => new TextEncoder().encode(value).length;
