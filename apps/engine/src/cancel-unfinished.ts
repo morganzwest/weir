@@ -1,12 +1,19 @@
 // One-off command (ADR 0006 section 6): cancels the work that was unfinished in a restored backup, so
-// that none of it runs a second time. `weirctl restore` runs it in the engine's image, after the
+// that none of it runs a second time, and starts flow schedules from now, so that a time which ran after
+// the backup was made does not run again (ADR 0010). `weirctl restore` runs it in the engine's image, after the
 // migrations and before the engine starts; docs/runbooks/restore.md has the command for the hosted
 // stack. The engine must not be running. It is safe to run again after an error.
 //
 // Regular jobs (retention, polling, usage) and agent tests and shadow runs, which change nothing
 // outside Weir, are left alone. Prints counts only.
 
-import { cancelUnfinishedRuns, clearQueue, closeDatabase, retentionSweepTargets } from '@weir/core';
+import {
+  cancelUnfinishedRuns,
+  clearQueue,
+  closeDatabase,
+  restartSchedulesAfterRestore,
+  retentionSweepTargets,
+} from '@weir/core';
 import { cancelUnfinishedTurns, skipPendingDeliveries, systemClock } from '@weir/engine';
 import { QUEUE_NAMES } from '@weir/schemas';
 
@@ -24,6 +31,7 @@ try {
     cancelled.agentTurns += await cancelUnfinishedTurns(workspace, systemClock);
     cancelled.runs += await cancelUnfinishedRuns(workspace, { now: () => systemClock.now() });
     cancelled.handoffMessages += await skipPendingDeliveries(workspace, systemClock);
+    await restartSchedulesAfterRestore(workspace);
   }
   process.stdout.write(`${JSON.stringify({ cancelled })}\n`);
 } catch (error) {

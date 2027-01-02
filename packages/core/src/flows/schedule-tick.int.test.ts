@@ -35,7 +35,7 @@ import {
   resumeFlow,
   saveFlowDraft,
 } from './manage';
-import { publishDueSchedules } from './schedule-tick';
+import { publishDueSchedules, restartSchedulesAfterRestore } from './schedule-tick';
 
 const { events, runs } = schema;
 const NAME = 'Morgan West';
@@ -319,6 +319,25 @@ describe('schedule.tick', () => {
       expectedUpdatedAt: before.updatedAt,
     });
     expect(Date.parse(await throughOf(staging, flow.id))).toBeGreaterThan(changedAt - 60_000);
+  });
+
+  it('does not repeat a schedule after a restore, and touches no other workspace (ADR 0006)', async () => {
+    const [restored, other] = [actorOf(acme), actorOf(bravo)];
+    const through = '2026-01-01T09:00:00.000Z';
+    const flow = await scheduledFlow(restored, through);
+    const otherFlow = await scheduledFlow(other, through);
+    const at = Date.now();
+    await restartSchedulesAfterRestore({
+      orgId: restored.tenant.orgId,
+      workspaceId: restored.workspace.id,
+    });
+    expect(Date.parse(await throughOf(restored, flow.id))).toBeGreaterThan(at - 60_000);
+    expect(await throughOf(other, otherFlow.id)).toBe(through);
+
+    // Only the other workspace still has a missed time to catch up.
+    expect(await tick('2026-01-05T20:00:00.000Z')).toEqual({ published: 1, blocked: 0, failed: 0 });
+    expect(await firedOf(restored, flow.id)).toEqual([]);
+    expect(await firedOf(other, otherFlow.id)).toHaveLength(1);
   });
 
   it('keeps a flow due when publishing fails, and still runs the others', async () => {

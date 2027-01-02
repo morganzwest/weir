@@ -34,12 +34,12 @@ Option C in both tables, in migration 0080: `flow_triggers.scheduled_through`. T
 - **Once per time.** `scheduled_through` moves in the transaction that stores the event. A second engine or a repeated job finds nothing due and stores nothing. If publishing fails, the flow is still due a minute later. If the gateway refuses the event, it is stored as blocked with its reason and is not tried again.
 - **`event.data.firedAt`** is the scheduled time, not the time the event was published.
 - **Time zone.** The organisation's, as in the New flow dialog. Both use `cron-parser`. A daily time that the spring change skips runs an hour later by the clock. A daily time that the autumn change repeats runs once.
-- **What is not a missed time.** The schedule starts from now when a flow is published with a new or changed schedule, when it is resumed, when its workspace is restored from the archive, and when the organisation's time zone changes. Publishing other changes keeps its place.
+- **What is not a missed time.** The schedule starts from now when a flow is published with a new or changed schedule, when it is resumed, when its workspace is restored from the archive, when a backup is restored, and when the organisation's time zone changes. Publishing other changes keeps its place.
 
 ## Consequences
 
 - Schedule flows that were published before this release start to run after the update. They start at the time of the update and catch nothing up.
 - A schedule can start a run long after its time, for example when a server was off for a week. A flow for which that is wrong can compare `event.data.firedAt` with the current time, or be paused.
-- After an older backup is restored, `scheduled_through` is as old as the backup. Each schedule that was due since then runs once, even if it had run before the restore.
+- After a backup is restored, `scheduled_through` is as old as the backup, and a time since then may have run before the restore. `weirctl restore` therefore starts the schedules from now, together with cancelling unfinished work (ADR 0006, section 6). If the operator lets unfinished work continue, each schedule that was due since the backup runs once.
 - The engine must run for schedules to run. Nothing warns about a schedule that is late.
 - A schedule that the cron grammar allows but that never comes, such as 30 February, never runs. The dialog shows no next times for it.

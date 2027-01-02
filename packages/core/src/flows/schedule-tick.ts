@@ -71,6 +71,20 @@ export async function restartSchedules(tx: Tx, where: SQL): Promise<void> {
     .where(and(eq(flowTriggers.kind, 'schedule'), where));
 }
 
+/**
+ * After a restore (ADR 0006 section 6): a time between the backup and now may have run before the
+ * restore, so the schedules of a workspace start again from now. The engine must be stopped.
+ */
+export async function restartSchedulesAfterRestore(target: {
+  orgId: OrgId;
+  workspaceId: WorkspaceId;
+}): Promise<void> {
+  const { orgId, workspaceId } = target;
+  await withTenant(schedulerTenant(orgId, [workspaceId]), (tx) =>
+    restartSchedules(tx, eq(flowTriggers.workspaceId, workspaceId)),
+  );
+}
+
 async function dueSchedules(
   orgId: OrgId,
   targets: readonly ScheduleTarget[],

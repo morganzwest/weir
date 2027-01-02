@@ -411,6 +411,7 @@ export {
 } from './flows/sample-flows';
 export {
   publishDueSchedules,
+  restartSchedulesAfterRestore,
   type ScheduleTickDeps,
   type ScheduleTickResult,
 } from './flows/schedule-tick';

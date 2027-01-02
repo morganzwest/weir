@@ -355,7 +355,11 @@ mkdir -p "${WEIR_DIR}/backups/.restore.cutoff"
 expect_ok "restore succeeds" weirctl restore "${backup}" --yes
 check "restore saves the current data first" test -n "$(find "${WEIR_DIR}/backups" -name '*before-restore.tar')"
 check "what a restore that was cut off left behind is removed" test ! -e "${WEIR_DIR}/backups/.restore.cutoff"
-check "a backup with nothing unfinished cancels nothing" not called cancel-unfinished
+check "a backup with nothing unfinished still starts the schedules from now" called cancel-unfinished
+check "and does not say that work was cancelled" not output_has "was cancelled"
+: >"${CALLS}"
+expect_ok "a restore that continues, with nothing unfinished" weirctl restore "${backup}" --yes --unfinished continue
+check "leaves the schedules where they were" not called cancel-unfinished
 
 # Runs, agent turns, approvals and messages that the backup caught half way.
 line_of() { grep -n -- "$1" "${CALLS}" | head -n 1 | cut -d: -f1; }
