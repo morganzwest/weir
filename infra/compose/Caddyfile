@@ -74,6 +74,10 @@ app.{$WEIR_DOMAIN} {
 	import access_log
 	# The console sets its own Content-Security-Policy with nonces (SEC-07).
 	header X-Frame-Options "DENY"
+	# The console reads at most 500 KB of a SAML answer. Larger requests can stop here.
+	request_body /sso/saml/* {
+		max_size 1MB
+	}
 	# The console's live stream (T1.7, D-90): same origin, so the session cookie goes with it and
 	# no CORS is needed; straight to the api, unbuffered and uncompressed.
 	@console_stream path /v1/stream
