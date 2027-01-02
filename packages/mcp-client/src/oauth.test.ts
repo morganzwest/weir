@@ -442,6 +442,16 @@ describe('helpers', () => {
       scope: 'a b',
     });
     expect(wwwAuthenticateParams(undefined)).toEqual({});
+    expect(wwwAuthenticateParams('Bearer a.b-c = x,d="\\"q\\"",=e,A.B-C=y')).toEqual({
+      'a.b-c': 'x',
+      d: '"q"',
+    });
+    // A long name without a value is read once.
+    const t0 = performance.now();
+    expect(wwwAuthenticateParams(`Bearer ${'a'.repeat(100_000)} scope="a"`)).toEqual({
+      scope: 'a',
+    });
+    expect(performance.now() - t0).toBeLessThan(2000);
   });
 
   it('builds the authorisation URL with PKCE, state and resource', () => {

@@ -118,7 +118,8 @@ const withoutTrailingSlash = (value: string) => value.replace(/\/+$/, '');
 export function wwwAuthenticateParams(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!header) return out;
-  const param = /([A-Za-z0-9_.-]+)\s*=\s*("((?:[^"\\]|\\.)*)"|[^\s,"]+)/g;
+  // A name is read from its first character only, so a long header is read once.
+  const param = /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+)\s*=\s*("((?:[^"\\]|\\.)*)"|[^\s,"]+)/g;
   for (const match of header.matchAll(param)) {
     const name = (match[1] ?? '').toLowerCase();
     if (name in out) continue;

@@ -56,6 +56,23 @@ describe('chunkText (FR-51)', () => {
     ]);
   });
 
+  it('reads heading titles without their closing #s, also on very long lines', () => {
+    const title = (line: string) => chunkText(`${line}\nText.`, { title: 'Doc' })[0]?.title;
+    expect(title('## Parking ##')).toBe('Parking');
+    expect(title('   # Parking   ###  ')).toBe('Parking');
+    expect(title('# C# and F#')).toBe('C# and F');
+    expect(title('# a ## b #')).toBe('a ## b');
+    expect(title('# ##')).toBe('#');
+    expect(title('#Parking')).toBe('Doc');
+    expect(title('####### Parking')).toBe('Doc');
+
+    const t0 = performance.now();
+    expect(title(`# ${'#'.repeat(100_000)}x`)).toBe('#'.repeat(300));
+    expect(title(`# a${' '.repeat(100_000)}b`)).toHaveLength(300);
+    // A few milliseconds; the limit leaves room for a slow machine.
+    expect(performance.now() - t0).toBeLessThan(2000);
+  });
+
   it('joins a heading without text to the next section', () => {
     const text =
       '# Refund policy\n\n## Refund policy §1\nCancellations more than 14 days before arrival receive a full refund.';

@@ -42,6 +42,25 @@ describe('free-text personal data detector (D-268)', () => {
     expect(performance.now() - t0).toBeLessThan(200);
   });
 
+  it('stays quick on long text without breaks', () => {
+    const size = 100_000;
+    const texts = [
+      'a'.repeat(size),
+      '%'.repeat(size),
+      '1'.repeat(size),
+      `a${'-'.repeat(size)}b`,
+      `${'a'.repeat(size)}@${'b.'.repeat(size / 2)}`,
+      'E1 8EP '.repeat(size / 10),
+    ];
+    for (const text of texts) {
+      const t0 = performance.now();
+      const found = kinds(`${text} Sarah Hart`);
+      // A few milliseconds; the limit leaves room for a slow machine.
+      expect(performance.now() - t0).toBeLessThan(2000);
+      expect(found.at(-1)).toEqual(['person', 'Sarah Hart']);
+    }
+  });
+
   it('validates numbers: Luhn for cards, mod 97 for IBANs', () => {
     expect(luhnValid('4111111111111111')).toBe(true);
     expect(luhnValid('4111111111111112')).toBe(false);
@@ -63,6 +82,10 @@ describe('free-text personal data detector (D-268)', () => {
       ['person', 'Sarah'],
       ['person', 'Tom Hart'],
     ]);
+    expect(kinds("Ask Sarah--- or Tom'-' today")).toEqual([
+      ['person', 'Sarah'],
+      ['person', 'Tom'],
+    ]);
     expect(kinds('My name is Will Turner')).toEqual([['person', 'Will Turner']]);
     expect(kinds('Mr. Okafor and Ms Ng arrive at 3pm')).toEqual([
       ['person', 'Okafor'],
@@ -80,6 +103,11 @@ describe('free-text personal data detector (D-268)', () => {
 
   it('does not search inside emails, links or placeholders', () => {
     expect(kinds('Write to Sarah.Jones@example.com or see https://example.com/Sarah')).toEqual([]);
+    // Emails that touch, and an email at the end of a long run of characters.
+    expect(kinds('sam@example.com_Sarah@example.com-Tom@example.org, Sarah')).toEqual([
+      ['person', 'Sarah'],
+    ]);
+    expect(kinds(`${'x.'.repeat(500)}Sarah@example.com and Tom`)).toEqual([['person', 'Tom']]);
     expect(kinds('[guestName.first] is in [person#2] at [address]')).toEqual([]);
   });
 
