@@ -300,7 +300,10 @@ describe('schedule.tick', () => {
 
   it('starts schedules again from now after a new time zone or a restored workspace', async () => {
     const owner = actorOf(acme);
-    const { id: workspaceId } = await createWorkspace(owner, { name: 'Staging' });
+    const { id: workspaceId } = await createWorkspace(owner, {
+      name: 'Staging',
+      copyPolicies: false,
+    });
     const staging = actorOf(acme, workspaceId);
     const flow = await scheduledFlow(staging, '2026-01-01T09:00:00.000Z');
 
