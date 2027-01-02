@@ -5,13 +5,16 @@
 // gone from every table, the ledger still verifies, and `dsar.redaction` holds only a digest.
 
 import {
+  type AgentId,
   closeDatabase,
   configureDatabase,
   type EventId,
+  type HandoffId,
   type JobQueue,
   newId,
   type RunId,
   runMigrations,
+  type ShadowRunId,
   schema,
   type TenantCtx,
   type WorkspaceId,
@@ -27,7 +30,7 @@ import {
   ValidationFailed,
 } from '@weir/schemas';
 import { startPostgres, type TestPostgres } from '@weir/testing';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decideApproval } from '../approvals/decide';
 import { createFlow, publishFlow } from '../flows/manage';
@@ -41,12 +44,15 @@ const {
   agents,
   agentTurns,
   approvals,
+  conversationHandoffs,
   conversationMessages,
   events,
   ledgerEntries,
   notifications,
   runs,
+  shadowRuns,
   steps,
+  workspaces,
 } = schema;
 
 const EVENT = 'guest.checkin.requested';
@@ -141,10 +147,20 @@ async function setup(): Promise<Setup> {
   return { created: result, ws: result.workspaceId, tenant };
 }
 
+interface GuestRunOptions {
+  conversationId?: string;
+  /** The approval's details and fields, and the values approved (D-314). */
+  form?: { details: string; fields: Record<string, unknown>[]; values: Record<string, string> };
+}
+
 /** Publishes a guest event and leaves its run with every kind of row DSAR must reach. */
-async function guestRun(s: Setup, data: Record<string, string>): Promise<{ runId: RunId }> {
+async function guestRun(
+  s: Setup,
+  data: Record<string, string>,
+  options: GuestRunOptions = {},
+): Promise<{ runId: RunId; agentId: AgentId }> {
   const now = new Date();
-  const conversationId = `conv_${newId('msg').slice(-12)}`;
+  const conversationId = options.conversationId ?? `conv_${newId('msg').slice(-12)}`;
   const result = await publish(
     s.tenant,
     {
@@ -220,6 +236,7 @@ async function guestRun(s: Setup, data: Record<string, string>): Promise<{ runId
       risk: 'medium',
       recommendation: { action: 'approve', reason: `${data.guestName} is a returning guest` },
       context: { guestName: data.guestName, reservationId: data.reservationId },
+      ...(options.form ? { details: options.form.details, fields: options.form.fields } : {}),
       correlationId: run.correlationId,
       createdAt: when,
     });
@@ -279,11 +296,108 @@ async function guestRun(s: Setup, data: Record<string, string>): Promise<{ runId
     { tenant: s.tenant, role: 'owner' },
     s.ws,
     approvalId,
-    { decision: 'approved', comment: `Fine for ${data.guestName}` },
+    {
+      decision: 'approved',
+      comment: `Fine for ${data.guestName}`,
+      ...(options.form ? { values: options.form.values } : {}),
+    },
     { queue: quietQueue, now: () => new Date() },
   );
-  return { runId };
+  return { runId, agentId };
 }
+
+/** A hand-off as raiseHandoff() stores it, and the bell notification about it. */
+async function addHandoff(
+  s: Setup,
+  of: { conversationId?: string; runId?: RunId },
+  text: { reason: string; summary: string },
+): Promise<HandoffId> {
+  const id = newId('hof');
+  await withTenant(s.tenant, async (tx) => {
+    await tx.insert(conversationHandoffs).values({
+      id,
+      orgId: s.tenant.orgId,
+      workspaceId: s.ws,
+      trigger: 'contract',
+      actor: { kind: 'agent', id: newId('ag'), label: 'Guest Experience' },
+      ...text,
+      conversationId: of.conversationId ?? null,
+      channel: of.conversationId ? 'hubspot' : null,
+      runId: of.runId ?? null,
+      sourceKey: `evt:${id}`,
+    });
+    await tx.insert(notifications).values({
+      id: newId('ntf'),
+      orgId: s.tenant.orgId,
+      workspaceId: s.ws,
+      userId: s.created.userId,
+      kind: 'handoff_requested',
+      title: 'Hand-off',
+      body: text.reason,
+      href: `handoffs?handoff=${id}`,
+      subjectId: id,
+      dedupeKey: `handoff_requested:${id}`,
+    });
+  });
+  return id;
+}
+
+/** A replay of HubSpot thread `threadId` of account `portalId` (D-320). */
+async function addShadowRun(
+  s: Setup,
+  agentId: AgentId,
+  portalId: string,
+  threadId: string,
+  guestName: string,
+): Promise<ShadowRunId> {
+  const id = newId('shr');
+  await withTenant(s.tenant, (tx) =>
+    tx.insert(shadowRuns).values({
+      id,
+      orgId: s.tenant.orgId,
+      workspaceId: s.ws,
+      agentId,
+      portalId,
+      threadId,
+      title: `Early check-in for ${guestName}`,
+      guestName,
+      thread: [{ from: 'guest', text: `This is ${guestName}`, at: '2026-12-01T10:00:00.000Z' }],
+      total: 1,
+    }),
+  );
+  return id;
+}
+
+/** The workspace's hand-offs by ID, and the bodies of the notifications about them. */
+async function handoffsOf(s: Setup) {
+  return withTenant(s.tenant, async (tx) => {
+    const rows = await tx
+      .select()
+      .from(conversationHandoffs)
+      .where(eq(conversationHandoffs.workspaceId, s.ws));
+    const notices = await tx
+      .select({ id: notifications.subjectId, body: notifications.body })
+      .from(notifications)
+      .where(and(eq(notifications.workspaceId, s.ws), eq(notifications.kind, 'handoff_requested')));
+    return {
+      text: Object.fromEntries(rows.map((r) => [r.id, { reason: r.reason, summary: r.summary }])),
+      status: rows.map((r) => r.status),
+      notices: Object.fromEntries(notices.map((n) => [n.id, n.body])),
+    };
+  });
+}
+
+const shadowRunIds = (s: Setup) =>
+  withTenant(s.tenant, async (tx) =>
+    (
+      await tx
+        .select({ id: shadowRuns.id })
+        .from(shadowRuns)
+        .where(eq(shadowRuns.workspaceId, s.ws))
+    )
+      .map((r) => r.id)
+      .sort(),
+  );
 
 /** Every stored row of the workspace that DSAR covers, as one lower-cased string per table. */
 async function dump(s: Setup): Promise<Record<string, string>> {
@@ -502,6 +616,137 @@ describe('DSAR (FR-95)', () => {
         }),
       ),
     ).toBeInstanceOf(NotFound);
+  });
+
+  it('finds, exports and redacts the hand-offs of the subject, and no others', async () => {
+    const s = await setup();
+    const other = await setup();
+    const actor = { tenant: s.tenant, role: 'owner' };
+    const conversationId = 'hubspot-111-222';
+    const text = {
+      reason: 'Amelia Hart wants a person.',
+      summary: 'The guest asks for noon and is upset about the lift.',
+    };
+    const { runId } = await guestRun(s, GUEST, { conversationId });
+    await guestRun(s, OTHER, { conversationId: 'hubspot-111-333' });
+    await guestRun(other, GUEST, { conversationId });
+    const ofConversation = await addHandoff(s, { conversationId }, text);
+    const ofRun = await addHandoff(s, { runId }, { reason: 'The run failed.', summary: '' });
+    const ofOther = await addHandoff(s, { conversationId: 'hubspot-111-333' }, text);
+    const elsewhere = await addHandoff(other, { conversationId }, text);
+    // A second workspace of the same organisation, which the person redacting can also open.
+    const second = newId('ws');
+    await withTenant({ ...s.tenant, workspaceIds: [second] }, (tx) =>
+      tx.insert(workspaces).values({ id: second, orgId: s.tenant.orgId, name: 'Second' }),
+    );
+    const sibling: Setup = { ...s, ws: second, tenant: { ...s.tenant, workspaceIds: [second] } };
+    const ofSibling = await addHandoff(sibling, { conversationId }, text);
+    actor.tenant = { ...s.tenant, workspaceIds: [s.ws, second] };
+
+    expect((await searchDataSubject(actor, s.ws, 'Amelia Hart')).counts.handoffs).toBe(2);
+    const exported = await exportDataSubject(actor, s.ws, 'Amelia Hart');
+    expect(exported.counts.handoffs).toBe(2);
+    expect(exported.handoffs).toHaveLength(2);
+    expect(exported.handoffs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: ofConversation, conversationId, ...text }),
+        expect.objectContaining({ id: ofRun, runId, reason: 'The run failed.' }),
+      ]),
+    );
+
+    const done = await redactDataSubject(actor, s.ws, {
+      q: 'Amelia Hart',
+      reason: 'erasure_request',
+      confirm: 'REDACT',
+    });
+    // The approval's notification and the two about the hand-offs.
+    expect(done.counts).toMatchObject({ handoffs: 2, notifications: 3 });
+    const [entry] = await withTenant(s.tenant, (tx) =>
+      tx
+        .select({ payload: ledgerEntries.payload })
+        .from(ledgerEntries)
+        .where(and(eq(ledgerEntries.workspaceId, s.ws), eq(ledgerEntries.seq, done.seq))),
+    );
+    expect(entry?.payload).toMatchObject({ counts: { handoffs: 2, shadowRuns: 0 } });
+
+    const after = await handoffsOf(s);
+    expect(after.text).toEqual({
+      [ofConversation]: { reason: '[redacted]', summary: '[redacted]' },
+      [ofRun]: { reason: '[redacted]', summary: '' },
+      [ofOther]: text,
+    });
+    expect(after.status).toEqual(['open', 'open', 'open']);
+    expect(after.notices).toEqual({
+      [ofConversation]: '[redacted]',
+      [ofRun]: '[redacted]',
+      [ofOther]: text.reason,
+    });
+    // The same conversation ID in another workspace.
+    expect((await handoffsOf(sibling)).text).toEqual({ [ofSibling]: text });
+    expect((await handoffsOf(other)).text).toEqual({ [elsewhere]: text });
+  });
+
+  it('exports the shadow runs of the subject and deletes them on redaction, and no others', async () => {
+    const s = await setup();
+    const other = await setup();
+    const actor = { tenant: s.tenant, role: 'owner' };
+    const conversationId = 'hubspot-111-222';
+    const mine = await guestRun(s, GUEST, { conversationId });
+    const theirs = await guestRun(other, GUEST, { conversationId });
+    const replay = await addShadowRun(s, mine.agentId, '111', '222', 'Amelia Hart');
+    const again = await addShadowRun(s, mine.agentId, '111', '222', 'Amelia Hart');
+    const kept = [
+      await addShadowRun(s, mine.agentId, '111', '333', 'Jane Smith'),
+      // The same thread number in another HubSpot account is another conversation.
+      await addShadowRun(s, mine.agentId, '999', '222', 'Jane Smith'),
+    ].sort();
+    const elsewhere = await addShadowRun(other, theirs.agentId, '111', '222', 'Amelia Hart');
+
+    expect((await searchDataSubject(actor, s.ws, 'Amelia Hart')).counts.shadowRuns).toBe(2);
+    const exported = await exportDataSubject(actor, s.ws, 'Amelia Hart');
+    expect(exported.shadowRuns).toHaveLength(2);
+    expect(exported.shadowRuns).toEqual(
+      expect.arrayContaining(
+        [replay, again].map((id) =>
+          expect.objectContaining({
+            id,
+            guestName: 'Amelia Hart',
+            thread: [expect.objectContaining({ text: 'This is Amelia Hart' })],
+          }),
+        ),
+      ),
+    );
+
+    const done = await redactDataSubject(actor, s.ws, {
+      q: 'Amelia Hart',
+      reason: 'erasure_request',
+      confirm: 'REDACT',
+    });
+    expect(done.counts.shadowRuns).toBe(2);
+    expect(await shadowRunIds(s)).toEqual(kept);
+    expect(await shadowRunIds(other)).toEqual([elsewhere]);
+  });
+
+  it('exports the details, the fields and the decided values of approvals (D-314)', async () => {
+    const s = await setup();
+    const fields = [
+      { key: 'note', label: 'Note', type: 'text', value: 'Dear Amelia', required: true },
+    ];
+    await guestRun(s, GUEST, {
+      form: { details: 'Booking of Amelia Hart', fields, values: { note: 'Dear Ms Hart' } },
+    });
+    const exported = await exportDataSubject(
+      { tenant: s.tenant, role: 'owner' },
+      s.ws,
+      'Amelia Hart',
+    );
+    expect(exported.approvals).toEqual([
+      expect.objectContaining({
+        details: 'Booking of Amelia Hart',
+        fields,
+        decidedValues: { note: 'Dear Ms Hart' },
+      }),
+    ]);
   });
 
   it('finds the subject through the subject key index, not a scan (as weir_app, under RLS)', async () => {

@@ -80,6 +80,10 @@ export interface RetentionSweepCounts {
   agentTestRuns: number;
   /** D-320: shadow runs deleted (they hold a copy of the guest conversation). */
   shadowRuns: number;
+  /** Hand-offs whose reason and summary were cleared. */
+  handoffs: number;
+  /** Error texts cleared, one per run and one per step that had one. */
+  errors: number;
   notifications: number;
   ledgerPayloads: number;
 }
@@ -93,6 +97,8 @@ export const EMPTY_SWEEP_COUNTS: Readonly<RetentionSweepCounts> = Object.freeze(
   messages: 0,
   agentTestRuns: 0,
   shadowRuns: 0,
+  handoffs: 0,
+  errors: 0,
   notifications: 0,
   ledgerPayloads: 0,
 });
@@ -104,11 +110,14 @@ export function retentionSweepSummary(c: {
   payloadRows: number;
   transcriptRows: number;
   ledgerPayloads: number;
+  /** Named only when there are any. */
+  errors: number;
 }): string {
+  const errors = c.errors > 0 ? `, ${plural(c.errors, 'error text')}` : '';
   return `Retention sweep: ${plural(c.payloadRows, 'payload row')}, ${plural(
     c.transcriptRows,
     'transcript row',
-  )}, ${plural(c.ledgerPayloads, 'ledger payload')} redacted`;
+  )}${errors}, ${plural(c.ledgerPayloads, 'ledger payload')} redacted`;
 }
 
 /** Copy of the Retention tab (prototype gov-pages §1.6). */

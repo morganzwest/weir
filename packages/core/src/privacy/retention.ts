@@ -6,12 +6,13 @@
 // its watermarks (`retention_state`) up to the cutoffs, by when rows settled (a run's end, an
 // approval's decision, a conversation's last activity; D-156): payloads past
 // payload days and transcripts past transcript days through retention_scrub() (the only path that
-// changes those rows, as dsar_scrub() for DSAR), ledger payloads through ledger_redact() with
-// reason `retention`, notifications after 90 days and agent test runs past transcript days
-// (D-290; their results go with them). Each window is one transaction that also
-// moves the watermark, so a crash or a retry resumes where it stopped, and the legal hold flag is
-// read again in every window. When anything changed it appends one `retention.swept` with counts
-// only (D-95). Nothing here logs row contents.
+// changes those rows, as dsar_scrub() for DSAR), the error text of runs and steps past payload days
+// (by its own watermark), ledger payloads through ledger_redact() with reason `retention`,
+// notifications after 90 days, and past transcript days by when they were created the text of
+// hand-offs, agent test runs (D-290; their results go with them) and shadow runs (D-320). Each
+// window is one transaction that also moves the watermark, so a crash or a retry resumes where it
+// stopped, and the legal hold flag is read again in every window. When anything changed it appends
+// one `retention.swept` with counts only (D-95). Nothing here logs row contents.
 
 import { authorize } from '@weir/auth/authz';
 import {
@@ -189,7 +190,14 @@ export interface SweepResult {
   failed: { orgId: OrgId; workspaceId: WorkspaceId }[];
 }
 
-type ScrubKind = 'payload' | 'transcript' | 'notifications';
+type ScrubKind = 'payload' | 'transcript' | 'errors' | 'handoffs' | 'notifications';
+
+/** The kinds swept window by window, and the watermark of each. */
+const WATERMARKS = {
+  payload: 'payloadThrough',
+  transcript: 'transcriptThrough',
+  errors: 'errorThrough',
+} as const;
 
 const tenantOf = (target: RetentionWorkspace): TenantCtx => ({
   orgId: target.orgId,
@@ -222,6 +230,7 @@ async function onHold(tx: Tx, workspaceId: WorkspaceId): Promise<boolean> {
 interface StateRow {
   payloadThrough: string | null;
   transcriptThrough: string | null;
+  errorThrough: string | null;
   ledgerSeq: number;
 }
 
@@ -235,6 +244,7 @@ async function lockState(tx: Tx, target: RetentionWorkspace): Promise<StateRow> 
     .select({
       payloadThrough: retentionState.payloadThrough,
       transcriptThrough: retentionState.transcriptThrough,
+      errorThrough: retentionState.errorThrough,
       ledgerSeq: retentionState.ledgerSeq,
     })
     .from(retentionState)
@@ -272,12 +282,12 @@ async function scrub(
  */
 async function sweepWindows(
   target: RetentionWorkspace,
-  kind: 'payload' | 'transcript',
+  kind: keyof typeof WATERMARKS,
   cutoff: Date,
   createdAt: Date,
   totals: RetentionSweepCounts,
 ): Promise<boolean> {
-  const column = kind === 'payload' ? 'payloadThrough' : 'transcriptThrough';
+  const column = WATERMARKS[kind];
   for (;;) {
     const step = await withTenant(tenantOf(target), async (tx) => {
       if (await onHold(tx, target.workspaceId)) return 'held' as const;
@@ -397,6 +407,9 @@ export async function sweepWorkspace(
       if (!(await sweepWindows(target, 'payload', payloadBefore, start.createdAt, counts))) {
         return held();
       }
+      if (!(await sweepWindows(target, 'errors', payloadBefore, start.createdAt, counts))) {
+        return held();
+      }
       if (!(await sweepLedger(target, payloadBefore, counts))) return held();
       if (!(await sweepWindows(target, 'transcript', transcriptBefore, start.createdAt, counts))) {
         return held();
@@ -413,6 +426,11 @@ export async function sweepWorkspace(
             '-infinity',
             iso(notificationsBefore),
           ),
+        );
+        // By the hand-off's own age, given back or not: many stay open for good.
+        addCounts(
+          counts,
+          await scrub(tx, target.workspaceId, 'handoffs', '-infinity', iso(transcriptBefore)),
         );
         // D-290: test runs older than the transcript days, with their results (cascade).
         const testRuns = await tx
@@ -454,10 +472,18 @@ export async function sweepWorkspace(
           .where(eq(retentionState.workspaceId, target.workspaceId));
         const payloadRows = counts.events + counts.runs + counts.steps + counts.approvals;
         const transcriptRows =
-          counts.agentTurns + counts.messages + counts.agentTestRuns + counts.shadowRuns;
-        if (payloadRows + transcriptRows + counts.ledgerPayloads + counts.notifications === 0) {
-          return result(null, null);
-        }
+          counts.agentTurns +
+          counts.messages +
+          counts.handoffs +
+          counts.agentTestRuns +
+          counts.shadowRuns;
+        const changed =
+          payloadRows +
+          transcriptRows +
+          counts.errors +
+          counts.ledgerPayloads +
+          counts.notifications;
+        if (changed === 0) return result(null, null);
         const entry = await append(tx, ctx, {
           workspaceId: target.workspaceId,
           type: 'retention.swept',
@@ -467,6 +493,7 @@ export async function sweepWorkspace(
             payloadRows,
             transcriptRows,
             ledgerPayloads: counts.ledgerPayloads,
+            errors: counts.errors,
           }),
           payload: {
             payloadBefore: iso(payloadBefore),

@@ -64,6 +64,8 @@ export const DSAR_EXTRA_SCRUB_KEYS = [
   'reply',
   'text',
   'comment',
+  // A hand-off's summary, as its event and its step keep it.
+  'summary',
 ] as const;
 
 const PHONE_SHAPE = /^\+?[\d\s().-]{7,}$/;
@@ -110,6 +112,9 @@ export interface DsarCounts {
   agentTurns: number;
   messages: number;
   approvals: number;
+  handoffs: number;
+  /** Replays of the subject's HubSpot conversations (D-320); a redaction deletes them. */
+  shadowRuns: number;
   ledger: number;
 }
 
@@ -150,5 +155,7 @@ function plural(n: number, noun: string): string {
 
 /** The confirmation text of the redaction dialog (prototype gov-pages.md §1.5). */
 export function dsarRedactDescription(query: string, counts: DsarCounts): string {
-  return `Removes personal fields matching “${query}” from ${plural(counts.events, 'event')}, ${plural(counts.runs, 'run')}, ${plural(counts.agentTurns, 'agent turn')}, ${plural(counts.approvals, 'approval')} and ${plural(counts.ledger, 'ledger payload')}. This cannot be undone.`;
+  const deletes =
+    counts.shadowRuns > 0 ? ` Deletes ${plural(counts.shadowRuns, 'shadow run')}.` : '';
+  return `Removes personal fields matching “${query}” from ${plural(counts.events, 'event')}, ${plural(counts.runs, 'run')}, ${plural(counts.agentTurns, 'agent turn')}, ${plural(counts.approvals, 'approval')}, ${plural(counts.handoffs, 'hand-off')} and ${plural(counts.ledger, 'ledger payload')}.${deletes} This cannot be undone.`;
 }

@@ -5,10 +5,12 @@
 // Search looks the key up in `subject_keys` (D-148): keyed digests of the PII fields of every
 // event's data and approval's context, written by triggers, probed through a b-tree index (a GIN
 // index on the payloads would never be used under forced RLS, as jsonb `@>` is not leakproof).
-// A match pulls in its whole correlation (runs, steps, turns, approvals, ledger entries)
-// and its web chat conversations. Redaction scrubs those rows through dsar_scrub() and replaces
-// the ledger payloads through ledger_redact(), then writes `dsar.redaction` with a digest of the
-// subject key, never the key, in the same transaction. Nothing here logs the query or any row.
+// A match pulls in its whole correlation (runs, steps, turns, approvals, hand-offs, ledger entries),
+// its conversations (messages, hand-offs) and the shadow runs that replayed them. Redaction scrubs
+// those rows through dsar_scrub(), deletes the shadow runs (copies of a HubSpot thread, which the
+// retention sweep deletes too) and replaces the ledger payloads through ledger_redact(), then
+// writes `dsar.redaction` with a digest of the subject key, never the key, in the same
+// transaction. Nothing here logs the query or any row.
 
 import { createHash } from 'node:crypto';
 import { roleCan } from '@weir/auth/authz';
@@ -29,6 +31,7 @@ import {
   dsarScrubKeys,
   dsarSearchKeys,
   Forbidden,
+  hubspotThreadOf,
   NotFound,
   ValidationFailed,
 } from '@weir/schemas';
@@ -40,8 +43,10 @@ const {
   runs,
   steps,
   agentTurns,
+  conversationHandoffs,
   conversationMessages,
   approvals,
+  shadowRuns,
   subjectKeys,
   ledgerEntries: le,
   policies,
@@ -92,6 +97,8 @@ interface SubjectRows {
   turnIds: string[];
   messageIds: string[];
   approvalIds: string[];
+  handoffIds: string[];
+  shadowRunIds: string[];
   ledgerSeqs: number[];
   /** Values to remove from free text: the candidates plus the subject's PII values found. */
   terms: string[];
@@ -234,6 +241,40 @@ async function findSubject(
       ),
     );
   const approvalIds = ids(subjectApprovals);
+  const subjectHandoffs = await tx
+    .select({ id: conversationHandoffs.id })
+    .from(conversationHandoffs)
+    .where(
+      and(
+        eq(conversationHandoffs.workspaceId, workspaceId),
+        or(
+          anyOf(conversationHandoffs.conversationId, [...conversations]),
+          anyOf(conversationHandoffs.correlationId, corr),
+          anyOf(conversationHandoffs.runId, runIds),
+        ),
+      ),
+    );
+  // A shadow run replays one HubSpot thread; the thread number is only unique within its portal.
+  const threads = [...conversations].flatMap((id) => hubspotThreadOf(id) ?? []);
+  const subjectShadowRuns =
+    threads.length === 0
+      ? []
+      : await tx
+          .select({ id: shadowRuns.id })
+          .from(shadowRuns)
+          .where(
+            and(
+              eq(shadowRuns.workspaceId, workspaceId),
+              or(
+                ...threads.map((thread) =>
+                  and(
+                    eq(shadowRuns.portalId, thread.portalId),
+                    eq(shadowRuns.threadId, thread.threadId),
+                  ),
+                ),
+              ),
+            ),
+          );
   const correlatedLedger = await tx
     .select({ seq: le.seq })
     .from(le)
@@ -249,6 +290,8 @@ async function findSubject(
     turnIds: ids(subjectTurns),
     messageIds: ids(subjectMessages),
     approvalIds,
+    handoffIds: ids(subjectHandoffs),
+    shadowRunIds: ids(subjectShadowRuns),
     ledgerSeqs,
     terms: [...terms],
     scrubKeys: dsarScrubKeys(piiFields),
@@ -262,6 +305,8 @@ const EMPTY_COUNTS: DsarCounts = {
   agentTurns: 0,
   messages: 0,
   approvals: 0,
+  handoffs: 0,
+  shadowRuns: 0,
   ledger: 0,
 };
 
@@ -274,6 +319,8 @@ function countsOf(rows: SubjectRows | null): DsarCounts {
     agentTurns: rows.turnIds.length,
     messages: rows.messageIds.length,
     approvals: rows.approvalIds.length,
+    handoffs: rows.handoffIds.length,
+    shadowRuns: rows.shadowRunIds.length,
     ledger: rows.ledgerSeqs.length,
   };
 }
@@ -311,6 +358,8 @@ export interface DsarExport {
   agentTurns: unknown[];
   messages: unknown[];
   approvals: unknown[];
+  handoffs: unknown[];
+  shadowRuns: unknown[];
   ledger: unknown[];
 }
 
@@ -408,6 +457,9 @@ export async function exportDataSubject(
           status: approvals.status,
           context: approvals.context,
           comment: approvals.comment,
+          details: approvals.details,
+          fields: approvals.fields,
+          decidedValues: approvals.values,
           decidedAt: approvals.decidedAt,
         })
         .from(approvals)
@@ -415,6 +467,47 @@ export async function exportDataSubject(
           and(eq(approvals.workspaceId, workspaceId), anyOf(approvals.id, rows?.approvalIds ?? [])),
         )
         .orderBy(approvals.createdAt, approvals.id);
+      const exportedHandoffs = await tx
+        .select({
+          id: conversationHandoffs.id,
+          conversationId: conversationHandoffs.conversationId,
+          runId: conversationHandoffs.runId,
+          status: conversationHandoffs.status,
+          reason: conversationHandoffs.reason,
+          summary: conversationHandoffs.summary,
+          createdAt: conversationHandoffs.createdAt,
+          returnedAt: conversationHandoffs.returnedAt,
+        })
+        .from(conversationHandoffs)
+        .where(
+          and(
+            eq(conversationHandoffs.workspaceId, workspaceId),
+            anyOf(conversationHandoffs.id, rows?.handoffIds ?? []),
+          ),
+        )
+        .orderBy(conversationHandoffs.createdAt, conversationHandoffs.id);
+      const exportedShadowRuns = await tx
+        .select({
+          id: shadowRuns.id,
+          agentId: shadowRuns.agentId,
+          ticketId: shadowRuns.ticketId,
+          threadId: shadowRuns.threadId,
+          title: shadowRuns.title,
+          guestName: shadowRuns.guestName,
+          channel: shadowRuns.channel,
+          status: shadowRuns.status,
+          thread: shadowRuns.thread,
+          results: shadowRuns.results,
+          createdAt: shadowRuns.createdAt,
+        })
+        .from(shadowRuns)
+        .where(
+          and(
+            eq(shadowRuns.workspaceId, workspaceId),
+            anyOf(shadowRuns.id, rows?.shadowRunIds ?? []),
+          ),
+        )
+        .orderBy(shadowRuns.createdAt, shadowRuns.id);
       const seqs = rows?.ledgerSeqs ?? [];
       const exportedLedger =
         seqs.length === 0
@@ -454,6 +547,8 @@ export async function exportDataSubject(
         agentTurns: exportedTurns,
         messages: exportedMessages,
         approvals: exportedApprovals,
+        handoffs: exportedHandoffs,
+        shadowRuns: exportedShadowRuns,
         ledger: exportedLedger.map((entry) => ({ ...entry, seq: Number(entry.seq) })),
       };
     }),
@@ -469,7 +564,8 @@ export interface DsarRedaction {
 
 /**
  * Redacts the subject (FR-95) after the typed confirmation: scrubs every row found, replaces the
- * ledger payloads through `ledger_redact()` and writes `dsar.redaction`, in one transaction.
+ * ledger payloads through `ledger_redact()`, deletes the shadow runs and writes
+ * `dsar.redaction`, in one transaction.
  */
 export async function redactDataSubject(
   actor: DsarActor,
@@ -521,11 +617,18 @@ async function scrub(
   rows: SubjectRows,
 ): Promise<Omit<DsarRedactionCounts, 'ledger'>> {
   const arr = (values: readonly string[]) => sql`${sql.param([...values])}::text[]`;
-  const result = await tx.execute<{ counts: Omit<DsarRedactionCounts, 'ledger'> }>(sql`
+  const result = await tx.execute<{
+    counts: Omit<DsarRedactionCounts, 'ledger' | 'shadowRuns'>;
+  }>(sql`
     SELECT dsar_scrub(${workspaceId}, ${arr(ids(rows.events))}, ${arr(rows.runIds)},
       ${arr(rows.stepIds)}, ${arr(rows.turnIds)}, ${arr(rows.messageIds)},
-      ${arr(rows.approvalIds)}, ${arr(rows.scrubKeys)}, ${arr(rows.terms)}) AS counts`);
+      ${arr(rows.approvalIds)}, ${arr(rows.scrubKeys)}, ${arr(rows.terms)},
+      ${arr(rows.handoffIds)}) AS counts`);
   const counts = result.rows[0]?.counts;
   if (!counts) throw new Error('dsar_scrub returned nothing');
-  return counts;
+  const deleted = await tx
+    .delete(shadowRuns)
+    .where(and(eq(shadowRuns.workspaceId, workspaceId), anyOf(shadowRuns.id, rows.shadowRunIds)))
+    .returning({ id: shadowRuns.id });
+  return { ...counts, shadowRuns: deleted.length };
 }
