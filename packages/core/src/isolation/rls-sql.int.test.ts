@@ -102,6 +102,7 @@ const LOOKUP_FUNCTIONS: Record<string, string> = {
     'the knowledge.sync cron lists SharePoint sources whose sync is due; IDs only (D-250)',
   mcp_sync_targets:
     'the mcp.sync cron lists connected MCP connections to re-sync; IDs only (D-302)',
+  schedule_targets: 'the schedule.tick cron lists active schedule flows; IDs only (ADR 0010)',
   oauth_client_lookup: 'MCP OAuth client authentication by client ID; global table (D-263)',
   oauth_code_lookup:
     'MCP OAuth authorization code by public prefix; the caller verifies the hash (D-264)',

@@ -174,6 +174,8 @@ or a request twice.
   skipped. If it fails, the restore is undone.
 - Messages of hand-offs are marked as not sent. Queued alerts (email, browser, Teams) are deleted: the job
   is all there is of them, so they leave no ledger entry.
+- Flow schedules start from the moment of the restore (ADR 0010), also when nothing was unfinished. With
+  `continue` they keep the backup's place, and a flow runs once for the latest time since.
 - Regular jobs continue. So do agent tests and shadow runs, which change nothing outside Weir.
 - What other systems hold is not rolled back. HubSpot messages newer than the backup are read again, as
   new ones, and may be answered again.

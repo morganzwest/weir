@@ -1519,13 +1519,17 @@ count_unfinished() {
          and name in ('notification.email', 'notification.push', 'notification.teams'))" 2>/dev/null
 }
 
-# Sets OPEN_WORK to cancel or continue, unless --unfinished did. Work that the backup caught half way
-# may have been finished since, so it never runs again without an answer.
+# Sets OPEN_WORK to cancel or continue, unless --unfinished did, or to none if nothing was unfinished.
+# Work that the backup caught half way may have been finished since, so it never runs again without an
+# answer.
 OPEN_WORK=""
 ask_unfinished() {
   local found runs turns approvals messages
   found="$(count_unfinished)" || found=""
-  [[ "${found}" != "0|0|0|0" ]] || { OPEN_WORK=none; return 0; }
+  if [[ "${found}" == "0|0|0|0" ]]; then
+    [[ "${OPEN_WORK}" == continue ]] || OPEN_WORK=none
+    return 0
+  fi
   say ""
   if [[ "${found}" =~ ^[0-9]+(\|[0-9]+){3}$ ]]; then
     IFS='|' read -r runs turns approvals messages <<<"${found}"
@@ -1547,6 +1551,8 @@ ask_unfinished() {
   OPEN_WORK="${OPEN_WORK:-cancel}"
 }
 
+# Also starts flow schedules from now. That is needed when nothing was unfinished too: a time after the
+# backup was made may have run already.
 cancel_unfinished() {
   compose --progress quiet run --rm -T --no-deps engine --enable-source-maps dist/cancel-unfinished.js </dev/null >/dev/null
 }
@@ -1646,7 +1652,7 @@ Nothing was changed"
   fi
   ask_unfinished
   # Without its container, a restart of the server cannot start the engine before the work is cancelled.
-  [[ "${OPEN_WORK}" != cancel ]] || compose rm --stop --force engine >/dev/null 2>&1 || true
+  [[ "${OPEN_WORK}" == continue ]] || compose rm --stop --force engine >/dev/null 2>&1 || true
   if ! swap_in_incoming; then
     start_all || true
     die "the backup did not load; the current data is unchanged"
@@ -1654,7 +1660,7 @@ Nothing was changed"
   if [[ -n "${new_key}" ]]; then
     use_keys "${keys}" "${new_key}"
   fi
-  if ! run_migrations || ! { [[ "${OPEN_WORK}" != cancel ]] || cancel_unfinished; } || ! start_all; then
+  if ! run_migrations || ! { [[ "${OPEN_WORK}" == continue ]] || cancel_unfinished; } || ! start_all; then
     show_unhealthy
     warn "Weir did not start with the restored data; putting the previous data back"
     stop_apps

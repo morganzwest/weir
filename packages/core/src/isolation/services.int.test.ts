@@ -86,9 +86,11 @@ const NOT_CALLER_SCOPED: Record<string, string> = {
   retentionSweepTargets: 'retention worker',
   cancelUnfinishedRuns: 'weirctl restore, before the engine starts (ADR 0006 section 6)',
   clearQueue: 'weirctl restore, before the engine starts (ADR 0006 section 6)',
+  restartSchedulesAfterRestore: 'weirctl restore, before the engine starts (ADR 0006 section 6)',
   hubspotPollTargets: 'hubspot.poll worker (D-218)',
   pollHubspotConnection: 'hubspot.poll_connection worker, for a target hubspotPollTargets listed',
   mcpSyncTargets: 'mcp.sync worker (D-302)',
+  publishDueSchedules: 'schedule.tick worker, for the flows scheduleTargets listed (ADR 0010)',
   syncMcpConnection: 'mcp.sync_connection worker, for a target mcpSyncTargets listed (D-302)',
   peekMcpSignIn: 'sealed sign-in cookie Weir set; completeMcpSignIn checks the caller (D-300)',
   receiveHubspotWebhook:

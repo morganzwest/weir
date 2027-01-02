@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeDatabase, configureDatabase } from './client';
 import { type FlowId, newId, type OrgId, type WorkspaceId } from './ids';
 import { runMigrations } from './migrate';
+import { scheduleTargets } from './schedule-targets';
 import { flows, flowTriggers, flowVersions, organisations, workspaces } from './schema';
 import { type TenantCtx, withTenant } from './tenant';
 
@@ -323,5 +324,39 @@ describe('flow tables', () => {
         .where(eq(flowTriggers.flowId, aFlow)),
     );
     expect(count?.n).toBe(1);
+  });
+
+  // Last: its flows stay, and the tests above count the ones made in beforeAll.
+  it('lists active schedule flows across tenants for the scheduler, and only them (ADR 0010)', async () => {
+    const schedule = async (tenant: Tenant, workspaceId: WorkspaceId) => {
+      const flowId = await publishedFlow(tenant, workspaceId);
+      await withTenant(tenant.ctx, (tx) =>
+        tx
+          .update(flowTriggers)
+          .set({ kind: 'schedule', name: 'schedule.daily', cron: '0 9 * * *' })
+          .where(eq(flowTriggers.flowId, flowId)),
+      );
+      return flowId;
+    };
+    const ours = await schedule(a, a.workspaceIds[1]);
+    const theirs = await schedule(b, b.workspaceIds[1]);
+    const paused = await schedule(a, a.workspaceIds[1]);
+    await withTenant(a.ctx, (tx) =>
+      tx.update(flows).set({ status: 'paused' }).where(eq(flows.id, paused)),
+    );
+    const targets = await scheduleTargets();
+    expect(targets).toHaveLength(2);
+    expect(targets).toEqual(
+      expect.arrayContaining([
+        { orgId: a.orgId, workspaceId: a.workspaceIds[1], flowId: ours },
+        { orgId: b.orgId, workspaceId: b.workspaceIds[1], flowId: theirs },
+      ]),
+    );
+    // The function's flag does not leak: afterwards a tenant still sees only its own rows.
+    const seen = await withTenant(a.ctx, (tx) =>
+      tx.select({ id: flowTriggers.flowId }).from(flowTriggers),
+    );
+    expect(seen.map((row) => row.id)).toContain(ours);
+    expect(seen.map((row) => row.id)).not.toContain(theirs);
   });
 });

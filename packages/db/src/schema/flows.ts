@@ -184,6 +184,8 @@ export const flowTriggers = pgTable(
     cron: text('cron'),
     /** D-14 filter, evaluated by the router; null when the trigger has none. */
     filter: text('filter'),
+    /** ADR 0010: the schedule's times up to here are dealt with. Only kind `schedule` uses it. */
+    scheduledThrough: isoTimestamp('scheduled_through').notNull().default(sql`now()`),
     ...timestamps(),
   },
   (t) => [

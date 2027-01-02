@@ -180,11 +180,12 @@ restore, on this server or another, therefore says how much was unfinished and a
 
 | Answer | What happens |
 |---|---|
-| `cancel`, or just Enter | the runs end as cancelled with "Cancelled after a restore", their approvals are withdrawn, the agents do not answer, and messages and alerts that were still waiting are not sent. The ledger has an entry for each run, approval and agent turn |
-| `continue` | the work goes on where it was in the backup, and anything that is overdue runs at once |
+| `cancel`, or just Enter | the runs end as cancelled with "Cancelled after a restore", their approvals are withdrawn, the agents do not answer, and messages and alerts that were still waiting are not sent. The ledger has an entry for each run, approval and agent turn. Flows with a schedule start at their next time |
+| `continue` | the work goes on where it was in the backup, and anything that is overdue runs at once. A flow with a schedule runs once for the latest time since the backup, even if it ran then |
 
 Weir stays offline until you answer. With `--yes`, or without a terminal, the work is cancelled. To choose
-without a question, add `--unfinished cancel` or `--unfinished continue`.
+without a question, add `--unfinished cancel` or `--unfinished continue`. If nothing was unfinished, there is
+no question, and flows with a schedule start at their next time.
 
 To run a cancelled flow again after all, open the run and choose Replay.
 

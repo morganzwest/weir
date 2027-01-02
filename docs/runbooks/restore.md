@@ -163,10 +163,11 @@ host. Every step is **OWNER**.
    the apps are up (step 9), "Verify ledger integrity" from the command palette or the Ledger page.
 8. **Decide about unfinished work, before the engine starts.** Runs, agent turns, approvals and
    messages that were under way at the recovered moment are still queued. Anything that finished after
-   that moment would run a second time, and overdue steps run at once.
+   that moment would run a second time, and overdue steps run at once. So does a flow with a schedule:
+   it runs once for the latest time since that moment, even if it ran then.
    - To cancel them (the safe choice, and the right one after recovering to an earlier point in time):
      `docker compose run --rm --no-deps engine --enable-source-maps dist/cancel-unfinished.js`. The
-     runs then show "Cancelled after a restore", with a ledger entry each. It prints how many it
+     runs then show "Cancelled after a restore", with a ledger entry each. Flow schedules start from now. It prints how many it
      cancelled and can be run again after an error. Regular jobs continue.
    - To let them continue, skip this step. With the latest recovery point, at most the last few
      minutes can repeat.
