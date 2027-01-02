@@ -17,15 +17,16 @@ const commands: Record<string, (argument: string) => void> = {
     const kept: number[][] = [];
     for (;;) kept.push(new Array(10_000).fill(kept.length));
   },
-  /** Memory outside the JavaScript heap. Answers if nothing ended it at 1 GB. */
+  /** Memory outside the JavaScript heap, slowly. Answers if nothing ended it at 1 GB. */
   buffers: () => {
+    const pause = new Int32Array(new SharedArrayBuffer(4));
     const kept: Buffer[] = [];
-    const more = setInterval(() => {
+    while (kept.length < 32) {
       kept.push(Buffer.alloc(32 * MIB, 1));
-      if (kept.length < 32) return;
-      clearInterval(more);
-      process.send?.({ kind: 'failed', code: 'unreadable' });
-    }, 100);
+      // Blocks, so that the document is not read and answered meanwhile.
+      Atomics.wait(pause, 0, 0, 100);
+    }
+    process.send?.({ kind: 'failed', code: 'unreadable' });
   },
   exit: () => process.exit(1),
 };
