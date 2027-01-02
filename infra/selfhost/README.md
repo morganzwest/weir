@@ -108,6 +108,23 @@ edit `/opt/weir/.env`: it holds the generated passwords.
 To change how the containers run, add a `docker-compose.override.yml` in `/opt/weir`; updates leave
 it alone.
 
+### Updates
+
+`sudo weirctl update` downloads the new version while Weir still runs. Then Weir goes offline for a few
+minutes while it is backed up and updated. Press Ctrl+C during the download to stop it; nothing has changed
+then. After that, a closed connection or Ctrl+C does not stop the update. Follow it with
+`sudo tail -f /opt/weir/update.log`.
+
+If the server restarts or loses power during an update, Weir can stay offline. Run `sudo weirctl restart`.
+`update`, `doctor`, `backup`, `restore` and the nightly backup do the same first:
+
+| The update had got to | What happens |
+|---|---|
+| the download | nothing; the old version is still there |
+| the backup | Weir goes back to the old version. Its data has not changed |
+| the changes to the database | the update is completed. If that fails, Weir goes back and restores the backup |
+| starting the new version | the update is completed. The backup is never restored by itself, because people may have used the new version already |
+
 ### Backups
 
 Weir backs itself up every night at 02:15 UTC to `/opt/weir/backups` and keeps the newest 7 of those
