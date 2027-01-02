@@ -188,6 +188,7 @@ const NOT_CALLER_SCOPED: Record<string, string> = {
  * the caller's workspace, which is the same answer for another tenant's ID (no existence oracle).
  */
 const EMPTY_FOR_UNKNOWN: Record<string, string> = {
+  latestTestResponses: 'flow inspector, after the page loaded the flow; an empty list for none',
   latestTestRunId: 'flow inspector, after the page loaded the flow; null when it has no test run',
   getAgentDraft: 'agent page; null for an unknown agent, whoever it belongs to',
 };

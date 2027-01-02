@@ -422,4 +422,61 @@ describe('http step handler (SPEC §6.3 http, D-106)', () => {
       'event.data.y was not found; used null instead.',
     ]);
   });
+
+  describe('test runs (FR-67, ADR 0009)', () => {
+    const data = { reservationId: 'AA-1', amount: 90 };
+    const run = async (
+      cfg: Partial<HttpConfig>,
+      options: { test?: boolean; real?: boolean },
+      connection: ResolvedConnection | null = PAYMENTS,
+    ) => {
+      const { transport, requests } = fakeTransport({ status: 201 });
+      const outcome = await createHttpHandler({
+        connections: fakeConnections(connection).resolver,
+        transport,
+      }).run(refund(cfg), stepContext({ data, ...options }), stepDeps());
+      return { outcome, requests };
+    };
+
+    it.each(['POST', 'PUT', 'PATCH', 'DELETE'] as const)(
+      'records a %s instead of sending it, with credentials left out',
+      async (method) => {
+        const { outcome, requests } = await run({ method }, { test: true });
+        expect(requests).toHaveLength(0);
+        expect(outcome).toMatchObject({
+          kind: 'completed',
+          output: { dryRun: true, status: 200, headers: {}, body: null, latencyMs: 0 },
+          input: {
+            method,
+            url: 'https://api.payments.example/v1/refunds',
+            connection: 'Payments',
+            headers: ['Content-Type'],
+            body: '{ "reservationId": "AA-1", "amount": 90 }',
+          },
+        });
+        expect(outcome.logs?.at(-1)?.msg).toBe(HTTP_COPY.dryRun(method, 'api.payments.example'));
+        expect(JSON.stringify(outcome)).not.toContain('sk_live_secret');
+      },
+    );
+
+    it('answers with the sample response, as JSON when it is JSON', async () => {
+      const json = await run({ sampleResponse: '{ "refundId": "re_1" }' }, { test: true });
+      expect(json.outcome).toMatchObject({ output: { body: { refundId: 're_1' } } });
+      const text = await run({ sampleResponse: 'Accepted' }, { test: true });
+      expect(text.outcome).toMatchObject({ output: { body: 'Accepted' } });
+    });
+
+    it('sends reads, and sends everything when the run is for real or not a test', async () => {
+      expect((await run({ method: 'GET' }, { test: true })).requests).toHaveLength(1);
+      const real = await run({ sampleResponse: '{}' }, { test: true, real: true });
+      expect(real.requests).toHaveLength(1);
+      expect(real.outcome).toMatchObject({ output: { status: 201 } });
+      expect((await run({}, {})).requests).toHaveLength(1);
+    });
+
+    it('still fails a request that could not be sent', async () => {
+      const gone = await run({}, { test: true }, null);
+      expect(gone.outcome).toMatchObject({ kind: 'failed', error: HTTP_COPY.noConnection });
+    });
+  });
 });

@@ -31,6 +31,7 @@ import {
   type FlowIssue,
   type FlowVersionSummary,
   isWeirError,
+  TEST_EFFECTS,
   ValidationFailed,
 } from '@weir/schemas';
 import { createLogger } from '@weir/telemetry';
@@ -282,6 +283,7 @@ export async function restoreFlowVersionAction(
 const testRunSchema = z.strictObject({
   expectedRevision: revisionSchema,
   data: z.record(z.string(), z.unknown()),
+  effects: z.enum(TEST_EFFECTS).default('simulate'),
 });
 
 /** Test run of the saved draft (FR-67, D-32). Needs `flows:write` and `events:send`. */

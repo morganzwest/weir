@@ -875,6 +875,7 @@ export {
   countRuns,
   FAILED_RUNS_WINDOW_HOURS,
   getRun,
+  latestTestResponses,
   latestTestRunId,
   listRunFlowOptions,
   listRunLedger,

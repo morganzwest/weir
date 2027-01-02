@@ -274,6 +274,7 @@ async function handle(
       attempt: claims.attempt,
       connectionId: call.connectionId,
       request: call.request,
+      simulate: claims.simulate,
       idempotencyKey: callIdempotencyKey(claims, call),
       signal: controller.signal,
     });

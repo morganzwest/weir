@@ -6,7 +6,12 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { NewFlowTriggerOptions } from '@weir/core';
-import type { KnowledgeSourceStatus, McpConnectionView, ModelProvidersView } from '@weir/schemas';
+import {
+  type KnowledgeSourceStatus,
+  type McpConnectionView,
+  type ModelProvidersView,
+  TEST_RUN_COPY,
+} from '@weir/schemas';
 import { Badge, Button, cn, Dialog, DialogContent, RiskBadge, StatusBadge, toast } from '@weir/ui';
 import { Bot, Check, FilePlus2, Plug, Plus, ScrollText, UserPlus, Workflow } from 'lucide-react';
 import Link from 'next/link';
@@ -470,7 +475,7 @@ export function FlowPanel({ data, canAct, onChanged }: PanelProps) {
         </DoneNote>
       ) : null}
       <p className="text-muted-foreground text-sm">
-        Publishing makes a flow live. Test runs never touch real systems.
+        Publishing makes a flow live. {TEST_RUN_COPY.summary} {TEST_RUN_COPY.neverSent}
       </p>
       <NewFlowDialog
         params={data.params}

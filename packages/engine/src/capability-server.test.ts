@@ -30,6 +30,7 @@ const claims = (over: Partial<CapabilityClaims> = {}): CapabilityClaims => ({
   attempt: 1,
   idempotencyKey: 'run_1:n3:1',
   connectionIds: ['con_pms'],
+  simulate: false,
   expiresAt: clock.nowMs() + 15_000,
   ...over,
 });
@@ -140,6 +141,15 @@ describe('capability callback (SPEC §7.5, D-108)', () => {
       expect(res.json.detail).toBe(CAPABILITY_COPY.unauthorized);
     }
     expect(calls).toHaveLength(0);
+  });
+
+  it("passes the token's simulate claim to the connection, and its answer back (ADR 0009)", async () => {
+    answer = async () => ({ status: 200, headers: {}, body: {}, simulated: true });
+    const res = await post(keys.mint(claims({ simulate: true })));
+    expect(calls[0]?.simulate).toBe(true);
+    expect(res.json).toEqual({ status: 200, headers: {}, body: {}, simulated: true });
+    await post(keys.mint(claims()));
+    expect(calls[1]?.simulate).toBe(false);
   });
 
   it('refuses a connection outside the step grant', async () => {

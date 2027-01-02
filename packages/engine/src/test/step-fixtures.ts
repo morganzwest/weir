@@ -22,6 +22,8 @@ export function stepContext(
     data?: Record<string, unknown>;
     steps?: Record<string, unknown>;
     test?: boolean;
+    /** ADR 0009: a test run that is run for real. */
+    real?: boolean;
     workspaceId?: WorkspaceId;
   } = {},
 ): RunContext {
@@ -44,7 +46,7 @@ export function stepContext(
     contractVersion: null,
     idempotencyKey: null,
     test: options.test ?? false,
-    meta: {},
+    meta: options.real ? { testEffects: 'real' } : {},
   };
   const steps = options.steps ?? {};
   const run = {

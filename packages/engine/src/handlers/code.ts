@@ -26,6 +26,7 @@ import {
   type SandboxLog,
   STEP_LIMITS,
   sandboxExecuteResponseSchema,
+  simulatesChanges,
 } from '@weir/schemas';
 import { span } from '@weir/telemetry';
 import type { CapabilityKeys } from '../capability';
@@ -50,6 +51,10 @@ export const CODE_COPY = {
   misconfigured: 'The engine could not authenticate to the code sandbox. Check SANDBOX_SECRET.',
   refused: 'The code sandbox refused the request.',
   unreadable: 'The code sandbox sent an answer the engine cannot read.',
+  simulated: (requests: number) =>
+    requests === 1
+      ? 'Test run: 1 weir.fetch call was simulated and not sent. See Input.'
+      : `Test run: ${requests} weir.fetch calls were simulated and not sent. See Input.`,
   durationLog: (ms: number) => `Code ran in ${ms} ms`,
 } as const;
 
@@ -161,6 +166,7 @@ export function createCodeHandler(options: CodeHandlerOptions): StepHandlerEntry
             attempt: deps.attempt,
             idempotencyKey: deps.idempotencyKey,
             connectionIds,
+            simulate: simulatesChanges(run.run, run.event),
             // Short-lived: queueing in the sandbox (at most 5 s) plus the code's own limit.
             expiresAt: deps.clock.now().getTime() + timeoutMs + 10_000,
           }),
@@ -275,10 +281,16 @@ export function createCodeHandler(options: CodeHandlerOptions): StepHandlerEntry
       if (answer.kind === 'failed') return answer.outcome;
       const { result } = answer;
       const logs = stepLogs(result.logs, result.durationMs);
-      if (result.ok) {
-        return { kind: 'completed', output: result.value ?? null, input, logs };
+      // ADR 0009: what a simulated test run would have sent, for the run page.
+      const simulated = result.simulated ?? [];
+      const shown = simulated.length > 0 ? { ...input, simulatedRequests: simulated } : input;
+      if (simulated.length > 0) {
+        logs.push({ level: 'info', msg: CODE_COPY.simulated(simulated.length) });
       }
-      return { ...failureOf(result.error, usesConnections), input, logs };
+      if (result.ok) {
+        return { kind: 'completed', output: result.value ?? null, input: shown, logs };
+      }
+      return { ...failureOf(result.error, usesConnections), input: shown, logs };
     },
   };
 }

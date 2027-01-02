@@ -14,6 +14,7 @@ import {
   type HubspotSendChannel,
   isHubspotSendChannel,
   JEV_API_LIMITS,
+  methodChangesData,
   RECORD_OPS,
   REPLY_DATE_FORMAT_LABELS,
   REPLY_DATE_FORMATS,
@@ -32,10 +33,16 @@ import {
   REPLY_TONES,
 } from '@weir/schemas';
 import { Alert, AlertDescription, Button, Checkbox, Label, RiskBadge } from '@weir/ui';
-import { Inbox, Lock, Plus, Trash2, TriangleAlert } from 'lucide-react';
+import { History, Inbox, Lock, Plus, Trash2, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Controller, type FieldValues, type Path, type UseFormReturn } from 'react-hook-form';
+import {
+  Controller,
+  type FieldValues,
+  type Path,
+  type PathValue,
+  type UseFormReturn,
+} from 'react-hook-form';
 import {
   appendRow,
   dropRow,
@@ -408,6 +415,53 @@ function FlowTriggerFields(props: InspectorProps) {
   );
 }
 
+/**
+ * ADR 0009: what the step returns when a test run simulates it, with the last real response of a
+ * test run on offer.
+ */
+function SampleResponse<V extends FieldValues>({
+  form,
+  props,
+  accepts,
+}: {
+  form: UseFormReturn<V>;
+  props: InspectorProps;
+  accepts: string;
+}) {
+  const name = 'sampleResponse' as Path<V>;
+  const last = catalogOf(props).lastResponses?.[props.node.id];
+  return (
+    <FormSection title="Test runs">
+      <TextField
+        form={form}
+        name={name}
+        label="Sample response"
+        mono
+        rows={4}
+        placeholder='{ "id": "example" }'
+        hint={`Returned when a test run simulates this step. ${accepts} Saved with the flow, so leave out personal details.`}
+      />
+      {last !== undefined && !props.readOnly ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="self-start"
+          onClick={() =>
+            form.setValue(name, last as PathValue<V, Path<V>>, {
+              shouldDirty: true,
+              shouldValidate: true,
+            })
+          }
+        >
+          <History aria-hidden="true" />
+          Use last real response
+        </Button>
+      ) : null}
+    </FormSection>
+  );
+}
+
 function RecordInspector(props: InspectorProps) {
   const [form] = useStepForm('record', props, ['connector', 'op']);
   const op = form.watch('op');
@@ -440,6 +494,9 @@ function RecordInspector(props: InspectorProps) {
             readOnly={props.readOnly}
           />
         </FormSection>
+      ) : null}
+      {op === 'create' || op === 'update' ? (
+        <SampleResponse form={form} props={props} accepts="A JSON object." />
       ) : null}
       <StepAdvanced form={form} props={props} />
     </FormFrame>
@@ -489,6 +546,9 @@ function HttpInspector(props: InspectorProps) {
         />
         <TemplateField form={form} name="body" label="Body template" mono rows={5} />
       </FormSection>
+      {methodChangesData(form.watch('method')) ? (
+        <SampleResponse form={form} props={props} accepts="JSON or text." />
+      ) : null}
       <StepAdvanced form={form} props={props} />
     </FormFrame>
   );

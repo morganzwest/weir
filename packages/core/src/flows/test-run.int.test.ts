@@ -209,4 +209,27 @@ describe('flow test runs and list rows', () => {
       }),
     ).rejects.toMatchObject({ code: 'validation_failed' });
   });
+
+  it('simulates changes unless the person runs the test for real (ADR 0009)', async () => {
+    const flow = await createFlow(actor, ws, { name: 'Effects', draft: draftWith('Tell') });
+    const metaOf = async (effects?: 'simulate' | 'real') => {
+      const result = await startFlowTestRun(
+        testerOf(acme),
+        ws,
+        flow.id,
+        { expectedRevision: flow.draftRevision, data: {}, ...(effects ? { effects } : {}) },
+        { queue: recordingQueue() },
+      );
+      const [row] = await withTenant(actor.tenant, (tx) =>
+        tx
+          .select({ meta: events.meta, test: events.test })
+          .from(events)
+          .where(eq(events.id, result.eventId as never)),
+      );
+      return row;
+    };
+    expect(await metaOf()).toEqual({ meta: {}, test: true });
+    expect(await metaOf('simulate')).toEqual({ meta: {}, test: true });
+    expect(await metaOf('real')).toEqual({ meta: { testEffects: 'real' }, test: true });
+  });
 });

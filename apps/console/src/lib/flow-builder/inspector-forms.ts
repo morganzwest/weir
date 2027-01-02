@@ -12,6 +12,7 @@ import {
   HUBSPOT_CHANNEL_KIND_LABELS,
   type HubspotSendConnection,
   isHubspotSendChannel,
+  methodChangesData,
   NODE_CONFIG_SCHEMAS,
   type NodeType,
   parseCron,
@@ -51,6 +52,8 @@ interface RecordForm {
   object: string;
   key: string;
   fields: KeyValueRow[];
+  /** ADR 0009: what the step returns when a test run simulates it. */
+  sampleResponse: string;
   retries: string;
 }
 interface HttpForm {
@@ -59,6 +62,7 @@ interface HttpForm {
   connectionId: string;
   headers: KeyValueRow[];
   body: string;
+  sampleResponse: string;
   retries: string;
 }
 interface MessageForm {
@@ -286,6 +290,7 @@ export function formFromCfg<T extends NodeType>(type: T, cfg: Cfg): StepForms[T]
       object: str(cfg.object),
       key: str(cfg.key),
       fields: rowsFromRecord(cfg.fields),
+      sampleResponse: str(cfg.sampleResponse),
       retries: str(cfg.retries),
     }),
     http: () => ({
@@ -294,6 +299,7 @@ export function formFromCfg<T extends NodeType>(type: T, cfg: Cfg): StepForms[T]
       connectionId: str(cfg.connectionId),
       headers: rowsFromRecord(cfg.headers),
       body: str(cfg.body),
+      sampleResponse: str(cfg.sampleResponse),
       retries: str(cfg.retries),
     }),
     message: () => ({
@@ -473,6 +479,10 @@ export function cfgFromForm<T extends NodeType>(
         object: f.object,
         key: f.key,
         fields: f.op === 'create' || f.op === 'update' ? recordFromRows(f.fields) : undefined,
+        sampleResponse:
+          (f.op === 'create' || f.op === 'update') && f.sampleResponse.trim() !== ''
+            ? f.sampleResponse
+            : undefined,
         retries: numberOrRaw(f.retries),
       };
       break;
@@ -485,6 +495,10 @@ export function cfgFromForm<T extends NodeType>(
         connectionId: f.connectionId === '' ? undefined : f.connectionId,
         headers: recordFromRows(f.headers),
         body: f.body === '' ? undefined : f.body,
+        sampleResponse:
+          methodChangesData(f.method) && f.sampleResponse.trim() !== ''
+            ? f.sampleResponse
+            : undefined,
         retries: numberOrRaw(f.retries),
       };
       break;

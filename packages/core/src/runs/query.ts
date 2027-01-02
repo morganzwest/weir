@@ -393,6 +393,49 @@ export async function latestTestRunId(reader: RunsReader, flowId: string): Promi
   );
 }
 
+/** What an HTTP or record step of a test run really got back from the other system. */
+interface TestResponse {
+  nodeId: string;
+  type: NodeType;
+  output: unknown;
+}
+
+/**
+ * The newest real output of each HTTP and record step in the flow's test runs (ADR 0009): offered as
+ * the step's sample response. Simulated outputs are left out. Test runs only, like the sample values:
+ * production answers may hold personal data nobody meant to keep in a flow.
+ */
+export async function latestTestResponses(
+  reader: RunsReader,
+  flowId: string,
+): Promise<TestResponse[]> {
+  const workspaceId = readContext(reader);
+  if (!isId('flw', flowId)) return [];
+  return span('runs.latestTestResponses', spanAttributes(reader), () =>
+    withTenant(reader.tenant, (tx) =>
+      tx
+        .selectDistinctOn([steps.nodeId], {
+          nodeId: steps.nodeId,
+          type: steps.type,
+          output: steps.output,
+        })
+        .from(steps)
+        .innerJoin(runs, eq(runs.id, steps.runId))
+        .where(
+          and(
+            eq(runs.workspaceId, workspaceId),
+            eq(runs.flowId, flowId as never),
+            eq(runs.test, true),
+            inArray(steps.type, ['http', 'record']),
+            eq(steps.status, 'completed'),
+            sql`${steps.output}->>'dryRun' is distinct from 'true'`,
+          ),
+        )
+        .orderBy(asc(steps.nodeId), desc(steps.startedAt), desc(steps.id)),
+    ),
+  );
+}
+
 /**
  * Status tab counts (prototype: they follow the "Include test runs" toggle, not the other
  * filters), each capped at RUN_COUNT_CAP + 1.

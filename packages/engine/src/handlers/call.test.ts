@@ -227,6 +227,24 @@ describe('Run flow step (D-244, D-246)', () => {
       stepDeps({ publish }),
     );
     expect(calls[0]?.test).toBe(true);
+    // ADR 0009: without a choice the child simulates changes too.
+    expect(calls[0]?.meta).not.toHaveProperty('testEffects');
+  });
+
+  it('passes "Run for real" on to the children of a test run only (ADR 0009)', async () => {
+    const metaOf = async (test: boolean) => {
+      const { publish, calls } = publisher(() => ({ started: runId(9) }));
+      const context = runContext({ test });
+      const event = { ...context.event, meta: { testEffects: 'real' as const } };
+      await subflowHandler.run(
+        subflowNode(),
+        withCall({ ...context, event }),
+        stepDeps({ publish }),
+      );
+      return calls[0]?.meta;
+    };
+    expect(await metaOf(true)).toMatchObject({ testEffects: 'real' });
+    expect(await metaOf(false)).not.toHaveProperty('testEffects');
   });
 
   it('waits while the child is active and completes with its output', async () => {

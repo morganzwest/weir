@@ -21,7 +21,7 @@
 // system clipboard), and multi-step selections can be duplicated, deleted, aligned and arranged.
 
 import type { FlowActivity, FlowVersionRow } from '@weir/core';
-import type { FlowDetail, FlowDraft, FlowIssue, FlowStatus } from '@weir/schemas';
+import type { FlowDetail, FlowDraft, FlowIssue, FlowStatus, TestEffects } from '@weir/schemas';
 import {
   FLOW_LIMITS,
   FLOW_STORAGE_COPY,
@@ -896,7 +896,7 @@ function Builder({
     return null;
   };
 
-  const startTest = async (data: Record<string, unknown>) => {
+  const startTest = async (data: Record<string, unknown>, effects: TestEffects) => {
     const revision = await save(true);
     if (revision === null) {
       setTestOpen(false);
@@ -905,6 +905,7 @@ function Builder({
     const result = await startFlowTestRunAction(params, flow.id, {
       expectedRevision: revision,
       data,
+      effects,
     });
     if (!result.ok) return { error: result.error };
     if (!result.value.accepted || !result.value.runId) return { blocked: result.value.checks };

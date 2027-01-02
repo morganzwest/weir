@@ -130,6 +130,11 @@ export const eventMetaSchema = z.strictObject({
    * limited to some inboxes answer only those.
    */
   inboxKey: z.string().regex(INBOX_KEY_PATTERN).optional(),
+  /**
+   * ADR 0009: set when a person chose "Run for real" for a test run. Absent, a test run simulates
+   * changes to other systems. Means nothing on events that are not test traffic.
+   */
+  testEffects: z.literal('real').optional(),
 });
 export type EventMeta = z.infer<typeof eventMetaSchema>;
 

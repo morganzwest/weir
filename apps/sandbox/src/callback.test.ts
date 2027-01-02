@@ -1,4 +1,8 @@
-import { SANDBOX_FETCH_MAX_CALLS, SANDBOX_FETCH_RESPONSE_MAX_BYTES } from '@weir/schemas';
+import {
+  SANDBOX_FETCH_MAX_CALLS,
+  SANDBOX_FETCH_RESPONSE_MAX_BYTES,
+  SANDBOX_SIMULATED_BODY_MAX_CHARS,
+} from '@weir/schemas';
 import { describe, expect, it, vi } from 'vitest';
 import { createFetchBridge } from './callback';
 
@@ -90,5 +94,33 @@ describe('weir.fetch bridge', () => {
   it('needs a connection ID string', async () => {
     const bridge = createFetchBridge({ capability, signal: new AbortController().signal });
     await expect(bridge(42, '{}')).rejects.toThrow(TypeError);
+  });
+
+  it('reports a simulated call with header names only and a long body cut (ADR 0009)', async () => {
+    const seen: unknown[] = [];
+    const bridgeFor = (body: unknown) =>
+      createFetchBridge({
+        capability,
+        signal: new AbortController().signal,
+        fetchImpl: async () => Response.json(body),
+        onSimulated: (request) => seen.push(request),
+      });
+    const simulated = { status: 200, headers: {}, body: {}, simulated: true };
+    const request = {
+      method: 'POST',
+      path: '/bookings',
+      query: { dry: false },
+      headers: { 'X-Key': 'secret' },
+      body: { nights: 2 },
+    };
+    const result = await bridgeFor(simulated)('con_pms', JSON.stringify(request));
+    expect(JSON.parse(result)).toEqual(simulated);
+    expect(seen).toEqual([{ ...request, connectionId: 'con_pms', headers: ['X-Key'] }]);
+
+    await bridgeFor(simulated)('con_pms', JSON.stringify({ ...request, body: 'x'.repeat(9_000) }));
+    expect((seen[1] as { body: string }).body).toHaveLength(SANDBOX_SIMULATED_BODY_MAX_CHARS + 1);
+
+    await bridgeFor(answer)('con_pms', JSON.stringify(request));
+    expect(seen).toHaveLength(2);
   });
 });

@@ -3,13 +3,18 @@
 // side-effect key goes out as `Idempotency-Key`, the same for every automatic retry, so a service
 // that honours it applies the step once, and may answer 409 to a retry while it still works on an
 // earlier attempt (ADR 0007). Never logs header values or bodies.
+//
+// In a test run that simulates changes (ADR 0009) a request that is not GET is checked and recorded
+// but not sent: the output has `dryRun: true` and the step's sample response as its body.
 
 import {
   hasEncodedPathSeparator,
   isUrlInsideBase,
+  methodChangesData,
   renderTemplateText,
   reservedHeaderProblem,
   STEP_CONFLICT_COPY,
+  simulatesChanges,
   TemplateValueError,
   type TemplateWarning,
 } from '@weir/schemas';
@@ -56,6 +61,7 @@ export const HTTP_COPY = {
     `The service answered with a redirect (${status}), which steps do not follow.`,
   serverError: (status: number) => `The service answered ${status}.`,
   refused: (status: number) => `The service refused the request (${status}).`,
+  dryRun: (method: string, host: string) => `Test run: ${method} ${host} was not sent (dry run)`,
   getBody: 'GET requests are sent without a body.',
   answered: (method: string, host: string, status: number, ms: number) =>
     `${method} ${host} answered ${status} in ${ms} ms`,
@@ -83,6 +89,16 @@ function parseBody(response: HttpResponse): unknown {
     }
   }
   return response.body;
+}
+
+/** ADR 0009: JSON when the sample is JSON, otherwise its text; null when the step has none. */
+function sampleBody(sample: string | undefined): unknown {
+  if (sample === undefined || sample.trim() === '') return null;
+  try {
+    return JSON.parse(sample) as unknown;
+  } catch {
+    return sample;
+  }
 }
 
 function keptHeaders(response: HttpResponse): Record<string, string> {
@@ -207,6 +223,25 @@ export function createHttpHandler(deps: HttpHandlerDeps): StepHandlerEntry<'http
         if (hasEncodedPathSeparator(url, connection.baseUrl)) {
           return fail(HTTP_COPY.encodedSeparator(connection.name), false);
         }
+      }
+
+      if (simulatesChanges(context.run, context.event) && methodChangesData(cfg.method)) {
+        return {
+          kind: 'completed',
+          output: {
+            dryRun: true,
+            status: 200,
+            headers: {},
+            body: sampleBody(cfg.sampleResponse),
+            latencyMs: 0,
+          },
+          input: input(),
+          logs: [
+            ...logs(),
+            ...extraLogs,
+            { level: 'info', msg: HTTP_COPY.dryRun(cfg.method, url.host) },
+          ],
+        };
       }
 
       // Connection credentials win over step headers of the same name; Weir's own come last.

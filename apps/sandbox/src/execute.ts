@@ -18,6 +18,7 @@ import {
   type SandboxExecuteResponse,
   type SandboxLog,
   type SandboxLogLevel,
+  type SandboxSimulatedRequest,
 } from '@weir/schemas';
 import ivm from 'isolated-vm';
 import { createFetchBridge, type FetchBridge } from './callback';
@@ -286,9 +287,14 @@ export async function executeStep(
   const startedAt = performance.now();
   const deadline = startedAt + request.timeoutMs;
   const logs = new LogCollector(startedAt);
+  const simulated: SandboxSimulatedRequest[] = [];
   const done = (outcome: RunOutcome): SandboxExecuteResponse => {
     const durationMs = logs.elapsed();
-    const base = { logs: logs.finish(), durationMs };
+    const base = {
+      logs: logs.finish(),
+      durationMs,
+      ...(simulated.length > 0 ? { simulated } : {}),
+    };
     return outcome.ok
       ? { ok: true, value: outcome.value, ...base }
       : { ok: false, error: outcome.error, ...base };
@@ -316,6 +322,7 @@ export async function executeStep(
     const bridge = createFetchBridge({
       capability: request.capability,
       signal: abort.signal,
+      onSimulated: (request) => simulated.push(request),
       ...(deps.callbackHeaders ? { headers: deps.callbackHeaders } : {}),
       ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
     });

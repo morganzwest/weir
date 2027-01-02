@@ -324,4 +324,59 @@ describe('v1 stub connectors (D-17, D-106)', () => {
     );
     expect(read).toMatchObject({ output: { found: true, workOrderId: id } });
   });
+
+  describe('test runs (FR-67, ADR 0009)', () => {
+    const run = async (
+      op: 'get' | 'create' | 'update' | 'delete',
+      options: { test?: boolean; real?: boolean },
+      sampleResponse?: string,
+    ) => {
+      const { connector, calls } = fakeConnector(found({ id: 'real' }));
+      const outcome = await createRecordHandler({ crm: connector }).run(
+        stepNode('record', {
+          connector: 'crm',
+          op,
+          object: 'contact',
+          key: op === 'create' ? '' : 'C-1',
+          fields: { tier: 'gold' },
+          ...(sampleResponse === undefined ? {} : { sampleResponse }),
+        }),
+        stepContext(options),
+        stepDeps(),
+      );
+      return { outcome, calls };
+    };
+
+    it.each([
+      ['create', { created: true }],
+      ['update', { updated: true }],
+      ['delete', { deleted: true }],
+    ] as const)('records a %s instead of sending it', async (op, flag) => {
+      const { outcome, calls } = await run(op, { test: true });
+      expect(calls).toHaveLength(0);
+      expect(outcome).toMatchObject({
+        kind: 'completed',
+        input: { connector: 'crm', op, object: 'contact', fields: { tier: 'gold' } },
+        logs: [{ level: 'info', msg: RECORD_COPY.dryRun('CRM', op, 'contact') }],
+      });
+      expect((outcome as { output: unknown }).output).toEqual({ ...flag, dryRun: true });
+    });
+
+    it('returns the sample response with the fields every create has', async () => {
+      const { outcome } = await run('create', { test: true }, '{ "id": "C-9" }');
+      expect((outcome as { output: unknown }).output).toEqual({
+        id: 'C-9',
+        created: true,
+        dryRun: true,
+      });
+    });
+
+    it('sends reads, and sends everything when the run is for real', async () => {
+      expect((await run('get', { test: true })).calls).toHaveLength(1);
+      const { outcome, calls } = await run('create', { test: true, real: true }, '{ "id": "x" }');
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.request.test).toBe(true);
+      expect((outcome as { output: unknown }).output).toEqual({ id: 'real', created: true });
+    });
+  });
 });

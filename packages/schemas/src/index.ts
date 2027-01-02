@@ -632,6 +632,7 @@ export {
   type NodeConfig,
   normaliseFlowDefinition,
   parseNodeConfig,
+  parseSampleRecord,
   RECORD_OPS,
   type RecordConfig,
   type RecordOp,
@@ -1484,6 +1485,7 @@ export {
   SANDBOX_REQUEST_MAX_BYTES,
   SANDBOX_RESULT_MAX_BYTES,
   SANDBOX_SECRET_MIN_LENGTH,
+  SANDBOX_SIMULATED_BODY_MAX_CHARS,
   SANDBOX_SOURCE_MAX_BYTES,
   SANDBOX_TIMEOUT_DEFAULT_MS,
   SANDBOX_TIMEOUT_MAX_MS,
@@ -1499,6 +1501,7 @@ export {
   type SandboxInput,
   type SandboxLog,
   type SandboxLogLevel,
+  type SandboxSimulatedRequest,
   sandboxCallbackRequestSchema,
   sandboxCapabilitySchema,
   sandboxErrorSchema,
@@ -1508,6 +1511,7 @@ export {
   sandboxFetchResponseSchema,
   sandboxInputSchema,
   sandboxLogSchema,
+  sandboxSimulatedRequestSchema,
 } from './sandbox';
 export * from './scim';
 export {
@@ -1563,6 +1567,7 @@ export * from './spend';
 export * from './sso';
 // D-350: Stripe connections, webhook events and built-in actions.
 export * from './stripe';
+export * from './test-run';
 export {
   type CreateVoiceInput,
   createVoiceSchema,

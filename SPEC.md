@@ -154,7 +154,7 @@ Approvals can be narrowed further per approval node (`role` and optional named a
   - duplicate step names (warning; names are checkpoint keys).
 - **FR-65** Drafts persist server-side per flow with optimistic concurrency (`draft_revision`). Two editors: last save wins only if revision matches, otherwise prompt to reload.
 - **FR-66** Publish: validates, shows diff (added, removed, changed nodes, connections, moved count, metadata), takes an optional change note, stores an immutable version with `definition_hash`, writes `flow.published`. Runs in flight keep their version.
-- **FR-67** Test run: runs the current draft with a supplied payload; never randomly fails; emit steps are dry-run; all records labelled test.
+- **FR-67** Test run: runs the current draft with a supplied payload; never randomly fails; emit steps are dry-run; all records labelled test. Changes to other systems (HTTP requests other than GET, record create, update and delete, and the same calls through `weir.fetch`) are simulated unless the person chooses to run the test for real (ADR 0009).
 - **FR-68** Version history with restore-to-draft.
 - **FR-69** Pause, resume, duplicate, delete (typed confirmation; runs and ledger retained).
 
