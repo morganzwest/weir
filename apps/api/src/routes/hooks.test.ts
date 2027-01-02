@@ -204,7 +204,8 @@ describe('POST /v1/hooks/{workspaceId}/{slug}', () => {
     expect(res.json()).toEqual({ eventId: EVT, conversationId: 'web-conv-0001' });
     expect(receiveWebchat).toHaveBeenCalledWith(webhook, body);
     expect(logLines.join('')).not.toContain('Amelia');
-    expect(logLines.join('')).not.toContain('12:30');
+    // Not '12:30': the time of the log line itself can contain that.
+    expect(logLines.join('')).not.toContain('check in early');
   });
 
   it('answers a resend with 200 and the original event', async () => {

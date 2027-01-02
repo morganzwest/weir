@@ -65,6 +65,54 @@ describe('parseIdpMetadata', () => {
     ).toThrow(SSO_COPY.metadataNoIdp);
     expect(() => parseIdpMetadata(metadata([EXPIRED]))).toThrow(SSO_COPY.certificateRequired);
   });
+
+  it('accepts a byte order mark, blank lines around the document, comments and CDATA', () => {
+    const expected = parseIdpMetadata(metadata([VALID]));
+    const variants = [
+      `\uFEFF${metadata([VALID])}`,
+      `\n  ${metadata([VALID])}\n`,
+      metadata([VALID]).replaceAll('\n', '\r\n'),
+      `${metadata([VALID], '<!-- before -->')}<!-- after --><?after x?>`,
+      metadata([VALID]).replace(body(VALID), `<![CDATA[${body(VALID)}]]>`),
+    ];
+    for (const xml of variants) expect(parseIdpMetadata(xml)).toEqual(expected);
+  });
+
+  // Each one is otherwise complete metadata, so only the fault can be the reason to refuse it.
+  const good = metadata([VALID]);
+  const inside = (xml: string) =>
+    good.replace('<md:IDPSSODescriptor', `${xml}<md:IDPSSODescriptor`);
+  it.each([
+    ['nothing', ''],
+    ['only blank space', ' \n '],
+    ['no root element', '<?xml version="1.0"?><!-- empty -->'],
+    ['a DOCTYPE', metadata([VALID], '<!DOCTYPE md>')],
+    ['a DOCTYPE in lower case', metadata([VALID], '<!doctype md>')],
+    ['an external entity', metadata([VALID], '<!DOCTYPE x [<!ENTITY a SYSTEM "file:///a">]>')],
+    ['a DOCTYPE inside the root element', inside('<!DOCTYPE md>')],
+    ['an undeclared entity', inside('<md:Extensions>&a;</md:Extensions>')],
+    ['an HTML entity', inside('<md:Extensions>&nbsp;</md:Extensions>')],
+    ['an undeclared entity in an attribute', good.replace('/tenant/', '/&a;/')],
+    ['a second root element', `${good}<a/>`],
+    ['a second metadata document', `${good}${good.replace('<?xml version="1.0"?>', '')}`],
+    ['another root element first', metadata([VALID], '<a/>')],
+    ['text after the root element', `${good}text`],
+    ['CDATA after the root element', `${good}<![CDATA[text]]>`],
+    ['CDATA and a comment after the root element', `${good}\n<![CDATA[ ]]><!-- end -->`],
+    ['CDATA before the root element', metadata([VALID], '<![CDATA[text]]>')],
+    ['a missing end tag', good.replace('</md:EntityDescriptor>', '')],
+    ['a wrong end tag', good.replace('</ds:KeyInfo>', '</ds:KeyInf>')],
+    ['text in an end tag', good.replace('</ds:KeyInfo>', '</ds:KeyInfo x>')],
+    ['an unclosed comment', `${good}<!-- end`],
+    ['a repeated attribute', good.replace('use="signing"', 'use="signing" use="encryption"')],
+    ['an attribute without quotes (a parser warning)', good.replace('"signing"', 'signing')],
+    ['an attribute without a value (a parser warning)', good.replace('use="signing"', 'use')],
+    ['an undeclared namespace prefix', inside('<other:Extensions/>')],
+  ])('refuses %s', (_, xml) => {
+    expect(() => parseIdpMetadata(xml)).toThrow(
+      new SamlConfigError('metadataXml', SSO_COPY.metadataXmlInvalid),
+    );
+  });
 });
 
 describe('normaliseCertificate', () => {
@@ -140,9 +188,14 @@ describe('validateResponse', () => {
 
   /**
    * A response with a signed assertion. The XML is written in its canonical form (no self-closing
-   * tags, attributes in order), so it can be hashed and signed as it stands.
+   * tags, attributes in order), so it can be hashed and signed as it stands. `change` edits the
+   * whole document after signing.
    */
-  function response({ audience = sp.entityId, expiresInMs = 5 * MINUTE } = {}) {
+  function response({
+    audience = sp.entityId,
+    expiresInMs = 5 * MINUTE,
+    change = (xml: string) => xml,
+  } = {}) {
     const issued = at(-4 * MINUTE);
     const expires = at(expiresInMs);
     const start = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_assertion" IssueInstant="${issued}" Version="2.0"><saml:Issuer>${IDP}</saml:Issuer>`;
@@ -168,7 +221,7 @@ describe('validateResponse', () => {
       `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_response" InResponseTo="${REQUEST_ID}" IssueInstant="${issued}" Version="2.0">` +
       '<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>' +
       `${start}<ds:Signature xmlns:ds="${DS_NS}">${signedInfo}<ds:SignatureValue>${signature}</ds:SignatureValue></ds:Signature>${end}</samlp:Response>`;
-    return { SAMLResponse: Buffer.from(xml).toString('base64') };
+    return { SAMLResponse: Buffer.from(change(xml)).toString('base64') };
   }
 
   /** A cache in which our request is still waiting for its response. */
@@ -224,5 +277,18 @@ describe('validateResponse', () => {
     await expect(validate({ expiresInMs: -3 * MINUTE })).rejects.toMatchObject({
       reason: 'invalid_response',
     });
+  });
+
+  // The signed assertion stays intact, so only the XML around it can be the reason to refuse.
+  it.each([
+    ['nothing', () => ''],
+    ['text that is not XML', () => 'not xml <'],
+    ['an undeclared entity', (xml: string) => xml.replace('<samlp:Status>', '&a;<samlp:Status>')],
+    ['a second root element', (xml: string) => `${xml}<a/>`],
+    ['a second response', (xml: string) => `${xml}${xml}`],
+    ['CDATA after the root element', (xml: string) => `${xml}<![CDATA[text]]>`],
+    ['text in an end tag', (xml: string) => xml.replace('</samlp:Status>', '</samlp:Status x>')],
+  ])('refuses a response with %s', async (_, change) => {
+    await expect(validate({ change })).rejects.toMatchObject({ reason: 'invalid_response' });
   });
 });

@@ -12,7 +12,7 @@ import {
   ValidateInResponseTo,
 } from '@node-saml/node-saml';
 import { SSO_CERTIFICATE_LIMIT, SSO_COPY, type SsoAttributeMap } from '@weir/schemas';
-import { DOMParser } from '@xmldom/xmldom';
+import { DOMParser, type Document, type Element, onWarningStopParsing } from '@xmldom/xmldom';
 
 const MD_NS = 'urn:oasis:names:tc:SAML:2.0:metadata';
 const DS_NS = 'http://www.w3.org/2000/09/xmldsig#';
@@ -102,12 +102,30 @@ export function certificateExpiry(pem: string): string {
   return new Date(new X509Certificate(pem).validTo).toISOString();
 }
 
-function elements(
-  parent: { getElementsByTagNameNS(ns: string, name: string): ArrayLike<unknown> },
-  ns: string,
-  name: string,
-) {
-  return Array.from(parent.getElementsByTagNameNS(ns, name)) as Element[];
+function elements(parent: Document | Element, ns: string, name: string): Element[] {
+  return Array.from(parent.getElementsByTagNameNS(ns, name));
+}
+
+/**
+ * The document in `xml`, or null unless it is well formed and has no DTD. Nodes must stay in this
+ * file: node-saml and xml-crypto bring their own, older xmldom.
+ */
+function parseXml(xml: string): Document | null {
+  // Refuse DTDs outright (no entity expansion of any kind).
+  if (/<!DOCTYPE/i.test(xml)) return null;
+  let doc: Document;
+  try {
+    // Every report stops the parser, warnings too: xmldom uses them for errors it can repair, such
+    // as a missing quote. trim() drops a byte order mark or blank lines before the XML declaration.
+    doc = new DOMParser({ onError: onWarningStopParsing }).parseFromString(xml.trim(), 'text/xml');
+  } catch {
+    return null;
+  }
+  // The one thing outside the root element that xmldom 0.9 accepts without a report.
+  const strayCdata = Array.from(doc.childNodes).some(
+    (node) => node.nodeType === node.CDATA_SECTION_NODE,
+  );
+  return doc.documentElement && !strayCdata ? doc : null;
 }
 
 /**
@@ -115,18 +133,8 @@ function elements(
  * EntityDescriptor, or the first one with an IDPSSODescriptor inside an EntitiesDescriptor).
  */
 export function parseIdpMetadata(xml: string, now: Date = new Date()): IdpDescriptor {
-  const errors: string[] = [];
-  const doc = new DOMParser({
-    errorHandler: {
-      warning: () => {},
-      error: (message: string) => errors.push(message),
-      fatalError: (message: string) => errors.push(message),
-    },
-  }).parseFromString(xml, 'text/xml');
-  // Refuse DTDs outright (no entity expansion of any kind).
-  if (errors.length > 0 || !doc?.documentElement || /<!DOCTYPE/i.test(xml)) {
-    throw new SamlConfigError('metadataXml', SSO_COPY.metadataXmlInvalid);
-  }
+  const doc = parseXml(xml);
+  if (!doc) throw new SamlConfigError('metadataXml', SSO_COPY.metadataXmlInvalid);
   const entity = elements(doc, MD_NS, 'EntityDescriptor').find(
     (node) => elements(node, MD_NS, 'IDPSSODescriptor').length > 0,
   );
