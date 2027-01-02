@@ -9,6 +9,7 @@ import { authorize, type Permission } from '@weir/auth/authz';
 import {
   agents,
   flows,
+  flowTriggers,
   isId,
   newId,
   type OrgId,
@@ -36,6 +37,7 @@ import {
 import { createLogger, span } from '@weir/telemetry';
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { parseInput } from '../flows/access';
+import { restartSchedules } from '../flows/schedule-tick';
 import { currentUsagePeriod } from './usage';
 
 const { events, ledgerEntries, policies, usageCounters } = schema;
@@ -168,6 +170,8 @@ export async function updateOrgGeneral(
         .update(organisations)
         .set({ name: parsed.name, timeZone: parsed.timeZone })
         .where(eq(organisations.id, tenant.orgId));
+      // ADR 0010: a time that has already passed in the new zone is not a missed one.
+      if (changes.timeZone) await restartSchedules(tx, eq(flowTriggers.orgId, tenant.orgId));
       await append(tx, tenant, {
         workspaceId: primaryWorkspaceId,
         type: 'org.updated',
@@ -434,6 +438,8 @@ export async function restoreWorkspace(
     const row = await lockedWorkspace(tx, tenant.orgId, workspaceId);
     if (!row.archivedAt) throw new Conflict(SETTINGS_COPY.notArchived);
     await tx.update(workspaces).set({ archivedAt: null }).where(eq(workspaces.id, workspaceId));
+    // ADR 0010: times that passed while the workspace was archived are not caught up.
+    await restartSchedules(tx, eq(flowTriggers.workspaceId, workspaceId));
     await append(tx, tenant, {
       workspaceId,
       type: 'workspace.restored',

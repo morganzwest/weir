@@ -145,6 +145,7 @@ export {
 export { listPricedModels, type PricedModelRow } from './priced-models';
 export { type RetentionWorkspace, retentionWorkspaces } from './retention-workspaces';
 export { type RunTenant, runTenant } from './run-tenant';
+export { type ScheduleTarget, scheduleTargets } from './schedule-targets';
 export * as schema from './schema';
 export {
   agentContracts,

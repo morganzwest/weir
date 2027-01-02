@@ -5,6 +5,7 @@ import {
   runAdvanceJobSchema,
   runStartJobSchema,
   runTimeoutJobSchema,
+  SCHEDULE_TICK_CRON,
 } from './jobs';
 
 describe('engine queues (SPEC §7.3)', () => {
@@ -19,6 +20,13 @@ describe('engine queues (SPEC §7.3)', () => {
     const names = QUEUE_DEFINITIONS.map((q) => q.name);
     expect(new Set(names).size).toBe(names.length);
     for (const name of Object.values(QUEUE_NAMES)) expect(name).toMatch(/^[\w.\-/]+$/);
+  });
+
+  it('defines schedule.tick, whose retry is the next minute (ADR 0010)', () => {
+    expect(SCHEDULE_TICK_CRON).toBe('* * * * *');
+    expect(QUEUE_DEFINITIONS.find((q) => q.name === QUEUE_NAMES.scheduleTick)).toMatchObject({
+      retryLimit: 0,
+    });
   });
 
   it('accepts only a run ID as the run.start payload', () => {

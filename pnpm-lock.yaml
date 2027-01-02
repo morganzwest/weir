@@ -610,6 +610,9 @@ importers:
       '@xmldom/xmldom':
         specifier: ^0.8.15
         version: 0.8.15
+      cron-parser:
+        specifier: 5.12.1
+        version: 5.12.1
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)

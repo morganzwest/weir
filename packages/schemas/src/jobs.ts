@@ -61,6 +61,12 @@ export type RunStartJob = z.infer<typeof runStartJobSchema>;
 export const runAdvanceJobSchema = z.strictObject({ runId: typeIdString('run') });
 export type RunAdvanceJob = z.infer<typeof runAdvanceJobSchema>;
 
+/** `schedule.tick` payload (SPEC §7.3): none; the job publishes every due schedule (ADR 0010). */
+export const scheduleTickJobSchema = z.strictObject({});
+
+/** Cron of `schedule.tick` (SPEC §7.3: every minute), in UTC. */
+export const SCHEDULE_TICK_CRON = '* * * * *';
+
 /** `retention.sweep` payload (SPEC §7.3): none; the job sweeps every workspace (D-151). */
 export const retentionSweepJobSchema = z.strictObject({});
 export type RetentionSweepJob = z.infer<typeof retentionSweepJobSchema>;
@@ -300,6 +306,15 @@ export const QUEUE_DEFINITIONS: readonly QueueDefinition[] = [
     retryDelayMaxSeconds: 300,
     expireInSeconds: 60,
     policy: 'short',
+  },
+  // §7.3: cron every minute (ADR 0010). A flow that fails stays due, so the next tick is the retry.
+  {
+    name: QUEUE_NAMES.scheduleTick,
+    retryLimit: 0,
+    retryDelaySeconds: 0,
+    retryBackoff: false,
+    retryDelayMaxSeconds: 0,
+    expireInSeconds: 300,
   },
   // §7.3: cron 02:30 UTC daily (T6.3, D-151 as amended by D-156). The cron job only lists the
   // workspaces and sends one `retention.sweep_workspace` job each, so it is short.

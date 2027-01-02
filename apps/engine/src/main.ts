@@ -36,6 +36,7 @@ import { registerIntegrationsWorker } from './integrations-worker';
 import { registerKnowledgeSyncWorker } from './knowledge-sync-worker';
 import { registerMcpSyncWorker } from './mcp-sync-worker';
 import { registerRetentionWorker } from './retention-worker';
+import { registerScheduleWorker } from './schedule-worker';
 import { registerShadowBatchWorker } from './shadow-batch-worker';
 import { registerSpendWorker } from './spend-worker';
 import { registerUsageWorker } from './usage-worker';
@@ -126,6 +127,8 @@ const engine = createEngine({
     });
     // agent.shadow_batch (D-323): a shadow batch's tickets imported and their runs queued.
     await registerShadowBatchWorker(boss, { logger });
+    // schedule.tick (ADR 0010): cron every minute publishes the schedule triggers that are due.
+    await registerScheduleWorker(boss, { clock: systemClock, logger });
     // retention.sweep (T6.3, D-151): cron 02:30 UTC daily; its queue was created with the others.
     await registerRetentionWorker(boss, { clock: systemClock, logger });
     // usage.rollup (T7.9, D-159): cron 03:15 UTC daily; its queues were created with the others.

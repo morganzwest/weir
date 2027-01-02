@@ -47,6 +47,7 @@ import { span } from '@weir/telemetry';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { assertFlowAccess, assertFlowId, type FlowActor, flowJsonHash, parseInput } from './access';
 import { loadFlowDetail, toVersionSummary } from './query';
+import { restartSchedules } from './schedule-tick';
 import { loadFlowValidationContext } from './validate';
 
 export interface FlowDeps {
@@ -282,7 +283,14 @@ export async function publishFlow(
       await tx
         .insert(flowTriggers)
         .values({ flowId, orgId: tenant.orgId, workspaceId, ...routing })
-        .onConflictDoUpdate({ target: flowTriggers.flowId, set: routing });
+        .onConflictDoUpdate({
+          target: flowTriggers.flowId,
+          // ADR 0010: a new or changed schedule starts now; an unchanged one keeps its place.
+          set: {
+            ...routing,
+            scheduledThrough: sql`case when ${flowTriggers.cron} = ${routing.cron} then ${flowTriggers.scheduledThrough} else now() end`,
+          },
+        });
 
       // The draft becomes the stored (normalised) definition, so "Unpublished changes" clears.
       const draftChanged = definitionHash !== flow.draftHash;
@@ -377,6 +385,8 @@ async function setPaused(
         .update(flows)
         .set({ status: paused ? 'paused' : 'active' })
         .where(eq(flows.id, flowId));
+      // ADR 0010: times that passed while the flow was paused are not caught up.
+      if (!paused) await restartSchedules(tx, eq(flowTriggers.flowId, flow.id));
       await append(tx, tenant, {
         workspaceId,
         type: paused ? 'flow.paused' : 'flow.resumed',

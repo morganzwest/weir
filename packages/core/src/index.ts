@@ -409,6 +409,11 @@ export {
   type SampleWorkspace,
   sampleFlowsFor,
 } from './flows/sample-flows';
+export {
+  publishDueSchedules,
+  type ScheduleTickDeps,
+  type ScheduleTickResult,
+} from './flows/schedule-tick';
 export { type SeededFlow, seedSampleFlows } from './flows/seed';
 export {
   FLOW_TEST_RUN_COPY,
