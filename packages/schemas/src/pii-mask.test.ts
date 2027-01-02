@@ -67,6 +67,37 @@ describe('PII masker (FR-45, D-123)', () => {
     );
   });
 
+  it('masks emails wherever they stand in a run of characters', () => {
+    const mask = (text: string) =>
+      createPiiMasker({ enabled: true, fields: FIELDS, data: {} }).mask(text);
+    const run = 'x%-'.repeat(300);
+    expect(mask(`${run}sam@quayside.example ${run}`)).toBe(`[email] ${run}`);
+    expect(mask(`${run} åsa.o+x@quay-side.example.`)).toBe(`${run} [email].`);
+    // Emails that touch are masked one by one.
+    expect(mask('a@b.com_x@c.de-y@d.org')).toBe('[email][email#2][email#3]');
+    expect(mask('a@@b.com, a@b, a@1.1, @c.com')).toBe('a@@b.com, a@b, a@1.1, @c.com');
+  });
+
+  it('stays quick on long text, and with known values longer than the text', () => {
+    const size = 100_000;
+    const emails = Array.from({ length: size / 10 }, (_, i) => `g${i}@b.co`).join(' ');
+    const texts = ['a'.repeat(size), '%'.repeat(size), '1'.repeat(size), emails];
+    for (const text of texts) {
+      const masker = createPiiMasker({
+        enabled: true,
+        fields: FIELDS,
+        data: { guestName: 'Ab '.repeat(size), message: text },
+        detect: true,
+      });
+      const t0 = performance.now();
+      const masked = masker.mask(`${text} sam@quayside.example`);
+      // A few milliseconds; the limit leaves room for a slow machine.
+      expect(performance.now() - t0).toBeLessThan(2000);
+      expect(masked).toMatch(/ \[email(?:#\d+)?\]$/);
+      expect(masked).not.toContain('@');
+    }
+  });
+
   it('unmasks every string in tool arguments', () => {
     const masker = createPiiMasker({ enabled: true, fields: FIELDS, data: DATA });
     masker.mask('Maya Lindqvist');

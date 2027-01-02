@@ -6,7 +6,8 @@
 // dates for Danish CPR numbers, the Royal Mail postcode format). No model call, no I/O, no clock
 // and no randomness, so nothing leaves the tenant and the same text always masks the same way.
 //
-// Every pattern is linear: bounded repetition only, no nested quantifiers.
+// The work grows in proportion to the length of the text: repetition is bounded, or a lookbehind
+// keeps a pattern from starting again inside the run of characters it has just read.
 
 import {
   AMBIGUOUS_NAMES,
@@ -306,11 +307,13 @@ interface Token {
 }
 
 const TOKEN = /\p{L}[\p{L}\p{M}'’-]*/gu;
+/** Apostrophes and hyphens that end a word, read once from the first of them. */
+const TOKEN_TAIL = /(?<!['’-])['’-]+$/;
 
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
   for (const m of text.matchAll(TOKEN)) {
-    const raw = m[0].replace(/['’-]+$/, '');
+    const raw = m[0].replace(TOKEN_TAIL, '');
     const lower = raw.toLowerCase().replace(/’/g, "'");
     tokens.push({
       text: raw,
@@ -445,9 +448,12 @@ function names(text: string, out: PiiFinding[]): void {
 
 // ---------------------------------------------------------------------------------------------
 
-/** Emails, links and the masker's placeholders: never searched for anything else. */
+/**
+ * Emails, links and the masker's placeholders: never searched for anything else. An email is read
+ * from the start of its run of characters only; emails that touch ("a@b.com_c@d.com") are one match.
+ */
 const SKIP =
-  /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}|https?:\/\/\S+|www\.\S+|\[[^[\]\s]{1,80}\]/gu;
+  /(?<![\p{L}\p{N}._%+-])(?:[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,})+|https?:\/\/\S+|www\.\S+|\[[^[\]\s]{1,80}\]/gu;
 
 const PRIORITY: Readonly<Record<PiiDetectKind, number>> = Object.fromEntries(
   PII_DETECT_KINDS.map((kind, i) => [kind, i]),
@@ -467,12 +473,12 @@ export function detectPii(text: string): PiiFinding[] {
   datesOfBirth(text, found);
   addresses(text, found);
   names(text, found);
-  const skipped = [...text.matchAll(SKIP)].map((m) => [m.index, m.index + m[0].length] as const);
-  const overlaps = (a: { start: number; end: number }, b: { start: number; end: number }) =>
-    a.start < b.end && b.start < a.end;
+  // One mark per character already taken by a skipped part or a stronger finding.
+  const taken = new Uint8Array(text.length);
+  for (const m of text.matchAll(SKIP)) taken.fill(1, m.index, m.index + m[0].length);
   const kept: PiiFinding[] = [];
   const ranked = found
-    .filter((f) => f.end > f.start && !skipped.some(([s, e]) => overlaps(f, { start: s, end: e })))
+    .filter((f) => f.end > f.start)
     .sort(
       (a, b) =>
         PRIORITY[a.kind] - PRIORITY[b.kind] ||
@@ -480,7 +486,9 @@ export function detectPii(text: string): PiiFinding[] {
         a.start - b.start,
     );
   for (const finding of ranked) {
-    if (!kept.some((k) => overlaps(k, finding))) kept.push(finding);
+    if (taken.subarray(finding.start, finding.end).includes(1)) continue;
+    taken.fill(1, finding.start, finding.end);
+    kept.push(finding);
   }
   return kept.sort((a, b) => a.start - b.start);
 }

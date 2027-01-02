@@ -55,7 +55,9 @@ const MAX_PLACEHOLDERS = 1000;
 /** D-268: how much of the event data is read for personal data before the first text. */
 const DATA_SCAN_CHARS = 20_000;
 
-const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu;
+// A whole run of the characters an email starts with, then the rest of the email if there is one.
+// The run is read once either way, so the work grows in proportion to the length of the text.
+const EMAIL = /[\p{L}\p{N}._%+-]+(@[\p{L}\p{N}.-]+\.[\p{L}]{2,})?/gu;
 // Seven or more digits with optional +, spaces, dots, dashes and brackets between them.
 const PHONE = /(?<![\p{L}\p{N}])\+?\d[\d\s().-]{5,}\d(?![\p{L}\p{N}])/gu;
 
@@ -149,6 +151,9 @@ export function createPiiMasker(options: {
   const masked = new Set<string>();
   const fields = new Set(options.fields);
   const byPlaceholder = new Map<string, string>();
+  /** Placeholders by value, and by lower-case value for those masked everywhere. */
+  const byValue = new Map<string, string>();
+  const byLowerValue = new Map<string, string>();
   const used = new Map<string, number>();
   const detect = options.enabled && options.detect === true;
   const names: MaskedName[] = [];
@@ -159,9 +164,7 @@ export function createPiiMasker(options: {
     used.set(key, n);
     return `[${key}${n > 1 ? `#${n}` : ''}]`;
   };
-  const existing = (value: string) =>
-    replacements.find((r) => r.value.toLowerCase() === value.toLowerCase())?.placeholder ??
-    [...byPlaceholder.entries()].find(([, v]) => v === value)?.[0];
+  const existing = (value: string) => byLowerValue.get(value.toLowerCase()) ?? byValue.get(value);
   /**
    * Registers `value` under `key`; `everywhere` also masks it in every later text. `detected`
    * values are dropped once the turn has `MAX_PLACEHOLDERS`; nothing else is.
@@ -173,7 +176,9 @@ export function createPiiMasker(options: {
     if (detected && byPlaceholder.size >= MAX_PLACEHOLDERS) return null;
     const placeholder = nextPlaceholder(key);
     byPlaceholder.set(placeholder, value);
+    byValue.set(value, placeholder);
     if (everywhere) {
+      byLowerValue.set(value.toLowerCase(), placeholder);
       replacements.push({ placeholder, value, pattern: wordPattern(value) });
       // Longest first, so a value containing another is replaced whole.
       replacements.sort((a, b) => b.value.length - a.value.length);
@@ -200,14 +205,20 @@ export function createPiiMasker(options: {
     ? { email: fields.has('email'), phone: fields.has('phone') }
     : { email: false, phone: false };
 
-  const maskPattern = (text: string, kind: 'email' | 'phone', pattern: RegExp) =>
-    text.replace(pattern, (match: string, offset: number) => {
-      if (kind === 'phone' && isReferenceNotPhone(match, text.slice(0, offset))) return match;
-      const placeholder = add(kind, match, false);
-      if (!placeholder) return match;
-      masked.add(placeholder);
-      return placeholder;
-    });
+  const maskMatch = (kind: 'email' | 'phone', match: string): string => {
+    const placeholder = add(kind, match, false);
+    if (!placeholder) return match;
+    masked.add(placeholder);
+    return placeholder;
+  };
+  const maskEmails = (text: string) =>
+    text.replace(EMAIL, (match: string, domain: string | undefined) =>
+      domain === undefined ? match : maskMatch('email', match),
+    );
+  const maskPhones = (text: string) =>
+    text.replace(PHONE, (match: string, offset: number) =>
+      isReferenceNotPhone(match, text.slice(0, offset)) ? match : maskMatch('phone', match),
+    );
 
   /** A detected value's placeholder; a person's name parts are masked from now on too. */
   const register = (finding: PiiFinding): string | null => {
@@ -226,33 +237,33 @@ export function createPiiMasker(options: {
   };
 
   const maskDetected = (text: string, count: boolean): string => {
-    // Registered in text order ("Sarah Okonkwo" before a later "Sarah"), replaced from the end so
-    // earlier offsets stay valid.
-    const findings = detectPii(text).map((finding) => ({
-      finding,
-      placeholder: register(finding),
-    }));
-    let out = text;
-    for (const { finding, placeholder } of findings.reverse()) {
+    // Registered in text order: "Sarah Okonkwo" before a later "Sarah".
+    let out = '';
+    let from = 0;
+    for (const finding of detectPii(text)) {
+      const placeholder = register(finding);
       if (!placeholder) continue;
       if (count) masked.add(placeholder);
-      out = `${out.slice(0, finding.start)}${placeholder}${out.slice(finding.end)}`;
+      out += `${text.slice(from, finding.start)}${placeholder}`;
+      from = finding.end;
     }
-    return out;
+    return out + text.slice(from);
   };
 
   const mask = (text: string): string => {
     let out = text;
     for (const r of replacements) {
+      // A value longer than the text cannot be in it.
+      if (r.value.length > out.length) continue;
       out = out.replace(r.pattern, () => {
         masked.add(r.placeholder);
         return r.placeholder;
       });
     }
-    if (patternFields.email) out = maskPattern(out, 'email', EMAIL);
+    if (patternFields.email) out = maskEmails(out);
     // Before phones, so a card number is masked as a card.
     if (detect) out = maskDetected(out, true);
-    if (patternFields.phone) out = maskPattern(out, 'phone', PHONE);
+    if (patternFields.phone) out = maskPhones(out);
     return out;
   };
 

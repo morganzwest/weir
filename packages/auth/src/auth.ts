@@ -146,7 +146,8 @@ export interface AuthConfig {
   plugins?: BetterAuthPlugin[];
 }
 
-const EMAIL_LIKE = /[^\s@<>"']+@[^\s@<>"']+/g;
+/** Read from the start of a run of characters only, so a long message is read once. */
+const EMAIL_LIKE = /(?<![^\s@<>"'])[^\s@<>"']+@[^\s@<>"']+/g;
 
 /** Better Auth log lines can contain email addresses; strip them (golden rule 8). */
 export function scrubLogMessage(message: string): string {

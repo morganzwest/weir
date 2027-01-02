@@ -20,7 +20,7 @@ export interface TextChunk {
   tokens: number;
 }
 
-const HEADING = /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
+const HEADING = /^ {0,3}#{1,6}[ \t](.+)$/;
 const FENCE = /^ {0,3}(```|~~~)/;
 const MAX_TITLE = 300;
 
@@ -29,6 +29,25 @@ interface Section {
   body: string;
   /** Started by a heading (not the text before the first one). */
   explicit: boolean;
+}
+
+/**
+ * The title of a Markdown heading line without its closing `#`s ("## Parking ##"), or null when
+ * the line is not a heading. The closing part is taken off from the end, reading each character
+ * once.
+ */
+function headingTitle(line: string): string | null {
+  const rest = HEADING.exec(line)?.[1]?.replace(/^[ \t]+/, '');
+  if (rest === undefined) return null;
+  // The title keeps at least one character: "# #" is headed "#".
+  let end = rest.length;
+  const back = (chars: string) => {
+    while (end > 1 && chars.includes(rest[end - 1] as string)) end -= 1;
+  };
+  back(' \t');
+  back('#');
+  back(' \t');
+  return rest.slice(0, end).trim();
 }
 
 function splitSections(text: string, documentTitle: string): Section[] {
@@ -47,10 +66,10 @@ function splitSections(text: string, documentTitle: string): Section[] {
       current.lines.push(line);
       continue;
     }
-    const heading = inFence ? null : HEADING.exec(line);
-    if (heading?.[2]) {
+    const heading = inFence ? null : headingTitle(line);
+    if (heading !== null) {
       finish();
-      current = { title: heading[2].trim(), lines: [], explicit: true };
+      current = { title: heading, lines: [], explicit: true };
     } else {
       current.lines.push(line);
     }
