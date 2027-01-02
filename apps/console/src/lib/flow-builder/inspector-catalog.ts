@@ -108,6 +108,8 @@ export interface InspectorCatalog {
    * picker (D-153). Never the trigger event. Absent when there is none or runs are not readable.
    */
   samples?: Record<string, unknown>;
+  /** ADR 0009: the last real response of each HTTP and record step in a test run, by node ID. */
+  lastResponses?: Record<string, string>;
 }
 
 export const EMPTY_CATALOG: InspectorCatalog = {

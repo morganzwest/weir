@@ -188,11 +188,49 @@ describe('code handler (SPEC §7.5)', () => {
         attempt: 2,
         idempotencyKey: `${RUN}:n3:1`,
         connectionIds: ['con_pms', 'con_pay'],
+        simulate: false,
         expiresAt: clock.nowMs() + 3_000 + 10_000,
       },
     });
     // Expired once the step's time is up.
     expect(keys.verify(capability?.token ?? '', clock.nowMs() + 13_000).ok).toBe(false);
+  });
+
+  it('mints a simulating capability for a test run, unless it is run for real (ADR 0009)', async () => {
+    const simulateOf = async (meta: WeirEvent['meta']) => {
+      const { handler, sent } = sandbox(ok(1));
+      await handler.run(
+        node({ connectionIds: ['con_pms'] }),
+        { ...context, run: { ...context.run, test: true }, event: { ...event, test: true, meta } },
+        deps(),
+      );
+      const verified = keys.verify(sent[0]?.body.capability?.token ?? '', clock.nowMs());
+      return verified.ok && verified.claims.simulate;
+    };
+    expect(await simulateOf({})).toBe(true);
+    expect(await simulateOf({ testEffects: 'real' })).toBe(false);
+  });
+
+  it('records the calls a test run simulated, also when the code then fails', async () => {
+    const simulated = [
+      { connectionId: 'con_pms', method: 'POST', path: '/bookings', headers: [], body: { n: 1 } },
+    ];
+    const answers = [
+      Response.json({ ok: true, value: 1, logs: [], durationMs: 5, simulated }),
+      Response.json({
+        ok: false,
+        error: { code: 'runtime_error', name: 'Error', message: 'boom' },
+        logs: [],
+        durationMs: 5,
+        simulated,
+      }),
+    ];
+    for (const answer of answers) {
+      const { handler } = sandbox(answer);
+      const outcome = await handler.run(node({ connectionIds: ['con_pms'] }), context, deps());
+      expect(outcome.input).toMatchObject({ simulatedRequests: simulated });
+      expect(outcome.logs?.at(-1)).toEqual({ level: 'info', msg: CODE_COPY.simulated(1) });
+    }
   });
 
   it('sends no capability when the step has no connections', async () => {

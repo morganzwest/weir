@@ -6,6 +6,7 @@
 import {
   hasEncodedPathSeparator,
   isUrlInsideBase,
+  methodChangesData,
   reservedHeaderProblem,
   type SandboxFetchResponse,
 } from '@weir/schemas';
@@ -85,6 +86,11 @@ export function storedConnectionFetcher(deps: {
         if (!headers.has('content-type')) {
           put('Content-Type', text ? 'text/plain; charset=utf-8' : 'application/json');
         }
+      }
+
+      // ADR 0009: an empty object, so code that reads a field of the answer carries on.
+      if (call.simulate && methodChangesData(request.method)) {
+        return { status: 200, headers: {}, body: {}, simulated: true };
       }
 
       let response: Awaited<ReturnType<HttpTransport['send']>>;

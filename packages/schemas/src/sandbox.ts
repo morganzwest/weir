@@ -126,9 +126,24 @@ export const sandboxErrorSchema = z.object({
 });
 export type SandboxErrorBody = z.infer<typeof sandboxErrorSchema>;
 
+/** Largest request body kept per simulated call (UTF-16 units of its JSON); longer ones are cut. */
+export const SANDBOX_SIMULATED_BODY_MAX_CHARS = 4_000;
+
+/** ADR 0009: a `weir.fetch` call a simulated test run did not send. Header names only. */
+export const sandboxSimulatedRequestSchema = z.object({
+  connectionId: z.string(),
+  method: z.string(),
+  path: z.string(),
+  query: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+  headers: z.array(z.string()),
+  body: z.unknown().optional(),
+});
+export type SandboxSimulatedRequest = z.infer<typeof sandboxSimulatedRequestSchema>;
+
 const resultBase = {
   logs: z.array(sandboxLogSchema),
   durationMs: z.number().int().nonnegative(),
+  simulated: z.array(sandboxSimulatedRequestSchema).optional(),
 };
 
 /** `200` body of `POST /execute`: `{ ok, value | error, logs, durationMs }` (SPEC §7.5). */
@@ -180,5 +195,7 @@ export const sandboxFetchResponseSchema = z.object({
   headers: z.record(z.string(), z.string()),
   /** Parsed JSON when the service answered JSON, otherwise the text. */
   body: z.unknown(),
+  /** ADR 0009: true when a simulated test run did not send the request; code may check it. */
+  simulated: z.literal(true).optional(),
 });
 export type SandboxFetchResponse = z.infer<typeof sandboxFetchResponseSchema>;

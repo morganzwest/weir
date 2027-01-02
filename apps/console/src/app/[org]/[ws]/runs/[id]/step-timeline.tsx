@@ -6,9 +6,9 @@
 // to start a step, or how the run ended.
 
 import type { RunDetail, RunStepView } from '@weir/core';
-import { isActiveRunStatus } from '@weir/schemas';
+import { isActiveRunStatus, isSimulatedStep, TEST_RUN_COPY } from '@weir/schemas';
 import { Badge, cn } from '@weir/ui';
-import { Ban, Bot, Clock, Flag } from 'lucide-react';
+import { Ban, Bot, Clock, Flag, FlaskConical } from 'lucide-react';
 import { formatTime } from '../../../../../lib/events/format';
 import {
   formatDuration,
@@ -144,6 +144,15 @@ export function StepTimeline({
                     <>
                       <span aria-hidden="true">·</span>
                       <span>checkpointed</span>
+                    </>
+                  ) : null}
+                  {run.test && isSimulatedStep(step) ? (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <Badge variant="info">
+                        <FlaskConical aria-hidden="true" />
+                        {TEST_RUN_COPY.simulated}
+                      </Badge>
                     </>
                   ) : null}
                   {step.reasoning?.agentName ? (

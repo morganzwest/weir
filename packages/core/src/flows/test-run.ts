@@ -7,7 +7,8 @@
 // Inside the publish transaction a router starts every other matching flow as test traffic,
 // excluding this flow's live version, and then queues one run of the draft: `test true`,
 // `flow_version null`, `draft_revision` and the normalised draft as its snapshot. A blocked event
-// starts nothing and the dialog shows the checks. Emit steps are dry-run in the engine (FR-67).
+// starts nothing and the dialog shows the checks. Emit steps are dry-run in the engine (FR-67), and so
+// are changes to other systems unless the person chose to run the test for real (ADR 0009).
 
 import { authorize } from '@weir/auth/authz';
 import {
@@ -43,6 +44,7 @@ import {
   NotFound,
   normaliseFlowDefinition,
   QUEUE_NAMES,
+  type TestEffects,
   triggerNodeOf,
   ValidationFailed,
   validateFlow,
@@ -65,6 +67,8 @@ export interface FlowTestRunInput {
   expectedRevision: number;
   /** The trigger payload (`event.data`). */
   data: Record<string, unknown>;
+  /** ADR 0009: `real` sends changes to other systems. Simulated when omitted. */
+  effects?: TestEffects;
 }
 
 export interface FlowTestRunDeps extends Partial<Pick<GatewayDeps, 'clock' | 'checks'>> {
@@ -238,6 +242,7 @@ export async function startFlowTestRun(
         source: { kind: 'human', id: userId, label: testerLabel(tester.user.name) },
         principal: { kind: 'session', userId },
         test: true,
+        ...(input.effects === 'real' ? { meta: { testEffects: 'real' as const } } : {}),
       },
       {
         clock: deps.clock ?? systemClock,

@@ -44,6 +44,7 @@ import {
   countRecentFailedRuns,
   countRuns,
   getRun,
+  latestTestResponses,
   latestTestRunId,
   listRunFlowOptions,
   listRunLedger,
@@ -224,6 +225,42 @@ async function addStep(
 const filters = (patch: Partial<RunListFilters> = {}): RunListFilters => ({
   ...DEFAULT_RUN_FILTERS,
   ...patch,
+});
+
+describe('latestTestResponses (ADR 0009)', () => {
+  it('gives the newest real output of each HTTP and record step of test runs', async () => {
+    const s = await setup();
+    const runOf = async (seconds: number, test: boolean) =>
+      (await send(s, EVENT, { id: `R-${seconds}` }, { seconds, test })).runIds[0] as RunId;
+    const add = (
+      runId: RunId,
+      second: number,
+      type: 'http' | 'record' | 'code',
+      nodeId: string,
+      output: Record<string, unknown>,
+      status: 'completed' | 'failed' = 'completed',
+    ) => addStep(s, runId, { nodeId, name: nodeId, type, status, startedAt: at(second), output });
+    const older = await runOf(1, true);
+    await add(older, 1, 'http', 'h', { status: 200, body: 'old' });
+    await add(older, 1, 'record', 'r', { id: 'C-1', created: true });
+    await add(older, 1, 'code', 'c', { any: 1 });
+    const newer = await runOf(2, true);
+    await add(newer, 2, 'http', 'h', { status: 200, body: 'new' });
+    const simulated = await runOf(3, true);
+    await add(simulated, 3, 'http', 'h', { dryRun: true, status: 200, body: null });
+    await add(simulated, 3, 'record', 'r', { id: 'x' }, 'failed');
+    const live = await runOf(4, false);
+    await add(live, 4, 'http', 'h', { status: 200, body: 'live' });
+
+    expect(await latestTestResponses(s.reader, s.late)).toEqual([
+      { nodeId: 'h', type: 'http', output: { status: 200, body: 'new' } },
+      { nodeId: 'r', type: 'record', output: { id: 'C-1', created: true } },
+    ]);
+    expect(await latestTestResponses(s.reader, s.wait)).toEqual([]);
+    expect(await latestTestResponses(s.reader, 'not-a-flow')).toEqual([]);
+    const other = await setup();
+    expect(await latestTestResponses(other.reader, s.late)).toEqual([]);
+  });
 });
 
 describe('listRuns and countRuns (FR-74)', () => {

@@ -75,6 +75,21 @@ describe('form <-> cfg round trip', () => {
     expect(cfgFromForm('http', { ...form, retries: '5' }).retries).toBe(5);
   });
 
+  it('keeps a sample response only on steps a test run can simulate (ADR 0009)', () => {
+    const http = formFromCfg('http', { method: 'POST', url: 'https://a.example/x' });
+    const filled = { ...http, sampleResponse: '{"id":1}' };
+    expect(cfgFromForm('http', filled).sampleResponse).toBe('{"id":1}');
+    expect(cfgFromForm('http', { ...filled, method: 'GET' })).not.toHaveProperty('sampleResponse');
+    expect(cfgFromForm('http', { ...filled, sampleResponse: ' ' })).not.toHaveProperty(
+      'sampleResponse',
+    );
+    const record = formFromCfg('record', { connector: 'pms', op: 'create', object: 'a', key: '' });
+    const bad = cfgFromForm('record', { ...record, sampleResponse: 'OK' });
+    expect(stepFieldErrors('record', bad)).toEqual({
+      sampleResponse: 'The sample response must be a JSON object.',
+    });
+  });
+
   it('keeps keys the form does not edit', () => {
     const prev = { agentId: 'ag_1', instruction: 'x', decisions: ['a'], outputSchema: { a: 1 } };
     const cfg = cfgFromForm('agent', formFromCfg('agent', prev), prev);
@@ -173,6 +188,7 @@ describe('form <-> cfg round trip', () => {
       object: 'reservation',
       key: 'k',
       fields: [{ key: 'a', value: 'b' }],
+      sampleResponse: '',
       retries: '',
     };
     expect(cfgFromForm('record', form)).not.toHaveProperty('fields');

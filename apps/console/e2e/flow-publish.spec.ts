@@ -185,7 +185,10 @@ test.describe('Flows: publish, versions and test runs', () => {
   test('starts a test run of the draft labelled test', async () => {
     await page.getByRole('button', { name: 'Test run', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Test run' });
-    await expect(dialog.getByText('Emit steps are not sent.')).toBeVisible();
+    await expect(dialog.getByText(/are never sent in a test run, and/)).toBeVisible();
+    // ADR 0009: simulating is the default, and a run for real is a choice.
+    await expect(dialog.getByRole('radio', { name: 'Simulate changes' })).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: 'Run for real' })).not.toBeChecked();
     const payload = dialog.getByLabel('Trigger payload');
     await expect(payload).toHaveValue(/AA-24811/);
     await payload.fill('{');

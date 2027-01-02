@@ -5,7 +5,14 @@
 // the state and calls the server actions; these render the copy and collect input.
 
 import type { FlowVersionRow } from '@weir/core';
-import type { EventCheck, FlowDraft, FlowIssue } from '@weir/schemas';
+import {
+  type EventCheck,
+  type FlowDraft,
+  type FlowIssue,
+  TEST_EFFECTS,
+  TEST_RUN_COPY,
+  type TestEffects,
+} from '@weir/schemas';
 import {
   Alert,
   AlertDescription,
@@ -22,6 +29,8 @@ import {
   EmptyState,
   Input,
   Label,
+  RadioGroup,
+  RadioGroupItem,
   Sheet,
   SheetBody,
   SheetContent,
@@ -269,7 +278,7 @@ export function PublishDialog({
   );
 }
 
-/** Test run (build-pages §3.8, FR-67, D-32). */
+/** Test run (build-pages §3.8, FR-67, D-32). Simulates changes unless told otherwise (ADR 0009). */
 export function TestRunDialog({
   open,
   onOpenChange,
@@ -286,18 +295,22 @@ export function TestRunDialog({
   /** Returns an error to show, the blocked checks, or null once started. */
   onStart: (
     data: Record<string, unknown>,
+    effects: TestEffects,
   ) => Promise<{ error: string } | { blocked: EventCheck[] } | null>;
 }) {
   const [text, setText] = useState(initialPayload);
+  const [effects, setEffects] = useState<TestEffects>('simulate');
   const [error, setError] = useState<string>();
   const [blocked, setBlocked] = useState<EventCheck[] | null>(null);
   const [busy, setBusy] = useState(false);
   const id = useId();
+  const effectsId = useId();
   const errorId = useId();
   // biome-ignore lint/correctness/useExhaustiveDependencies: refill only when the dialog opens.
   useEffect(() => {
     if (open) {
       setText(initialPayload);
+      setEffects('simulate');
       setError(undefined);
       setBlocked(null);
     }
@@ -311,7 +324,7 @@ export function TestRunDialog({
       return;
     }
     setBusy(true);
-    const outcome = await onStart(parsed.data);
+    const outcome = await onStart(parsed.data, effects);
     setBusy(false);
     if (!outcome) return;
     if ('error' in outcome) setError(outcome.error);
@@ -340,9 +353,38 @@ export function TestRunDialog({
           <Alert variant="info">
             <CircleAlert aria-hidden="true" />
             <AlertDescription className="text-foreground">
-              {PUBLISH_COPY.testSideEffects}
+              {TEST_RUN_COPY.neverSent}
             </AlertDescription>
           </Alert>
+          <div className="grid gap-2">
+            <p id={effectsId} className="font-medium text-sm">
+              {TEST_RUN_COPY.legend}
+            </p>
+            <RadioGroup
+              value={effects}
+              onValueChange={(value) => setEffects(value === 'real' ? 'real' : 'simulate')}
+              aria-labelledby={effectsId}
+            >
+              {TEST_EFFECTS.map((value) => (
+                <div key={value} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
+                  <RadioGroupItem
+                    value={value}
+                    id={`${effectsId}-${value}`}
+                    aria-describedby={`${effectsId}-${value}-hint`}
+                  />
+                  <Label htmlFor={`${effectsId}-${value}`} className="font-normal">
+                    {TEST_RUN_COPY[value]}
+                  </Label>
+                  <p
+                    id={`${effectsId}-${value}-hint`}
+                    className="col-start-2 text-[13px] text-muted-foreground"
+                  >
+                    {value === 'real' ? TEST_RUN_COPY.realBody : TEST_RUN_COPY.simulateBody}
+                  </p>
+                </div>
+              ))}
+            </RadioGroup>
+          </div>
           {blocked ? (
             <Alert variant="danger">
               <CircleX aria-hidden="true" />

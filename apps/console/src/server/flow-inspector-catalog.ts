@@ -7,6 +7,7 @@
 import { can } from '@weir/auth';
 import {
   getRun,
+  latestTestResponses,
   latestTestRunId,
   listAgents,
   listCallableFlows,
@@ -22,6 +23,7 @@ import {
 import type { ContractField } from '@weir/schemas';
 import { PROVIDER_LABELS } from '@weir/schemas';
 import type { CatalogContractField, InspectorCatalog } from '../lib/flow-builder/inspector-catalog';
+import { sampleResponseText } from '../lib/flow-builder/sample-response';
 import type { TenantContext } from './tenant-context';
 
 const orEmpty = <T>(promise: Promise<T[]>): Promise<T[]> => promise.catch(() => []);
@@ -46,6 +48,16 @@ async function testRunSamples(
   } catch {
     return undefined;
   }
+}
+
+/** ADR 0009: the last real responses of the flow's test runs, ready to use as sample responses. */
+async function lastResponses(ctx: TenantContext, flowId: string): Promise<Record<string, string>> {
+  const found: Record<string, string> = {};
+  for (const { nodeId, type, output } of await orEmpty(latestTestResponses(ctx, flowId))) {
+    const text = sampleResponseText(type, output);
+    if (text !== null) found[nodeId] = text;
+  }
+  return found;
 }
 
 /** A contract field as the inspector reads it (names, types and descriptions only). */
@@ -80,6 +92,7 @@ export async function loadInspectorCatalog(
     flows,
     providers,
     samples,
+    responses,
     mcpTools,
     webhooks,
     callable,
@@ -96,6 +109,7 @@ export async function loadInspectorCatalog(
       .then((view) => view.providers)
       .catch(() => []),
     testRunSamples(ctx, flowId),
+    lastResponses(ctx, flowId),
     // T7.10: enabled MCP connector tools, one palette entry each.
     orEmpty(listConnectorTools(ctx.tenant, ws)),
     // Active inbound webhooks, suggested for a webhook trigger's event name.
@@ -169,6 +183,7 @@ export async function loadInspectorCatalog(
       };
     }),
     ...(samples ? { samples } : {}),
+    ...(Object.keys(responses).length > 0 ? { lastResponses: responses } : {}),
     ...(webhooks.length > 0 ? { webhookEvents: [...new Set(webhooks)] } : {}),
     ...(hubspot.length > 0 ? { hubspot } : {}),
     ...(mcpTools.length > 0

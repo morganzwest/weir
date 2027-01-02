@@ -9,8 +9,10 @@
 import {
   SANDBOX_FETCH_MAX_CALLS,
   SANDBOX_FETCH_RESPONSE_MAX_BYTES,
+  SANDBOX_SIMULATED_BODY_MAX_CHARS,
   type SandboxCallbackRequest,
   type SandboxCapability,
+  type SandboxSimulatedRequest,
   sandboxFetchRequestSchema,
   sandboxFetchResponseSchema,
 } from '@weir/schemas';
@@ -25,6 +27,8 @@ export type FetchBridgeOptions = {
   /** Extra headers for the callback, such as `traceparent`. */
   headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
+  /** Told about each call the engine simulated instead of sending (ADR 0009). */
+  onSimulated?: (request: SandboxSimulatedRequest) => void;
 };
 
 class WeirFetchError extends Error {
@@ -62,6 +66,26 @@ function refusalDetail(text: string): string {
     // Not problem details; fall through to the generic message.
   }
   return 'The engine refused the call.';
+}
+
+/** What the run page shows of a simulated call: header names only, and long bodies cut. */
+function simulatedRequest({
+  connectionId,
+  request,
+}: SandboxCallbackRequest): SandboxSimulatedRequest {
+  const json = request.body === undefined ? '' : JSON.stringify(request.body);
+  const body =
+    json.length > SANDBOX_SIMULATED_BODY_MAX_CHARS
+      ? `${json.slice(0, SANDBOX_SIMULATED_BODY_MAX_CHARS)}…`
+      : request.body;
+  return {
+    connectionId,
+    method: request.method,
+    path: request.path,
+    ...(request.query ? { query: request.query } : {}),
+    headers: Object.keys(request.headers ?? {}),
+    ...(body === undefined ? {} : { body }),
+  };
 }
 
 /** Builds the `weir.fetch` bridge for one execution. */
@@ -140,6 +164,7 @@ export function createFetchBridge(options: FetchBridgeOptions): FetchBridge {
     if (!checked.success) {
       throw new WeirFetchError('weir.fetch got an unreadable answer from the engine.');
     }
+    if (checked.data.simulated) options.onSimulated?.(simulatedRequest(body));
     return JSON.stringify(checked.data);
   };
 }

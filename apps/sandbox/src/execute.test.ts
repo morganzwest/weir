@@ -344,6 +344,26 @@ describe('executeStep: weir.fetch', () => {
     ]);
   });
 
+  it('lists simulated calls in the result, and nothing when there are none (ADR 0009)', async () => {
+    const before = reply;
+    const source =
+      "export default async () => (await weir.fetch('con_pms', { method: 'DELETE', path: '/r/1' })).simulated === true;";
+    expect(await run(source, { capability: capability() })).not.toHaveProperty('simulated');
+    reply = () => ({
+      status: 200,
+      body: { status: 200, headers: {}, body: {}, simulated: true },
+    });
+    try {
+      expect(await run(source, { capability: capability() })).toMatchObject({
+        ok: true,
+        value: true,
+        simulated: [{ connectionId: 'con_pms', method: 'DELETE', path: '/r/1', headers: [] }],
+      });
+    } finally {
+      reply = before;
+    }
+  });
+
   it('refuses connections outside the capability without calling back', async () => {
     seen.length = 0;
     const result = await run('export default () => weir.fetch("con_bank", { path: "/" });', {

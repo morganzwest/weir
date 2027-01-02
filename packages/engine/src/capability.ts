@@ -29,6 +29,8 @@ const claimsSchema = z.strictObject({
   att: z.number().int().min(1),
   key: z.string().min(1).max(200),
   con: z.array(z.string().min(1).max(100)).max(SANDBOX_FETCH_MAX_CONNECTIONS),
+  /** Present when a simulated test run must not send changes (ADR 0009). */
+  sim: z.literal(true).optional(),
   /** Expiry, milliseconds since the epoch (from the injected clock). */
   exp: z.number().int().positive(),
 });
@@ -43,6 +45,8 @@ export interface CapabilityClaims {
   /** The step's side-effect key, shared by its automatic retries (ADR 0007). */
   idempotencyKey: string;
   connectionIds: readonly string[];
+  /** The step belongs to a simulated test run: calls that change something are not sent. */
+  simulate: boolean;
   /** Milliseconds since the epoch. */
   expiresAt: number;
 }
@@ -81,6 +85,7 @@ export function createCapabilityKeys(secret: string): CapabilityKeys {
           att: claims.attempt,
           key: claims.idempotencyKey,
           con: [...claims.connectionIds],
+          ...(claims.simulate ? { sim: true } : {}),
           exp: claims.expiresAt,
         }),
       );
@@ -120,6 +125,7 @@ export function createCapabilityKeys(secret: string): CapabilityKeys {
           attempt: c.att,
           idempotencyKey: c.key,
           connectionIds: c.con,
+          simulate: c.sim === true,
           expiresAt: c.exp,
         },
       };

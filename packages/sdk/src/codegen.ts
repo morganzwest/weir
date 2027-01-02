@@ -116,8 +116,8 @@ const RESULT_TYPES = new Set([
  * rather than taken from the input. Keys not listed follow in input order.
  */
 const OPTION_ORDER: Readonly<Record<string, readonly string[]>> = {
-  record: ['connector', 'op', 'object', 'key', 'fields', 'retries'],
-  http: ['method', 'url', 'connectionId', 'headers', 'body', 'retries'],
+  record: ['connector', 'op', 'object', 'key', 'fields', 'sampleResponse', 'retries'],
+  http: ['method', 'url', 'connectionId', 'headers', 'body', 'sampleResponse', 'retries'],
   message: ['channel', 'to', 'template', 'retries'],
   code: ['source', 'timeoutMs', 'connectionIds', 'retries'],
   agent: ['agentId', 'instruction', 'decisions', 'outputSchema', 'retries'],

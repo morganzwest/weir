@@ -65,6 +65,7 @@ const call = (request: Record<string, unknown>, connectionId: string = SMS.id): 
   attempt: 1,
   connectionId,
   request: sandboxFetchRequestSchema.parse(request),
+  simulate: false,
   idempotencyKey: `${STEP_IDS.run}:n4:1:abc`,
   signal: new AbortController().signal,
 });
@@ -171,5 +172,22 @@ describe('weir.fetch through stored connections (D-100, D-106)', () => {
       },
     });
     expect((await refusal(slow.fetcher.fetch(call({})))).failure).toBe('unavailable');
+  });
+
+  it('checks but does not send a change in a simulated test run; reads are sent (ADR 0009)', async () => {
+    const { fetcher, requests } = setup();
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      const answer = await fetcher.fetch({
+        ...call({ method, path: '/messages' }),
+        simulate: true,
+      });
+      expect(answer).toEqual({ status: 200, headers: {}, body: {}, simulated: true });
+    }
+    expect(requests).toHaveLength(0);
+    const outside = call({ method: 'POST', path: '/../admin' });
+    expect((await refusal(fetcher.fetch({ ...outside, simulate: true }))).failure).toBe('refused');
+    const read = await fetcher.fetch({ ...call({ path: '/messages/1' }), simulate: true });
+    expect(read).not.toHaveProperty('simulated');
+    expect(requests).toHaveLength(1);
   });
 });

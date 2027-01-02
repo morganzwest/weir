@@ -4,11 +4,16 @@
 // Outputs: get `{ ...record, found: true }` or `{ found: false }`; create `{ ...record,
 // created: true }`; update `{ ...record, updated: true }` (a missing record fails the step);
 // delete `{ deleted }`.
+//
+// In a test run that simulates changes (ADR 0009) create, update and delete are checked and recorded
+// but not sent: the output has `dryRun: true` and the fields of the step's sample response.
 
 import {
+  parseSampleRecord,
   type RecordOp,
   renderTemplateRecord,
   renderTemplateText,
+  simulatesChanges,
   type TemplateWarning,
 } from '@weir/schemas';
 import {
@@ -31,6 +36,8 @@ export const RECORD_COPY = {
   emptyKey: 'The record key is empty after filling in the values.',
   notFound: (label: string, object: string) => `No ${object} with that key was found in ${label}.`,
   unavailable: (label: string) => `${label} did not answer. The step will try again.`,
+  dryRun: (label: string, op: RecordOp, object: string) =>
+    `Test run: ${label} ${op} ${object} was not sent (dry run)`,
   done: (label: string, op: RecordOp, object: string, outcome: string) =>
     `${label} ${op} ${object}: ${outcome}`,
 } as const;
@@ -91,6 +98,19 @@ export function createRecordHandler(connectors: ConnectorRegistry): StepHandlerE
         return fail(RECORD_COPY.unknownObject(connector.label, cfg.object), false);
       }
       if (cfg.op !== 'create' && key.value.trim() === '') return fail(RECORD_COPY.emptyKey, false);
+
+      if (cfg.op !== 'get' && simulatesChanges(context.run, context.event)) {
+        const record = parseSampleRecord(cfg.sampleResponse ?? '');
+        return {
+          kind: 'completed',
+          output: { ...output(cfg.op, { found: true, record }), dryRun: true },
+          input,
+          logs: [
+            ...logs,
+            { level: 'info', msg: RECORD_COPY.dryRun(connector.label, cfg.op, cfg.object) },
+          ],
+        };
+      }
 
       let result: ConnectorResult;
       try {

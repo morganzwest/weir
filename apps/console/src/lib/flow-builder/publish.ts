@@ -118,7 +118,6 @@ export const PUBLISH_COPY = {
   testTitle: 'Test run',
   testBody: (what: string) =>
     `Runs the current ${what} with your payload. Test runs do not publish emitted events and are labelled “test” everywhere.`,
-  testSideEffects: 'Record, HTTP and message steps run for real. Emit steps are not sent.',
   testErrors: (n: number) => `${plural(n, 'error')} in the draft`,
   testErrorsBody: 'The run may stop at a broken step. Validate to see them.',
   payloadLabel: 'Trigger payload',

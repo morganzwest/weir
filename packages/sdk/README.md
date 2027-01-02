@@ -153,8 +153,8 @@ meet. Steps after a condition or approval go inside its branches.
 
 | Step | Method |
 | --- | --- |
-| Record | `step.record(name, { connector, op, object, key, fields })` |
-| HTTP | `step.http(name, { method, url, connectionId, headers, body })` |
+| Record | `step.record(name, { connector, op, object, key, fields, sampleResponse })` |
+| HTTP | `step.http(name, { method, url, connectionId, headers, body, sampleResponse })` |
 | Message | `step.message(name, { channel, to, template })` |
 | Code | `step.run(name, { source, timeoutMs, connectionIds })` |
 | Agent | `step.agent(name, { agentId, instruction, decisions, outputSchema })` |

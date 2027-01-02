@@ -18,6 +18,8 @@ export interface ConnectionCall {
   attempt: number;
   connectionId: string;
   request: SandboxFetchRequest;
+  /** ADR 0009: check the call, but do not send it when its method changes something. */
+  simulate: boolean;
   /**
    * `runId:nodeId:firstAttempt:<request hash>`: the same for the same request in an automatic
    * retry, distinct for different requests. Forward it to the service (for example as an

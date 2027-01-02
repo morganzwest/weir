@@ -105,6 +105,8 @@ export interface RecordOptions extends StepBase, Retries {
   object: string;
   key?: Expr;
   fields?: Record<string, Expr>;
+  /** A JSON object: the record this step returns when a test run simulates it. */
+  sampleResponse?: string;
 }
 
 export interface HttpOptions extends StepBase, Retries {
@@ -113,6 +115,8 @@ export interface HttpOptions extends StepBase, Retries {
   connectionId?: string;
   headers?: Record<string, Expr>;
   body?: Expr;
+  /** JSON or text: the response body this step returns when a test run simulates it. */
+  sampleResponse?: string;
 }
 
 export interface MessageOptions extends StepBase, Retries {

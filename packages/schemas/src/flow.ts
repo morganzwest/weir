@@ -37,6 +37,7 @@ import {
 } from './flow-template';
 import { JEV_API_COPY, JEV_API_LIMITS, JEV_NAME_PATTERN } from './jev-api';
 import { replyStyleOverrideSchema } from './reply-style';
+import { SAMPLE_RESPONSE_MAX } from './test-run';
 
 /** SPEC FR-60 flow statuses. */
 export const FLOW_STATUSES = ['draft', 'active', 'paused'] as const;
@@ -156,6 +157,7 @@ export const FLOW_COPY = {
   waitEvent: 'Set the event to wait for.',
   waitMatch: 'Match on correlationId or a data path such as data.reservationId.',
   httpsUrl: 'Use an https URL.',
+  sampleRecord: 'The sample response must be a JSON object.',
   urlHost: "The URL's host can't come from a template.",
   urlCredentials: 'Put credentials in a connection, not in the URL.',
   credentialHeader: (name: string) => `Put credentials in a connection, not in the ${name} header.`,
@@ -381,6 +383,26 @@ export const DEFAULT_FLOW_SETTINGS: Readonly<FlowSettings> = Object.freeze({
 // ---------------------------------------------------------------------------------------------
 // Node configs (SPEC §6.3 table)
 
+/** ADR 0009: a sample response is literal text, not a template. */
+const sampleResponseField = z
+  .string()
+  .max(
+    SAMPLE_RESPONSE_MAX,
+    `The sample response can have at most ${SAMPLE_RESPONSE_MAX} characters`,
+  );
+
+/** A record step's sample response as the record it stands for; null when not a JSON object. */
+export function parseSampleRecord(text: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export const recordConfigSchema = z
   .strictObject({
     connector: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, 'Choose a system for this step.'),
@@ -390,6 +412,10 @@ export const recordConfigSchema = z
       .regex(/^[a-z][a-z0-9_]{0,63}$/, 'Objects are lower case, for example reservation'),
     key: templateSchema({ label: 'Record key', max: 1000 }),
     fields: templateMap('Field', fieldKeyProblem, 'fields').optional(),
+    /** ADR 0009: the record (a JSON object) the step returns when a test run simulates it. */
+    sampleResponse: sampleResponseField
+      .refine((text) => parseSampleRecord(text) !== null, FLOW_COPY.sampleRecord)
+      .optional(),
     retries: retriesField,
   })
   .superRefine((cfg, ctx) => {
@@ -419,6 +445,8 @@ export const httpConfigSchema = z.strictObject({
   connectionId: z.string().min(1).max(200).optional(),
   headers: templateMap('Header', headerProblem, 'headers', 2000).optional(),
   body: templateSchema({ label: 'Body' }).optional(),
+  /** ADR 0009: the response body (JSON or text) the step returns when a test run simulates it. */
+  sampleResponse: sampleResponseField.optional(),
   retries: retriesField,
 });
 

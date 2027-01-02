@@ -12,6 +12,7 @@ const claims: CapabilityClaims = {
   attempt: 2,
   idempotencyKey: 'run_1:n3:1',
   connectionIds: ['con_pms'],
+  simulate: false,
   expiresAt: NOW + 20_000,
 };
 
@@ -68,5 +69,10 @@ describe('capability tokens (SPEC §7.5, D-108)', () => {
 
   it('needs a secret of at least 32 characters', () => {
     expect(() => createCapabilityKeys('short')).toThrow(/at least 32/);
+  });
+
+  it('carries whether the calls of a test run are simulated (ADR 0009)', () => {
+    const token = keys.mint({ ...claims, simulate: true });
+    expect(keys.verify(token, NOW)).toEqual({ ok: true, claims: { ...claims, simulate: true } });
   });
 });

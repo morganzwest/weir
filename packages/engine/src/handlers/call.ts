@@ -156,6 +156,8 @@ async function startChild(
       ...(run.test ? { test: true } : {}),
       meta: {
         fromRun: run.id,
+        // ADR 0009: the children of a test run that is run for real are too.
+        ...(run.test && context.event.meta.testEffects ? { testEffects: 'real' } : {}),
         call: {
           flowId: target.flowId,
           parentRunId: run.id,
