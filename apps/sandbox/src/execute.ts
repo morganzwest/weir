@@ -102,6 +102,52 @@ define('weir', {
 });
 // WebAssembly memory is allocated outside the V8 heap; code steps do not need it.
 delete globalThis.WebAssembly;
+
+// Every kind of buffer counts towards the memory limit. One made with maxByteLength counts at its
+// largest size: a fixed buffer of that size, its charge, is kept for as long as it exists. Only
+// built-ins captured here are used, and the proxy handler and options have no prototype, so the
+// count stays the same whatever the step does to the built-ins.
+const { apply, construct } = Reflect;
+const { ceil } = Math;
+const { get: getCharge, set: setCharge } = WeakMap.prototype;
+const charges = new WeakMap();
+// V8 reserves whole pages for these buffers, so even the smallest counts as one 64 KB block.
+const blockBytes = 65536;
+const NativeArrayBuffer = ArrayBuffer;
+const countMemory = (name) => {
+  const counted = new Proxy(globalThis[name], {
+    __proto__: null,
+    construct: (target, args, newTarget) => {
+      const options = args[1];
+      const isObject =
+        (typeof options === 'object' && options !== null) || typeof options === 'function';
+      const max = isObject ? options.maxByteLength : undefined;
+      if (max === undefined) return construct(target, [args[0]], newTarget);
+      const length = +args[0];
+      const maxByteLength = +max;
+      const charge = new NativeArrayBuffer((ceil(maxByteLength / blockBytes) || 1) * blockBytes);
+      const buffer = construct(target, [length, { __proto__: null, maxByteLength }], newTarget);
+      apply(setCharge, charges, [buffer, charge]);
+      return buffer;
+    },
+  });
+  Object.defineProperty(counted.prototype, 'constructor', { value: counted });
+  Object.defineProperty(globalThis, name, { value: counted });
+};
+countMemory('ArrayBuffer');
+countMemory('SharedArrayBuffer');
+// transfer() moves the memory to a new buffer, so the charge moves with it.
+const { transfer: nativeTransfer } = NativeArrayBuffer.prototype;
+Object.defineProperty(NativeArrayBuffer.prototype, 'transfer', {
+  value: {
+    transfer(...args) {
+      const moved = apply(nativeTransfer, this, args);
+      const charge = apply(getCharge, charges, [this]);
+      if (charge !== undefined) apply(setCharge, charges, [moved, charge]);
+      return moved;
+    },
+  }.transfer,
+});
 `;
 
 // Runs the compiled step. `$0` is the input. Returns a tagged tuple so the host can tell the
@@ -224,7 +270,15 @@ const settle =
 
 type RunOutcome = { ok: true; value: unknown } | { ok: false; error: SandboxErrorBody };
 
-function interpret(tuple: unknown): RunOutcome {
+const memoryLimit = (memoryMb: number): SandboxErrorBody => ({
+  code: 'memory_limit',
+  message: `The code used more than ${memoryMb} MB of memory and was stopped.`,
+});
+
+/** What V8 throws when the isolate's memory limit leaves no room for a buffer. */
+const BUFFER_REFUSED = 'Array buffer allocation failed';
+
+function interpret(tuple: unknown, memoryMb: number): RunOutcome {
   const [tag, first, second] = Array.isArray(tuple) ? (tuple as unknown[]) : [];
   switch (tag) {
     case 'ok': {
@@ -260,6 +314,9 @@ function interpret(tuple: unknown): RunOutcome {
         },
       };
     case 'throw':
+      if (first === 'RangeError' && second === BUFFER_REFUSED) {
+        return { ok: false, error: memoryLimit(memoryMb) };
+      }
       return {
         ok: false,
         error: {
@@ -348,17 +405,11 @@ export async function executeStep(
         result: { promise: true, copy: true },
       },
     );
-    return done(interpret(tuple));
+    return done(interpret(tuple, request.memoryMb));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/memory limit/i.test(message)) {
-      return done({
-        ok: false,
-        error: {
-          code: 'memory_limit',
-          message: `The code used more than ${request.memoryMb} MB of memory and was stopped.`,
-        },
-      });
+      return done({ ok: false, error: memoryLimit(request.memoryMb) });
     }
     if (stoppedByWallClock || /timed out/i.test(message)) {
       return done({
