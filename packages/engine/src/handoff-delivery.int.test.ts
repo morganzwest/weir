@@ -31,7 +31,7 @@ import { startPostgres, type TestPostgres } from '@weir/testing';
 import { createVault, localKekProvider } from '@weir/vault';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { deliverHandoff, HandoffDeliveryRetry } from './handoff-delivery';
+import { deliverHandoff, HandoffDeliveryRetry, skipPendingDeliveries } from './handoff-delivery';
 
 const vault = createVault(localKekProvider(Uint8Array.from(randomBytes(32))));
 const TOKEN = 'pat-eu1-0000-handoff-token';
@@ -298,6 +298,26 @@ describe('handoff.deliver (D-276)', () => {
         .where(eq(conversationMessages.conversationId, 'web-chat-1')),
     );
     expect(messages).toEqual([{ body: HANDOFF_COPY.guestLine, key: `handoff:${id}` }]);
+  });
+
+  it('sends nothing that was still to be sent in a restored backup (ADR 0006)', async () => {
+    const t = await setUp();
+    const id = await raise(t, 'web-chat-restored', false);
+    const target = { orgId: t.orgId, workspaceId: t.workspaceId } as never;
+    expect(await skipPendingDeliveries(target, clock)).toBe(1);
+    expect(await deliveriesOf(t, id)).toMatchObject({
+      guest: { state: 'skipped', detail: HANDOFF_COPY.delivery.restored },
+    });
+    const job = { orgId: t.orgId, workspaceId: t.workspaceId, handoffId: id, part: 'guest' };
+    expect(await deliverHandoff(job, { clock, vault }, attempt())).toBe('skipped');
+    const messages = await withTenant(t.tenant, (tx) =>
+      tx
+        .select({ id: conversationMessages.id })
+        .from(conversationMessages)
+        .where(eq(conversationMessages.conversationId, 'web-chat-restored')),
+    );
+    expect(messages).toEqual([]);
+    expect(await skipPendingDeliveries(target, clock)).toBe(0);
   });
 
   it('drops a job whose hand-off is missing', async () => {

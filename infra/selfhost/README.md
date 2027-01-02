@@ -91,7 +91,7 @@ curl -fsSL https://weir.morganwest.me/install.sh |
 | `weirctl backup connect` | also copies backups, encrypted, to storage of your own |
 | `weirctl backup list` | shows the copies in that storage |
 | `weirctl backup disconnect` | stops copying. What is stored stays there |
-| `weirctl restore <file> [--keys <file>]` | replaces all data with a backup |
+| `weirctl restore <file> [--keys <file>]` | replaces all data with a backup. `--unfinished cancel\|continue` decides about [unfinished work](#unfinished-work-in-a-backup) |
 | `weirctl restore --remote [<id>] [--keys <file>]` | the same, with a copy from your storage |
 | `weirctl update` | backs up, moves to the latest version and goes back by itself if that fails |
 | `weirctl restart` | starts everything and applies changes to `app.env` |
@@ -166,10 +166,32 @@ sudo weirctl restore --remote --keys weir-keys.env
 It asks for an access key of the storage, shows the backups and restores the one you choose. Without
 storage, copy a backup file over and run `sudo weirctl restore <backup> --keys <keys file>`.
 
+- Work that was unfinished in the backup does not run again by itself; see below.
 - Your settings in `app.env`, such as email, are not in a backup. The restore lists the ones to add again.
 - Run `weirctl backup connect` on the new server once the old one has stopped.
 - If the domain changes, people must register passkeys again, and SSO and webhook addresses need updating.
 - Personal data that was redacted after the backup was made is back. Redact it again.
+
+#### Unfinished work in a backup
+
+A backup can catch flow runs, agent turns, approvals and messages half way. Some of that may have been
+finished after the backup was made, so running it again could send a message or a request twice. Every
+restore, on this server or another, therefore says how much was unfinished and asks what to do:
+
+| Answer | What happens |
+|---|---|
+| `cancel`, or just Enter | the runs end as cancelled with "Cancelled after a restore", their approvals are withdrawn, the agents do not answer, and messages and alerts that were still waiting are not sent. The ledger has an entry for each run, approval and agent turn |
+| `continue` | the work goes on where it was in the backup, and anything that is overdue runs at once |
+
+Weir stays offline until you answer. With `--yes`, or without a terminal, the work is cancelled. To choose
+without a question, add `--unfinished cancel` or `--unfinished continue`.
+
+To run a cancelled flow again after all, open the run and choose Replay.
+
+Regular jobs, such as retention and reading HubSpot, go on as normal. So do agent tests and shadow runs,
+which use your model provider but change nothing outside Weir. Messages that arrived in HubSpot after the
+backup was made are new to the restored Weir, so agents and flows may answer them again. To prevent that,
+pause those agents and flows before you make a backup that you plan to restore.
 
 #### Connect without questions
 

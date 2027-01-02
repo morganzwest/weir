@@ -183,6 +183,15 @@ export async function startJobQueue(): Promise<void> {
 }
 
 /**
+ * Deletes every job of `queue`, also one a worker had started (ADR 0006 section 6: after a restore).
+ * Only for queues whose jobs are the whole record of the work, with the engine stopped.
+ */
+export async function clearQueue(queue: QueueName): Promise<void> {
+  const boss = await producerBoss();
+  await boss.deleteAllJobs(queue);
+}
+
+/**
  * The process's job producer on the weir_app pool. pg-boss starts (and migrates its schema) on
  * the first send, not at import, so processes that never route an event never touch it.
  */

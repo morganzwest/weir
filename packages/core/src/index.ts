@@ -2,7 +2,7 @@
 export const packageName = '@weir/core';
 
 /** Closes the database pools on shutdown, for apps that reach the database only through core. */
-export { closeDatabase } from '@weir/db';
+export { clearQueue, closeDatabase } from '@weir/db';
 // D-318: whether the built-in embedding model is configured (for app wiring).
 export { builtInEmbeddingsUrl } from '@weir/knowledge/local';
 export type { AgentActor } from './agents/access';
@@ -864,6 +864,7 @@ export {
 export { getMe } from './public-api/v1-me';
 export {
   cancelRun,
+  cancelUnfinishedRuns,
   type RunActionDeps,
   type RunActionResult,
   replayRun,

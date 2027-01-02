@@ -34,7 +34,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FlowActor } from '../flows/access';
 import { createFlow, deleteFlow, publishFlow, saveFlowDraft } from '../flows/manage';
 import { type SignUpCreated, signUpOwner } from '../identity/sign-up';
-import { cancelRun, replayRun, retryRun } from './actions';
+import { cancelRun, cancelUnfinishedRuns, replayRun, retryRun } from './actions';
 import { getRun } from './query';
 
 const { runs, steps, ledgerEntries } = schema;
@@ -546,5 +546,47 @@ describe('replayRun (FR-75)', () => {
     await expect(replayRun(actorOf(s.created), s.ws, runId)).rejects.toThrow(
       new Conflict(RUN_COPY.replayDeleted),
     );
+  });
+});
+
+describe('cancelUnfinishedRuns (ADR 0006, after a restore)', () => {
+  it('cancels every unfinished run with the reason, and starts or wakes none', async () => {
+    const s = await setup();
+    const target = { orgId: s.tenant.orgId, workspaceId: s.ws };
+    const done = await startRun(s);
+    await engineState(s, done, 'completed');
+    const parent = await startRun(s);
+    await engineState(s, parent, 'waiting');
+    const child = await childOf(s, parent, true);
+    const queued = await startRun(s);
+    const test = await startRun(s, true);
+    const queue = recordingQueue();
+
+    expect(await cancelUnfinishedRuns(target, { now: () => LATER, queue })).toBe(4);
+    for (const id of [parent, child, queued, test]) {
+      expect(await runOf(s, id)).toMatchObject({
+        status: 'cancelled',
+        error: 'Cancelled after a restore',
+      });
+    }
+    expect(await runOf(s, done)).toMatchObject({ status: 'completed', error: null });
+    const open = (await stepsOf(s, parent)).find((st) => st.nodeId === 'n2');
+    expect(open).toMatchObject({ status: 'failed', error: 'Cancelled after a restore' });
+    expect(open?.logs.at(-1)?.msg).toBe('Cancelled after a restore');
+    expect(queue.sent).toEqual([]);
+
+    const entries = await withTenant(s.tenant, (tx) =>
+      tx.select().from(ledgerEntries).where(eq(ledgerEntries.type, 'run.cancelled')),
+    );
+    expect(entries.map((e) => e.subject.id).sort()).toEqual([parent, child, queued, test].sort());
+    for (const entry of entries) {
+      expect(entry).toMatchObject({
+        actor: { kind: 'system', label: 'Restore' },
+        payload: { error: 'Cancelled after a restore' },
+      });
+    }
+
+    // A second pass, after one that was cut off, finds nothing more to do.
+    expect(await cancelUnfinishedRuns(target, { now: () => LATER, queue })).toBe(0);
   });
 });

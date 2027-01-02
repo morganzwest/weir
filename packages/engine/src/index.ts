@@ -32,6 +32,7 @@ export {
   agentTurnHandler,
   agentTurnWorkerFromEnv,
   buildTurnPrompt,
+  cancelUnfinishedTurns,
   createPiiMasker,
   type PiiMasker,
   registerAgentTestWorker,
@@ -127,6 +128,7 @@ export {
   HandoffDeliveryRetry,
   handoffDeliveryHandler,
   registerHandoffWorker,
+  skipPendingDeliveries,
 } from './handoff-delivery';
 export {
   EgressConfigError,

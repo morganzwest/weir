@@ -157,6 +157,8 @@ export const HANDOFF_COPY = {
     guestByAgent: "The agent's reply told the guest.",
     guestFailed: 'The line to the guest could not be sent.',
     guestPaused: 'The line to the guest was not sent.',
+    /** ADR 0006 section 6: it was still to be sent in a backup that was restored. */
+    restored: 'Cancelled after a restore, so nothing more was sent.',
   },
   settings: {
     saved: 'Hand-off settings saved',

@@ -143,11 +143,15 @@ check "running the installer again changes nothing" test "${before}" = "$(contai
 
 key="$(cat /opt/weir/kek/kek)"
 sql 'create table selfhost_test (id int)' >/dev/null
+# An alert that is still waiting to be sent, so the restore below has something to cancel.
+sql "insert into pgboss.job (name, data, start_after) values ('notification.email', '{}', now() + interval '1 day')" >/dev/null
+waiting_alerts() { sql "select count(*) from pgboss.job where name = 'notification.email' and state < 'completed'"; }
 check "backup" weirctl backup /root/weir-test-backup.tar
 check "keys export" weirctl backup --keys /root/weir-test-keys.env
 sql 'drop table selfhost_test' >/dev/null
 check "restore" weirctl restore /root/weir-test-backup.tar --yes
 check "restore brings the data back" marker t
+check "restore does not run what was unfinished" test "$(waiting_alerts)" = 0
 check "weir_app still cannot bypass row-level security" test "$(sql "select rolbypassrls or rolsuper from pg_roles where rolname = 'weir_app'")" = f
 check "doctor after restore" weirctl doctor
 

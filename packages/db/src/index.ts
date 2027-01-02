@@ -88,6 +88,7 @@ export {
 export { claimInstall, installHasOrganisation } from './install';
 export { findInvitationByTokenHash, type InvitationRef } from './invitation-lookup';
 export {
+  clearQueue,
   ensureQueues,
   type JobQueue,
   JobScheduleError,

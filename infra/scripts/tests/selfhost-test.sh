@@ -43,6 +43,7 @@ case "${args}" in
   *" info "*) ;;
   *" version "*) echo 29.0.0 ;;
   *" run --rm -T migrate "*) [[ "${FAIL_MIGRATE:-}" != "${tag}" ]] ;;
+  *" dist/cancel-unfinished.js "*) [[ "${FAIL_CANCEL:-}" != true ]] ;;
   *" up "*" postgres "*) mkdir -p "${WEIR_DIR}/data/postgres/pgdata" ;;
   *" up "*) [[ "${FAIL_UP:-}" != "${tag}" ]] && echo up >"${state}" ;;
   *" down "* | *" stop "*) rm -f "${state}" ;;
@@ -54,6 +55,7 @@ case "${args}" in
   *" pg_restore "*) cat >/dev/null ;;
   *"exists (select 1 from organisations)"*) echo "${HAS_ORGANISATION:-f}" ;;
   *"to_regclass"*) echo t ;;
+  *"from agent_turns"*) echo "${UNFINISHED_WORK:-0|0|0|0}" ;;
   *" ps "*"{{.Service}} {{.State}}"*)
     [[ ! -f "${state}" ]] || for s in caddy web api engine embeddings sandbox postgres; do echo "${s} running healthy"; done ;;
   *" ps -aq "*) [[ ! -f "${state}" ]] || echo "container-of-${!#}" ;;
@@ -353,6 +355,36 @@ mkdir -p "${WEIR_DIR}/backups/.restore.cutoff"
 expect_ok "restore succeeds" weirctl restore "${backup}" --yes
 check "restore saves the current data first" test -n "$(find "${WEIR_DIR}/backups" -name '*before-restore.tar')"
 check "what a restore that was cut off left behind is removed" test ! -e "${WEIR_DIR}/backups/.restore.cutoff"
+check "a backup with nothing unfinished cancels nothing" not called cancel-unfinished
+
+# Runs, agent turns, approvals and messages that the backup caught half way.
+line_of() { grep -n -- "$1" "${CALLS}" | head -n 1 | cut -d: -f1; }
+in_order() { [[ -n "$(line_of "$1")" && -n "$(line_of "$2")" && "$(line_of "$1")" -lt "$(line_of "$2")" ]]; }
+export UNFINISHED_WORK='3|2|1|4'
+: >"${CALLS}"
+expect_ok "a restore with unfinished work" weirctl restore "${backup}" --yes
+check "it says how much was unfinished" output_has "flow runs: 3, agent turns: 2, approvals: 1, messages and alerts to send: 4"
+check "without an answer it is cancelled" output_has "was cancelled"
+check "after the migrations" in_order ' migrate ' cancel-unfinished
+check "and before Weir starts" in_order cancel-unfinished 'up -d --remove-orphans'
+check "the engine cannot start in between" in_order 'rm --stop --force engine' 'rename to weir_replaced'
+: >"${CALLS}"
+expect_ok "a restore that continues unfinished work" weirctl restore "${backup}" --yes --unfinished continue
+check "it cancels nothing" not called cancel-unfinished
+check "and says so" output_has "was unfinished in the backup continues"
+expect_error "another answer is refused" "needs cancel or continue" weirctl restore "${backup}" --yes --unfinished maybe
+: >"${CALLS}"
+FAIL_CANCEL=true expect_error "a restore that cannot cancel the work is undone" "nothing was restored" weirctl restore "${backup}" --yes
+check "and puts the previous data back" called "alter database weir_replaced rename to weir"
+# The question itself, on a terminal of its own.
+answer() { printf '%s\n' "$@" | script -qec "bash '${WEIR_DIR}/weirctl' restore '${backup}'" /dev/null; }
+: >"${CALLS}"
+expect_ok "a person can let it continue" answer restore continue
+check "then nothing is cancelled" not called cancel-unfinished
+: >"${CALLS}"
+expect_ok "a person who presses Enter" answer restore ''
+check "cancels it" called cancel-unfinished
+unset UNFINISHED_WORK
 cp "${backup}" "${WORK}/damaged.tar"
 printf 'dXmp' | dd of="${WORK}/damaged.tar" bs=1 seek="$(($(grep -abo 'dump of' "${WORK}/damaged.tar" | head -1 | cut -d: -f1)))" conv=notrunc 2>/dev/null
 expect_error "a damaged backup is refused" "is damaged" weirctl restore "${WORK}/damaged.tar" --yes

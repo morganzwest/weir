@@ -23,6 +23,10 @@
         "@fontsource/space-mono"
       ]
     },
+    "apps/engine": {
+      "entry": ["src/main.ts", "src/cancel-unfinished.ts"],
+      "project": ["src/**/*.ts"]
+    },
     "packages/*": {
       "project": ["src/**/*.{ts,tsx}"]
     },

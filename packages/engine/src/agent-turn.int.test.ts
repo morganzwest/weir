@@ -64,7 +64,7 @@ import {
 } from '@weir/testing';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { type AgentTurnDeps, runAgentTurn } from './agent';
+import { type AgentTurnDeps, cancelUnfinishedTurns, runAgentTurn } from './agent';
 import { CHECKIN_TOOL, TURN_WIRE } from './agent/fixtures/turn-wire';
 import { readHistory, readTurn } from './agent/turn-store';
 import { createKnowledgeRetriever } from './knowledge-retrieval';
@@ -853,6 +853,44 @@ describe('agent turns (T3.8)', () => {
     expect((await ledgerOfTurn(w, job.turnId)).map((l) => l.summary)).toEqual([
       'Guest Experience skipped a turn: agent paused',
     ]);
+  });
+
+  it('settles the unfinished turns of a restored backup without a model call or a reply (ADR 0006)', async () => {
+    const w = await world();
+    const providers = scriptedProviders([]);
+    const queued = (await guestMessage(w, 'Hello')).job;
+    const decided = (await guestMessage(w, 'Are you there?')).job;
+    // Decided before the backup, with the reply still to be sent.
+    await withTenant(w.tenant, (tx) =>
+      tx
+        .update(agentTurns)
+        .set({ status: 'running', action: 'answered', intent: 'reply', reply: 'Yes, hello.' })
+        .where(eq(agentTurns.id, decided.turnId as AgentTurnId)),
+    );
+    const target = { orgId: w.tenant.orgId, workspaceId: w.ws } as never;
+    const unfinished = (
+      await withTenant(w.tenant, (tx) =>
+        tx.select({ id: agentTurns.id, status: agentTurns.status }).from(agentTurns),
+      )
+    ).filter((t) => t.status !== 'completed').length;
+
+    expect(await cancelUnfinishedTurns(target, clock)).toBe(unfinished);
+    for (const job of [queued, decided]) {
+      expect(await turnOf(w, job.turnId)).toMatchObject({
+        status: 'completed',
+        action: 'skipped',
+        reason: 'Cancelled after a restore.',
+        reply: null,
+      });
+      expect((await ledgerOfTurn(w, job.turnId)).map((l) => l.summary)).toEqual([
+        'Guest Experience skipped a turn: cancelled after a restore',
+      ]);
+      // Its job is still in the restored queue: it must do nothing.
+      expect(await run(job, turnDeps(w, providers))).toEqual({ kind: 'already_completed' });
+      expect(await repliesOf(w, job.turnId)).toEqual([]);
+    }
+    expect(providers.calls).toEqual([]);
+    expect(await cancelUnfinishedTurns(target, clock)).toBe(0);
   });
 
   it('retries an outage, then answers with the fallback model on the last attempt (FR-48)', async () => {
