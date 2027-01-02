@@ -29,7 +29,7 @@ import {
   type WorkspaceId,
   withTenant,
 } from '@weir/db';
-import { adapterEmbedder, ingestDocument } from '@weir/knowledge';
+import { adapterEmbedder, ingestDocument, readDocument } from '@weir/knowledge';
 import { fakeModelAdapter, priceBookFrom } from '@weir/providers';
 import { createFakeClock, jsonReply, scriptedProviders } from '@weir/testing';
 import { storedAgentStepSetup } from '../agent/step-setup';
@@ -103,7 +103,7 @@ try {
   });
   const indexed = await ingestDocument(
     { sourceId, documentId, generation: 1 },
-    { embedderFor: async () => embedder, now: () => clock.now().toISOString() },
+    { readDocument, embedderFor: async () => embedder, now: () => clock.now().toISOString() },
     { lastAttempt: false, signal },
   );
   if (indexed.kind !== 'indexed') throw new Error(`Indexing failed: ${indexed.kind}`);

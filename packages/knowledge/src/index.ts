@@ -31,6 +31,13 @@ export {
   localQueryVector,
 } from './local';
 export {
+  createDocumentReader,
+  type DocumentChunks,
+  type DocumentInput,
+  type DocumentReader,
+  readDocument,
+} from './read';
+export {
   fuseRanks,
   type QueryEmbedder,
   queryTerms,

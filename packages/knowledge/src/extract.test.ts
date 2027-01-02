@@ -8,6 +8,7 @@ import {
   assertZipWithinLimits,
   ExtractionError,
   extractDocumentText,
+  isCompleteXml,
   pdfItemsToText,
 } from './extract';
 import { htmlToText } from './html';
@@ -126,20 +127,39 @@ describe('extractDocumentText (D-121)', () => {
     expect(await codeOf(extractDocumentText(html, 'text/html'))).toBe('empty');
   });
 
-  it('refuses a docx that would expand past the limit without inflating it', async () => {
-    const zip = new JSZip();
-    zip.file('word/document.xml', '<w:document/>');
-    const bomb = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
-    // Claim 300 MB uncompressed in the central directory, as a deflate bomb would.
-    const view = new DataView(bomb.buffer, bomb.byteOffset, bomb.byteLength);
-    for (let i = 0; i < bomb.byteLength - 4; i++) {
-      if (view.getUint32(i, true) === 0x02014b50) view.setUint32(i + 24, 300 * 1024 * 1024, true);
-    }
+  it('refuses a docx that would expand past the limits without inflating it', async () => {
+    /** A docx of one part that claims to be `mib` MB in the central directory. */
+    const claiming = async (part: string, mib: number) => {
+      const zip = new JSZip();
+      zip.file(part, '<w:document/>', { createFolders: false });
+      const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let i = 0; i < bytes.byteLength - 4; i++) {
+        if (view.getUint32(i, true) === 0x02014b50) view.setUint32(i + 24, mib * 1024 * 1024, true);
+      }
+      return bytes;
+    };
+    const bomb = await claiming('word/media/image1.bmp', 300);
+    const longXml = await claiming('word/document.xml', 60);
+    const picture = await claiming('word/media/image1.bmp', 60);
     expect(() =>
       assertZipWithinLimits(fixture('Cancellation and refund policy.docx')),
     ).not.toThrow();
-    expect(() => assertZipWithinLimits(bomb)).toThrow(ExtractionError);
-    expect(await codeOf(extractDocumentText(bomb, DOCX))).toBe('unreadable');
+    expect(() => assertZipWithinLimits(picture)).not.toThrow();
+    expect(await codeOf(extractDocumentText(bomb, DOCX))).toBe('too_complex');
+    expect(await codeOf(extractDocumentText(longXml, DOCX))).toBe('too_complex');
+  });
+
+  it('accepts only XML in which everything is closed', () => {
+    for (const xml of [
+      '<?xml version="1.0"?>\n<w:p a="1 > 0" b=\'"\'><!-- < --><![CDATA[a < b]]><w:t/>x &lt; y</w:p>',
+      '',
+    ]) {
+      expect(isCompleteXml(xml), xml).toBe(true);
+    }
+    for (const xml of ['<a', '<a b="c>', '<a <b>', '<a><!-- x', '<a><![CDATA[x', '<!DOCTYPE a>']) {
+      expect(isCompleteXml(xml), xml).toBe(false);
+    }
   });
 });
 

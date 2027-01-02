@@ -20,6 +20,7 @@ import {
   schema,
   withTenant,
 } from '@weir/db';
+import { readDocument } from '@weir/knowledge';
 import { verify } from '@weir/ledger';
 import { fakeModelAdapter } from '@weir/providers';
 import { QUEUE_NAMES } from '@weir/schemas';
@@ -149,6 +150,7 @@ describe('knowledge.ingest worker', () => {
     const used: string[] = [];
     const { boss, handler } = capturingBoss();
     await registerKnowledgeWorker(boss, {
+      readDocument,
       keys: keys({ mistral: 'mistral-key' }),
       adapters: (provider, options) => {
         used.push(`${provider}:${options.apiKey}`);
@@ -188,6 +190,7 @@ describe('knowledge.ingest worker', () => {
     const t = await makeTenant();
     const live = capturingBoss();
     await registerKnowledgeWorker(live.boss, {
+      readDocument,
       keys: keys({}),
       adapters: (provider) => fakeModelAdapter(provider),
       fakeProviders: false,
@@ -204,6 +207,7 @@ describe('knowledge.ingest worker', () => {
 
     const fake = capturingBoss();
     await registerKnowledgeWorker(fake.boss, {
+      readDocument,
       keys: keys({}),
       adapters: (provider) => fakeModelAdapter(provider),
       fakeProviders: true,
@@ -227,6 +231,7 @@ describe('knowledge.ingest worker', () => {
   it('drops a malformed payload', async () => {
     const { boss, handler } = capturingBoss();
     await registerKnowledgeWorker(boss, {
+      readDocument,
       keys: keys({}),
       adapters: (provider) => fakeModelAdapter(provider),
       fakeProviders: true,

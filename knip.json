@@ -24,7 +24,7 @@
       ]
     },
     "apps/engine": {
-      "entry": ["src/main.ts", "src/cancel-unfinished.ts"],
+      "entry": ["src/main.ts", "src/cancel-unfinished.ts", "src/read-document.ts"],
       "project": ["src/**/*.ts"]
     },
     "packages/*": {
@@ -38,6 +38,11 @@
         "src/test/e2e-agent-run.ts",
         "src/test/e2e-approval-run.ts"
       ],
+      "ignoreDependencies": ["tsx"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/knowledge": {
+      "entry": ["src/test/reader-process.ts"],
       "ignoreDependencies": ["tsx"],
       "project": ["src/**/*.ts"]
     },

@@ -24,6 +24,7 @@
   "dependencies": {
     "@weir/core": "workspace:*",
     "@weir/engine": "workspace:*",
+    "@weir/knowledge": "workspace:*",
     "@weir/schemas": "workspace:*",
     "@weir/telemetry": "workspace:*",
     "@opentelemetry/api": "catalog:",

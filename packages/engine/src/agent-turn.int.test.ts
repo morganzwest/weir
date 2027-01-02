@@ -37,7 +37,7 @@ import {
   withTenant,
 } from '@weir/db';
 import { createFlowRouter, type PublishInput, publish, type Router } from '@weir/gateway';
-import { adapterEmbedder, ingestDocument } from '@weir/knowledge';
+import { adapterEmbedder, ingestDocument, readDocument } from '@weir/knowledge';
 import {
   type CompletionRequest,
   createModelAdapter,
@@ -198,7 +198,7 @@ async function grantCheckInPolicy(w: World): Promise<void> {
   });
   const outcome = await ingestDocument(
     { sourceId, documentId, generation: 1 },
-    { embedderFor: async () => embedder, now: () => clock.now().toISOString() },
+    { readDocument, embedderFor: async () => embedder, now: () => clock.now().toISOString() },
     { lastAttempt: false, signal },
   );
   expect(outcome.kind).toBe('indexed');

@@ -34,16 +34,11 @@ import {
 } from '@weir/schemas';
 import { startPostgres, type TestPostgres } from '@weir/testing';
 import { asc, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adapterEmbedder, type Embedder } from './embed';
-import { extractDocumentText } from './extract';
+import { ExtractionError } from './extract';
 import { type IngestDeps, ingestDocument, type SourceSettled } from './ingest';
-
-// The real extractor, replaceable per call to simulate a parser crash (not an ExtractionError).
-vi.mock('./extract', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./extract')>();
-  return { ...actual, extractDocumentText: vi.fn(actual.extractDocumentText) };
-});
+import { readDocument } from './read';
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'nqg');
 const NOW = '2026-12-05T10:00:00.000Z';
@@ -129,6 +124,7 @@ const fixtureFiles = () =>
 
 function deps(embedder: Embedder | null, settled: SourceSettled[] = []): IngestDeps {
   return {
+    readDocument,
     embedderFor: async () => embedder,
     onSettled: async (_tx, tenant, result) => {
       expect(tenant.actor).toEqual({ kind: 'system', id: 'indexer', label: 'Indexer' });
@@ -625,10 +621,14 @@ describe('ingestDocument with the NQG fixtures', () => {
     const [job] = jobs;
     if (!job) throw new Error('no job');
     const settled: SourceSettled[] = [];
-    vi.mocked(extractDocumentText).mockRejectedValueOnce(crash);
-    await expect(ingestDocument(job, deps(openai(), settled), attempt(false))).rejects.toBe(crash);
-    vi.mocked(extractDocumentText).mockRejectedValueOnce(crash);
-    expect(await ingestDocument(job, deps(openai(), settled), attempt(true))).toMatchObject({
+    const crashing: IngestDeps = {
+      ...deps(openai(), settled),
+      readDocument: async () => {
+        throw crash;
+      },
+    };
+    await expect(ingestDocument(job, crashing, attempt(false))).rejects.toBe(crash);
+    expect(await ingestDocument(job, crashing, attempt(true))).toMatchObject({
       kind: 'failed',
       error: 'unreadable',
     });
@@ -640,6 +640,27 @@ describe('ingestDocument with the NQG fixtures', () => {
         .where(eq(knowledgeSources.id, sourceId)),
     );
     expect(source?.status).toBe('failed');
+  });
+
+  it('fails a document that is too complex to read at once, without a retry', async () => {
+    const { jobs } = await addSource(tenant, 'Too complex', [
+      { fileName: 'c.md', bytes: new TextEncoder().encode('# C\n\nText.') },
+    ]);
+    const [job] = jobs;
+    if (!job) throw new Error('no job');
+    const settled: SourceSettled[] = [];
+    const overLimit: IngestDeps = {
+      ...deps(openai(), settled),
+      readDocument: async () => {
+        throw new ExtractionError('too_complex');
+      },
+    };
+    expect(await ingestDocument(job, overLimit, attempt(false))).toMatchObject({
+      kind: 'failed',
+      error: 'too_complex',
+    });
+    expect(settled[0]).toMatchObject({ status: 'failed', failed: [{ error: 'too_complex' }] });
+    expect((await ingestDocument(job, overLimit, attempt(false))).kind).toBe('stale');
   });
 
   it("records the model of most of the source's chunks when the setting changed mid-pass", async () => {

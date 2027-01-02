@@ -36,7 +36,7 @@ import {
   type WorkspaceId,
   withTenant,
 } from '@weir/db';
-import { adapterEmbedder, ingestDocument } from '@weir/knowledge';
+import { adapterEmbedder, ingestDocument, readDocument } from '@weir/knowledge';
 import { type CompletionRequest, fakeModelAdapter, priceBookFrom } from '@weir/providers';
 import { type StepAgent, signUpSchema } from '@weir/schemas';
 import {
@@ -180,7 +180,7 @@ async function grantCheckInPolicy(w: World): Promise<string[]> {
   });
   const outcome = await ingestDocument(
     { sourceId, documentId, generation: 1 },
-    { embedderFor: async () => embedder, now: () => clock.now().toISOString() },
+    { readDocument, embedderFor: async () => embedder, now: () => clock.now().toISOString() },
     { lastAttempt: false, signal },
   );
   expect(outcome.kind).toBe('indexed');

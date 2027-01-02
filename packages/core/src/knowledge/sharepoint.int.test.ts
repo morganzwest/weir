@@ -21,7 +21,7 @@ import {
   type Tx,
   withTenant,
 } from '@weir/db';
-import { ingestDocument, retrieve } from '@weir/knowledge';
+import { ingestDocument, readDocument, retrieve } from '@weir/knowledge';
 import { verify } from '@weir/ledger';
 import {
   Forbidden,
@@ -171,7 +171,7 @@ describe('SharePoint knowledge sources', () => {
     for (const job of jobs.slice(ingested)) {
       await ingestDocument(
         job.data as unknown as KnowledgeIngestJob,
-        { embedderFor: async () => null, now: () => clock.now().toISOString() },
+        { readDocument, embedderFor: async () => null, now: () => clock.now().toISOString() },
         { lastAttempt: true, signal: new AbortController().signal },
       );
     }
