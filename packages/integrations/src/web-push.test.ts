@@ -57,9 +57,12 @@ function decrypt(body: Buffer, uaPrivate: string, authSecret: string): string {
 function vapidPair() {
   const ecdh = createECDH('prime256v1');
   ecdh.generateKeys();
+  // Node leaves out leading zero bytes, so about one key in 256 would be too short.
+  const scalar = ecdh.getPrivateKey();
+  const privateKey = Buffer.concat([Buffer.alloc(32 - scalar.length), scalar]);
   return {
     publicKey: ecdh.getPublicKey().toString('base64url'),
-    privateKey: ecdh.getPrivateKey().toString('base64url'),
+    privateKey: privateKey.toString('base64url'),
   };
 }
 
