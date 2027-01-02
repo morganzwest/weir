@@ -8,7 +8,7 @@ ARG MODEL_ID=intfloat/multilingual-e5-small
 ARG MODEL_REVISION=614241f622f53c4eeff9890bdc4f31cfecc418b3
 
 # The model files are the same on every processor, so they download on the builder's own.
-FROM --platform=$BUILDPLATFORM python:3.12-slim AS model
+FROM --platform=$BUILDPLATFORM python:3.15-slim AS model
 ARG MODEL_ID
 ARG MODEL_REVISION
 RUN pip install --no-cache-dir "huggingface_hub==0.36.0"
