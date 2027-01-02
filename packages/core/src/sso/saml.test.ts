@@ -187,13 +187,33 @@ describe('validateResponse', () => {
   const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 
   /**
-   * A response with a signed assertion. The XML is written in its canonical form (no self-closing
-   * tags, attributes in order), so it can be hashed and signed as it stands. `change` edits the
-   * whole document after signing.
+   * `start` and `end` with a signature of the element they make up between them. The XML has to be
+   * in its canonical form (no self-closing tags, attributes in order), so that it can be hashed and
+   * signed as it stands.
    */
+  function signed(id: string, start: string, end: string): string {
+    const digest = createHash('sha256')
+      .update(start + end)
+      .digest('base64');
+    const signedInfo =
+      `<ds:SignedInfo xmlns:ds="${DS_NS}"><ds:CanonicalizationMethod Algorithm="${EXC_C14N}"></ds:CanonicalizationMethod>` +
+      '<ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"></ds:SignatureMethod>' +
+      `<ds:Reference URI="#${id}"><ds:Transforms><ds:Transform Algorithm="${DS_NS}enveloped-signature"></ds:Transform>` +
+      `<ds:Transform Algorithm="${EXC_C14N}"></ds:Transform></ds:Transforms>` +
+      '<ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></ds:DigestMethod>' +
+      `<ds:DigestValue>${digest}</ds:DigestValue></ds:Reference></ds:SignedInfo>`;
+    const signature = sign('sha256', Buffer.from(signedInfo), privateKey).toString('base64');
+    // Inside ds:Signature the namespace is already declared, so the canonical ds:SignedInfo (which
+    // declares it again) is the same.
+    return `${start}<ds:Signature xmlns:ds="${DS_NS}">${signedInfo}<ds:SignatureValue>${signature}</ds:SignatureValue></ds:Signature>${end}`;
+  }
+
+  /** A response. `change` edits the whole document after signing. */
   function response({
     audience = sp.entityId,
     expiresInMs = 5 * MINUTE,
+    signedParts = ['assertion'] as ('assertion' | 'response')[],
+    attributes = '',
     change = (xml: string) => xml,
   } = {}) {
     const issued = at(-4 * MINUTE);
@@ -205,22 +225,15 @@ describe('validateResponse', () => {
       `<saml:SubjectConfirmationData InResponseTo="${REQUEST_ID}" NotOnOrAfter="${expires}" Recipient="${sp.acsUrl}"></saml:SubjectConfirmationData>` +
       '</saml:SubjectConfirmation></saml:Subject>' +
       `<saml:Conditions NotBefore="${issued}" NotOnOrAfter="${expires}"><saml:AudienceRestriction>` +
-      `<saml:Audience>${audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions></saml:Assertion>`;
-    const digest = createHash('sha256')
-      .update(start + end)
-      .digest('base64');
-    const signedInfo =
-      `<ds:SignedInfo xmlns:ds="${DS_NS}"><ds:CanonicalizationMethod Algorithm="${EXC_C14N}"></ds:CanonicalizationMethod>` +
-      '<ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"></ds:SignatureMethod>' +
-      `<ds:Reference URI="#_assertion"><ds:Transforms><ds:Transform Algorithm="${DS_NS}enveloped-signature"></ds:Transform>` +
-      `<ds:Transform Algorithm="${EXC_C14N}"></ds:Transform></ds:Transforms>` +
-      '<ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></ds:DigestMethod>' +
-      `<ds:DigestValue>${digest}</ds:DigestValue></ds:Reference></ds:SignedInfo>`;
-    const signature = sign('sha256', Buffer.from(signedInfo), privateKey).toString('base64');
-    const xml =
-      `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_response" InResponseTo="${REQUEST_ID}" IssueInstant="${issued}" Version="2.0">` +
-      '<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>' +
-      `${start}<ds:Signature xmlns:ds="${DS_NS}">${signedInfo}<ds:SignatureValue>${signature}</ds:SignatureValue></ds:Signature>${end}</samlp:Response>`;
+      `<saml:Audience>${audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>${attributes}</saml:Assertion>`;
+    const assertion = signedParts.includes('assertion')
+      ? signed('_assertion', start, end)
+      : start + end;
+    const open = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_response" InResponseTo="${REQUEST_ID}" IssueInstant="${issued}" Version="2.0">`;
+    const rest =
+      '<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"></samlp:StatusCode></samlp:Status>' +
+      `${assertion}</samlp:Response>`;
+    const xml = signedParts.includes('response') ? signed('_response', open, rest) : open + rest;
     return { SAMLResponse: Buffer.from(change(xml)).toString('base64') };
   }
 
@@ -248,7 +261,7 @@ describe('validateResponse', () => {
     };
   }
 
-  const validate = (fields?: Parameters<typeof response>[0]) =>
+  const validateAnswer = (SAMLResponse: string) =>
     validateResponse(
       {
         orgId: 'org_01',
@@ -258,11 +271,70 @@ describe('validateResponse', () => {
       },
       sp,
       requestCache(),
-      response(fields),
+      { SAMLResponse },
     );
+  const validate = (fields?: Parameters<typeof response>[0]) =>
+    validateAnswer(response(fields).SAMLResponse);
 
   it('accepts a signed response for this organisation that is still valid', async () => {
     await expect(validate()).resolves.toMatchObject({ nameID: 'ada@acme.test' });
+  });
+
+  it('accepts a response that is signed as well as its assertion', async () => {
+    await expect(validate({ signedParts: ['assertion', 'response'] })).resolves.toMatchObject({
+      nameID: 'ada@acme.test',
+    });
+  });
+
+  it('refuses a signed response whose assertion is not signed', async () => {
+    await expect(validate({ signedParts: ['response'] })).rejects.toMatchObject({
+      reason: 'invalid_response',
+    });
+  });
+
+  const groups = Array.from({ length: 500 }, (_, n) => `CN=Group ${n},OU=Groups,DC=acme,DC=test`);
+  it.each([
+    [
+      'the values of one attribute',
+      `<saml:Attribute Name="groups">${groups
+        .map(
+          (name) =>
+            `<saml:AttributeValue xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="xs:string">${name}</saml:AttributeValue>`,
+        )
+        .join('')}</saml:Attribute>`,
+      { groups },
+    ],
+    [
+      'an attribute each',
+      groups
+        .map(
+          (name) =>
+            `<saml:Attribute Name="${name}"><saml:AttributeValue>yes</saml:AttributeValue></saml:Attribute>`,
+        )
+        .join(''),
+      { [groups[499] as string]: 'yes' },
+    ],
+  ])('accepts 500 groups as %s', async (_, attributes, expected) => {
+    await expect(
+      validate({
+        signedParts: ['assertion', 'response'],
+        attributes: `<saml:AttributeStatement>${attributes}</saml:AttributeStatement>`,
+      }),
+    ).resolves.toMatchObject(expected);
+  });
+
+  it('accepts an XML declaration and line breaks in the base64', async () => {
+    const plain = response({ change: (xml) => `<?xml version="1.0" encoding="UTF-8"?>\n${xml}` });
+    const wrapped = plain.SAMLResponse.replace(/.{76}/g, '$&\r\n');
+    await expect(validateAnswer(wrapped)).resolves.toMatchObject({ nameID: 'ada@acme.test' });
+  });
+
+  it('refuses an encrypted assertion, which needs a key that we do not have', async () => {
+    const change = (xml: string) =>
+      xml
+        .replace('<saml:Assertion ', '<saml:EncryptedAssertion ')
+        .replace('</saml:Assertion>', '</saml:EncryptedAssertion>');
+    await expect(validate({ change })).rejects.toMatchObject({ reason: 'invalid_response' });
   });
 
   it('refuses a response for another audience', async () => {
@@ -288,6 +360,10 @@ describe('validateResponse', () => {
     ['a second response', (xml: string) => `${xml}${xml}`],
     ['CDATA after the root element', (xml: string) => `${xml}<![CDATA[text]]>`],
     ['text in an end tag', (xml: string) => xml.replace('</samlp:Status>', '</samlp:Status x>')],
+    ['a wrong end tag', (xml: string) => xml.replace('</samlp:Status>', '</samlp:Statu>')],
+    ['an attribute without quotes', (xml: string) => xml.replace('ID="_response"', 'ID=_response')],
+    ['a comment', (xml: string) => xml.replace('<samlp:Status>', '<!-- a --><samlp:Status>')],
+    ['a comment in the signed part', (xml: string) => xml.replace('ada@', 'ada<!-- a -->@')],
   ])('refuses a response with %s', async (_, change) => {
     await expect(validate({ change })).rejects.toMatchObject({ reason: 'invalid_response' });
   });

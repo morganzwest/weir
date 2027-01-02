@@ -13,6 +13,7 @@ import {
 } from '@node-saml/node-saml';
 import { SSO_CERTIFICATE_LIMIT, SSO_COPY, type SsoAttributeMap } from '@weir/schemas';
 import { DOMParser, type Document, type Element, onWarningStopParsing } from '@xmldom/xmldom';
+import { readSamlAnswer } from './saml-answer';
 
 const MD_NS = 'urn:oasis:names:tc:SAML:2.0:metadata';
 const DS_NS = 'http://www.w3.org/2000/09/xmldsig#';
@@ -246,13 +247,18 @@ export function identityFromProfile(profile: Profile, map: SsoAttributeMap): Sam
   return { email, name };
 }
 
-/** Validates a posted SAMLResponse (signature, issuer, audience, time, InResponseTo). */
+/**
+ * Validates a posted SAMLResponse (signature, issuer, audience, time, InResponseTo). Only a
+ * well-formed document with the shape of an answer reaches node-saml.
+ */
 export async function validateResponse(
   connection: SamlConnection,
   sp: ServiceProvider,
   cache: SamlRequestCache,
   body: { SAMLResponse: string },
 ): Promise<Profile> {
+  const xml = readSamlAnswer(body.SAMLResponse);
+  if (!xml || !parseXml(xml)) throw new SamlResponseError('invalid_response');
   let result: Awaited<ReturnType<SAML['validatePostResponseAsync']>>;
   try {
     result = await samlFor(connection, sp, cache).validatePostResponseAsync({

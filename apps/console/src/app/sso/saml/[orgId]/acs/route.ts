@@ -6,6 +6,7 @@
 import { completeSsoSignIn, SsoSignInFailed } from '@weir/core';
 import { createLogger } from '@weir/telemetry';
 import { NextResponse } from 'next/server';
+import { readForm } from '../../../../../lib/read-form';
 import { safeNextPath } from '../../../../../lib/safe-next-path';
 import { getIdentity } from '../../../../../server/identity';
 import { ssoDeps } from '../../../../../server/sso';
@@ -14,6 +15,13 @@ export const dynamic = 'force-dynamic';
 
 const logger = createLogger({ serviceName: 'weir-console' }).child({ component: 'sso-acs' });
 
+/**
+ * Largest form accepted, in bytes. It holds the longest SAMLResponse that core accepts
+ * (SAML_RESPONSE_MAX_CHARS) with its line breaks and URL encoding, and the RelayState. The
+ * Caddyfiles in infra/ stop requests to these routes at 1 MB.
+ */
+const FORM_MAX_BYTES = 500_000;
+
 function back(request: Request, path: string): NextResponse {
   const { baseUrl } = getIdentity();
   return NextResponse.redirect(new URL(path, baseUrl || request.url), 303);
@@ -21,12 +29,8 @@ function back(request: Request, path: string): NextResponse {
 
 export async function POST(request: Request, { params }: { params: Promise<{ orgId: string }> }) {
   const { orgId } = await params;
-  let form: FormData;
-  try {
-    form = await request.formData();
-  } catch {
-    return back(request, '/sign-in?sso=failed');
-  }
+  const form = await readForm(request, FORM_MAX_BYTES);
+  if (!form) return back(request, '/sign-in?sso=failed');
   const body = { SAMLResponse: form.get('SAMLResponse'), RelayState: form.get('RelayState') };
   try {
     const result = await completeSsoSignIn(orgId, body, await ssoDeps());
