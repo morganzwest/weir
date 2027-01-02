@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "dependency-cruiser": "^18.9.0",
+    "dependency-cruiser": "^18.9.1",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },

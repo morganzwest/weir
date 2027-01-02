@@ -19,7 +19,7 @@
   "devDependencies": {
     "@weir/config": "workspace:*",
     "@types/node": "catalog:",
-    "@types/react": "^19.3.3",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
@@ -28,7 +28,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "lucide-react": "^1.87.0",
+    "lucide-react": "^1.96.0",
     "radix-ui": "~1.10.1",
     "recharts": "^3.11.3",
     "sonner": "^2.0.8",
