@@ -136,6 +136,33 @@ the apps, backs up, migrates and starts. If migration or start-up fails, it puts
 data and the old version. Backing up after the stop means nothing written in between is lost by going
 back. The price is a pause of about a minute, longer with a large database.
 
+An update can also be cut off, by a closed connection or a power cut. Two things deal with that:
+
+- Once the images are there, the update runs in a session of its own and writes to
+  `/opt/weir/update.log`. The command only shows that file, so losing the terminal does not matter. The
+  update holds the lock until it ends.
+- `/opt/weir/.update` holds the old files, the new files and a record of the stage, for root only. The stage
+  is written before each step that cannot simply be repeated. The next `restart`,
+  `update`, `doctor`, `backup`, `restore` or nightly backup completes the update or goes back first.
+
+| Cut off while | The next command |
+|---|---|
+| the files change and the backup is made | goes back; the data is unchanged |
+| the migrations run | completes it, or goes back with the backup if that fails |
+| the new version starts | completes it, and never restores the backup |
+| it was going back | goes on going back |
+
+Docker starts stopped containers again when a server restarts. The old version could then write to a
+database that is half migrated, and going back would lose what it wrote. So the apps' containers are removed
+before the migrations and before a restore. Once the new version starts, Docker may have run it for days
+before somebody types a command, so from there an interrupted update only goes forward.
+
+| Option for a lost connection | Pros | Cons |
+|---|---|---|
+| **A session of its own (chosen)** | Needs nothing new; also survives `sudo`, which kills what it started | Ends if the server is set to kill a user's processes at logout; the record covers that |
+| Catch the signals and go back | No log to follow | `docker compose` gets them too, and `sudo` kills the whole group after two seconds |
+| A systemd unit | Systemd looks after it | Not every supported system has systemd |
+
 It runs only when asked. Unattended updates would change the software under people's approvals and
 audit trail without anybody deciding to. It never moves to an older version.
 

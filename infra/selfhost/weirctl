@@ -10,6 +10,8 @@
 #     is the one-time set-up link, which is the point of the installer.
 #   - An existing encryption key, settings file or database is never overwritten.
 #   - Anything that replaces data (restore, update) keeps the old data until the new data works.
+#   - An update writes down how far it got before each step that matters, so the next command can
+#     complete it or go back after a power cut.
 #   - Backups (docs/adr/0006-self-host-backups.md): only nightly files are ever cleaned up, by count,
 #     and only after a newer one has been read back.
 
@@ -36,14 +38,18 @@ readonly SYSTEMD_DIR="${WEIR_SYSTEMD_DIR:-/etc/systemd/system}"
 readonly STATE_FILE=backups/state.env
 readonly STORAGE_FILE=storage/storage.env
 readonly STATUS_FILE=status/backups.json # read by the console and the engine
-# Files a release owns, relative to WEIR_DIR. Everything else there belongs to this server.
+readonly UPDATE_DIR="${WEIR_DIR}/.update" # while an update runs: its record, and the files before and after it
+readonly UPDATE_RECORD="${UPDATE_DIR}/record.env"
+readonly UPDATE_LOG="${WEIR_DIR}/update.log"
+# Files a release owns, relative to WEIR_DIR. Everything else there belongs to this server. weirctl is
+# first: an update that is cut off while it writes them needs the new one, which knows how to go on.
 readonly MANAGED_FILES=(
+  weirctl
   docker-compose.yml
   docker-compose.local.yml
   caddy/common.caddy
   caddy/Caddyfile
   caddy/Caddyfile.local
-  weirctl
 )
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd -P)"
 readonly SCRIPT_DIR
@@ -123,7 +129,13 @@ has_data() { [[ -d "${WEIR_DIR}/data/postgres" && -n "$(ls -A "${WEIR_DIR}/data/
 # One weirctl change at a time. take_lock <seconds> waits that long for the other one.
 try_lock() { exec 9>"${LOCK_FILE}"; flock -w "${1:-0}" 9; }
 take_lock() {
-  try_lock || die "another weirctl command is still running"
+  try_lock && return 0
+  [[ ! -f "${UPDATE_RECORD}" ]] || die "$(update_running)"
+  die "another weirctl command is still running"
+}
+update_running() {
+  printf 'the update to %s is still running. It goes on when a connection is closed. Follow it with: sudo tail -f %s' \
+    "$(env_value TO "${UPDATE_RECORD}")" "${UPDATE_LOG}"
 }
 
 # --- Questions ------------------------------------------------------------------------------------
@@ -337,23 +349,23 @@ require_docker() {
 random_hex() { openssl rand -hex 32; }
 
 # Adds every generated secret that is missing and leaves the others alone, so it is safe on a first
-# install, on a second run and on an update that needs a new secret.
+# install, on a second run and on an update that needs a new secret. $1 is the env file (default .env).
 ensure_secrets() {
-  local key der value
+  local key der value file="${1:-${WEIR_DIR}/.env}"
   for key in POSTGRES_SUPERUSER_PASSWORD WEIR_OWNER_PASSWORD WEIR_APP_PASSWORD SANDBOX_SECRET \
     ENGINE_CAPABILITY_SECRET BETTER_AUTH_SECRET WEIR_SETUP_TOKEN WEIR_BACKUP_PASSWORD; do
-    [[ -n "$(env_value "${key}")" ]] && continue
+    [[ -n "$(env_value "${key}" "${file}")" ]] && continue
     value="$(random_hex)"
     [[ "${value}" =~ ^[0-9a-f]{64}$ ]] || die "openssl could not generate a secret"
-    env_set "${key}" "${value}"
+    env_set "${key}" "${value}" "${file}"
   done
   # Browser alerts: a P-256 pair as the raw base64url values Web Push uses. In the DER form the
   # private key is the 32 bytes after a 7-byte header and the public key is the last 65 bytes.
-  if [[ -z "$(env_value WEIR_VAPID_PRIVATE_KEY)" ]]; then
+  if [[ -z "$(env_value WEIR_VAPID_PRIVATE_KEY "${file}")" ]]; then
     der="$(mktemp)"
     openssl ecparam -name prime256v1 -genkey -noout -outform DER >"${der}" 2>/dev/null
-    env_set WEIR_VAPID_PUBLIC_KEY "$(tail -c 65 "${der}" | base64 -w0 | tr '+/' '-_' | tr -d '=')"
-    env_set WEIR_VAPID_PRIVATE_KEY "$(tail -c +8 "${der}" | head -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+    env_set WEIR_VAPID_PUBLIC_KEY "$(tail -c 65 "${der}" | base64 -w0 | tr '+/' '-_' | tr -d '=')" "${file}"
+    env_set WEIR_VAPID_PRIVATE_KEY "$(tail -c +8 "${der}" | head -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')" "${file}"
     rm -f "${der}"
   fi
 }
@@ -462,9 +474,10 @@ read_release() { # read_release <bundle dir>: sets NEW_VERSION and NEW_IMAGE_PRE
     die "this is not a Weir release bundle (no usable release.env in $1)"
 }
 
-# Progress bars on a terminal; only errors in a log.
+# Progress bars on a terminal; only errors in a log. $1 is what runs compose (default: compose).
 pull_quietly() {
-  if [[ -t 2 ]]; then compose --profile tools pull; else compose --progress quiet --profile tools pull; fi
+  local run="${1:-compose}"
+  if [[ -t 2 ]]; then "${run}" --profile tools pull; else "${run}" --progress quiet --profile tools pull; fi
 }
 pull_images() {
   step "Downloading Weir (about 1.3 GB, a few minutes)"
@@ -580,6 +593,10 @@ cmd_install() {
     say "Weir ${current} is already installed in ${WEIR_DIR}. Nothing was changed."
     if [[ -n "${domain}" && "${domain}" != "$(env_value WEIR_DOMAIN)" ]] || { [[ "${local_mode}" == true ]] && ! is_local; }; then
       warn "it keeps its address, $(env_value WEIR_CONSOLE_URL)"
+    fi
+    if [[ -f "${UPDATE_RECORD}" ]]; then
+      warn "an update did not finish. To complete it or go back, run: sudo weirctl restart"
+      return 0
     fi
     older "${current}" "${NEW_VERSION}" && say "To move to ${NEW_VERSION} run: sudo weirctl update"
     if ! docker info >/dev/null 2>&1 || ! all_healthy; then
@@ -723,6 +740,13 @@ cmd_status() {
   need_root status
   need_installed
   say "Weir $(installed_version) at $(env_value WEIR_CONSOLE_URL)"
+  if [[ -f "${UPDATE_RECORD}" ]]; then
+    if flock -n "${LOCK_FILE}" true; then
+      warn "an update did not finish. To complete it or go back, run: sudo weirctl restart"
+    else
+      warn "$(update_running)"
+    fi
+  fi
   say ""
   compose ps -a --format 'table {{.Service}}\t{{.Status}}'
   say ""
@@ -1507,6 +1531,8 @@ undo_load_database() {
 drop_database() { admin_sql "drop database if exists $1 with (force)" 2>/dev/null; }
 
 stop_apps() { compose stop caddy web api engine >/dev/null 2>&1; }
+# Docker starts stopped containers again when the server restarts. Without a container it cannot.
+remove_apps() { compose rm --stop --force caddy web api engine >/dev/null 2>&1; }
 
 # What the backup in weir_incoming had not finished, as runs|agent turns|approvals|messages.
 count_unfinished() {
@@ -1761,78 +1787,269 @@ cmd_update() {
   bash "${UPDATE_WORK}/bundle/weirctl" apply-update "${current}"
 }
 
-# Run from the new bundle by the installed weirctl. Not for people.
+# Compose with the files and settings of the new version, before any of them is installed.
+# shellcheck disable=SC2317,SC2329 # pull_quietly calls it
+compose_next() (
+  local files file args=() next="${UPDATE_DIR}/next"
+  cd "${WEIR_DIR}" || exit 1
+  files="$(env_value COMPOSE_FILE)"
+  if [[ -z "${files}" ]]; then
+    files=docker-compose.yml
+    [[ ! -f docker-compose.override.yml ]] || files+=:docker-compose.override.yml
+  fi
+  while IFS= read -r file; do
+    [[ ! -f "${next}/${file}" ]] || file="${next}/${file}"
+    args+=(-f "${file}")
+  done < <(tr ':' '\n' <<<"${files}")
+  unset COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
+  # shellcheck disable=SC2046 # one name per word is the point
+  unset $(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "${next}/.env")
+  exec docker compose --project-directory "${WEIR_DIR}" --env-file "${next}/.env" "${args[@]}" "$@"
+)
+
+# Run from the new bundle by the installed weirctl, which can be an older one. Not for people.
+# Downloads first, which changes nothing, and then hands over to run_update.
 cmd_apply_update() {
-  local current="$1" file snapshot backup migrated=false
+  local current="$1" file folder source="${WEIR_DIR}" next="${UPDATE_DIR}/next" previous="${UPDATE_DIR}/previous"
   need_root update
   need_installed
   read_release "${SCRIPT_DIR}"
+  settle_update || exit 1
   has_room || die "there is not enough free disk space for the backup that an update makes first. Nothing was changed"
-  snapshot="$(mktemp -d "${WEIR_DIR}/.update-previous.XXXXXX")"
-  for file in "${MANAGED_FILES[@]}" .env; do
-    [[ -f "${WEIR_DIR}/${file}" ]] || continue
-    install -d -m 0700 "$(dirname "${snapshot}/${file}")"
-    cp -p "${WEIR_DIR}/${file}" "${snapshot}/${file}"
-  done
+  # Until there is a record, nothing has begun. The folder holds a copy of the secrets.
+  trap '[[ -f "${UPDATE_RECORD}" ]] || rm -rf "${UPDATE_DIR}"' EXIT
+  install -d -m 0700 "${UPDATE_DIR}" "${next}" "${next}/caddy" "${previous}" "${previous}/caddy"
 
-  put_files_back() {
-    local saved
-    for saved in "${MANAGED_FILES[@]}" .env; do
-      [[ ! -f "${snapshot}/${saved}" ]] || cp -p "${snapshot}/${saved}" "${WEIR_DIR}/${saved}"
+  # Up to v0.2.0 an update that was cut off left the new files in place and the right ones in
+  # .update-previous.*. Going back must never mean going back to those new files.
+  if [[ "$(env_value TAG)" != "${current}" ]]; then
+    for folder in "${WEIR_DIR}"/.update-previous.*; do
+      if [[ "$(env_value TAG "${folder}/.env")" == "${current}" ]]; then source="${folder}"; fi
     done
-  }
-  roll_back() {
-    warn "$1; going back to ${current}"
-    stop_apps || true
-    put_files_back
-    wait_for_postgres
-    if [[ "${migrated}" == true ]]; then
-      local work
-      work="$(mktemp -d "${WEIR_DIR}/backups/.restore.XXXXXX")"
-      open_backup "${backup}" "${work}"
-      load_database "${work}/database.dump" ||
-        die "could not put the data back by itself. It is safe in ${backup}. Run: sudo weirctl restore ${backup}"
-      drop_database weir_replaced
-      rm -rf "${work}"
-    fi
-    start_all || die "${current} did not start again. See: sudo weirctl doctor"
-    rm -rf "${snapshot}"
-    die "the update to ${NEW_VERSION} failed. Weir ${current} is running again with its data"
-  }
-
-  env_set IMAGE_PREFIX "${NEW_IMAGE_PREFIX}"
-  env_set TAG "${NEW_VERSION}"
-  install_files "${SCRIPT_DIR}"
-  ensure_secrets
-  step "Downloading Weir ${NEW_VERSION}"
-  if ! pull_quietly; then
-    put_files_back
-    rm -rf "${snapshot}"
-    die "could not download the images. Weir ${current} is still running; nothing was changed"
   fi
+  for file in "${MANAGED_FILES[@]}"; do
+    [[ -f "${SCRIPT_DIR}/${file}" ]] || die "the release bundle has no ${file}"
+    cp "${SCRIPT_DIR}/${file}" "${next}/${file}"
+    [[ ! -f "${source}/${file}" ]] || cp -p "${source}/${file}" "${previous}/${file}"
+  done
+  # The secrets are always the ones in use now.
+  cp -p "${WEIR_DIR}/.env" "${previous}/.env"
+  cp -p "${WEIR_DIR}/.env" "${next}/.env"
+  if [[ "${source}" != "${WEIR_DIR}" ]]; then
+    env_set IMAGE_PREFIX "$(env_value IMAGE_PREFIX "${source}/.env")" "${previous}/.env"
+    env_set TAG "${current}" "${previous}/.env"
+  fi
+  env_set IMAGE_PREFIX "${NEW_IMAGE_PREFIX}" "${next}/.env"
+  env_set TAG "${NEW_VERSION}" "${next}/.env"
+  ensure_secrets "${next}/.env"
+
+  step "Downloading Weir ${NEW_VERSION}"
+  pull_quietly compose_next ||
+    die "could not download the images. Weir ${current} is still running; nothing was changed"
   ok "images downloaded"
 
-  step "Backing up"
-  # Stopped first, so that going back to this backup loses nothing.
-  stop_apps
-  backup="${WEIR_DIR}/backups/$(backup_name "${current}-before-update")"
-  make_backup "${backup}" || roll_back "the backup failed: ${BACKUP_ERROR}"
-  ok "${backup}"
+  UPDATE_FROM="${current}"
+  UPDATE_TO="${NEW_VERSION}"
+  update_stage backup
+  run_update begin || exit 1
+}
 
-  step "Updating"
-  compose up -d --wait --wait-timeout "${WAIT_TIMEOUT_S}" postgres >/dev/null 2>&1 || roll_back "the database did not start"
-  migrated=true
-  run_migrations || roll_back "the database could not be updated"
-  if ! start_all; then
-    show_unhealthy
-    roll_back "${NEW_VERSION} did not start"
+# The record of an update, in UPDATE_RECORD. STAGE says what the next command does if this one is cut off:
+#   backup    the new files go in, the apps stop, a backup is made     go back; the data is unchanged
+#   migrate   the apps have no containers, so nothing else writes      complete it, or restore the backup
+#   start     people may be using the new version                      complete it; never restore
+#   restore   the backup replaces the data; no app containers          do that again
+#   back      the old files and data are there                         start the old version
+#   finish    the old version runs                                     put the old weirctl back
+UPDATE_FROM=""
+UPDATE_TO=""
+UPDATE_BACKUP=""
+UPDATE_STAGE=""
+update_stage() {
+  UPDATE_STAGE="$1"
+  printf 'FROM=%s\nTO=%s\nBACKUP=%s\nSTAGE=%s\n' "${UPDATE_FROM}" "${UPDATE_TO}" "${UPDATE_BACKUP}" "$1" |
+    write_atomic "${UPDATE_RECORD}" 0600
+  sync # on disk before the next step, also if the power fails
+}
+close_update() {
+  rm -f "${UPDATE_RECORD}"
+  rm -rf "${UPDATE_DIR}" "${WEIR_DIR}"/.update-previous.*
+}
+
+# Does the recorded update (begin), or settles one that was cut off (resume), in a session of its own: a
+# closed connection, Ctrl+C or the end of sudo stops only the messages here. It inherits the lock.
+run_update() {
+  local worker follower status=0
+  install -m 0600 /dev/null "${UPDATE_LOG}"
+  setsid bash "${SCRIPT_DIR}/weirctl" run-update "$1" </dev/null >"${UPDATE_LOG}" 2>&1 &
+  worker=$!
+  tail -n +1 -f --pid="${worker}" "${UPDATE_LOG}" 9>&- &
+  follower=$!
+  # shellcheck disable=SC2064 # the number of this tail
+  trap "kill ${follower} 2>/dev/null || true; leave_update" HUP INT TERM
+  wait "${worker}" || status=$?
+  wait "${follower}" || true
+  trap - HUP INT TERM
+  if ((status != 0)) && [[ -f "${UPDATE_RECORD}" ]]; then
+    warn "the update is not finished. To complete it or go back, run: sudo weirctl restart"
   fi
-  printf '%s\n' "${NEW_VERSION}" | write_atomic "${WEIR_DIR}/VERSION" 0644
-  rm -rf "${snapshot}"
-  remove_old_images "${NEW_VERSION}"
+  return "${status}"
+}
+# shellcheck disable=SC2317,SC2329 # the trap calls it
+leave_update() {
+  # The terminal can be gone already.
+  { say ""; say "The update goes on without this terminal. Follow it with: sudo tail -f ${UPDATE_LOG}"; } 2>/dev/null || true
+  exit 130
+}
+
+# The other side of run_update. Not for people.
+cmd_run_update() {
+  local mode="$1" may_be_in_use=false services
+  need_root update
+  UPDATE_FROM="$(env_value FROM "${UPDATE_RECORD}")"
+  UPDATE_TO="$(env_value TO "${UPDATE_RECORD}")"
+  UPDATE_BACKUP="$(env_value BACKUP "${UPDATE_RECORD}")"
+  UPDATE_STAGE="$(env_value STAGE "${UPDATE_RECORD}")"
+  remove_leftovers
+  if [[ "${mode}" == resume ]]; then
+    case "${UPDATE_STAGE}" in
+      migrate | start)
+        step "Completing the update from ${UPDATE_FROM} to ${UPDATE_TO}, which did not finish"
+        [[ "${UPDATE_STAGE}" != start ]] || may_be_in_use=true
+        wait_for_postgres
+        ;;
+      backup | restore | back | finish) go_back "the update to ${UPDATE_TO} did not finish" ;;
+      *) die "cannot read ${UPDATE_RECORD}, the record of an update that did not finish" ;;
+    esac
+  fi
+
+  if [[ "${UPDATE_STAGE}" == backup ]]; then
+    install_files "${UPDATE_DIR}/next"
+    write_atomic "${WEIR_DIR}/.env" 0600 <"${UPDATE_DIR}/next/.env"
+    step "Backing up"
+    # Stopped first, so that going back to this backup loses nothing.
+    stop_apps || go_back "${UPDATE_FROM} could not be stopped"
+    UPDATE_BACKUP="${WEIR_DIR}/backups/$(backup_name "${UPDATE_FROM}-before-update")"
+    make_backup "${UPDATE_BACKUP}" || go_back "the backup failed: ${BACKUP_ERROR}"
+    ok "${UPDATE_BACKUP}"
+
+    step "Updating"
+    compose up -d --wait --wait-timeout "${WAIT_TIMEOUT_S}" postgres >/dev/null 2>&1 || go_back "the database did not start"
+    # From here the backup must stay the newest data until the new version starts.
+    remove_apps || go_back "${UPDATE_FROM} could not be stopped"
+    update_stage migrate
+  fi
+
+  if [[ "${UPDATE_STAGE}" == migrate ]]; then
+    run_migrations || go_back "the database could not be updated"
+    update_stage start
+  fi
+
+  # Caddy, the only way in, comes last: if something else does not start, nobody has used the new version.
+  mapfile -t services < <(compose config --services 2>/dev/null | grep -vx -e caddy -e postgres)
+  if ! compose up -d --wait --wait-timeout "${WAIT_TIMEOUT_S}" "${services[@]}" >/dev/null 2>&1 || ! start_all; then
+    show_unhealthy
+    [[ "${may_be_in_use}" == true ]] || go_back "${UPDATE_TO} did not start"
+    die "Weir ${UPDATE_TO} did not start completely. It may have been in use since the update, so its data was left
+as it is. The data from before the update is in ${UPDATE_BACKUP}. See: sudo weirctl doctor"
+  fi
+  printf '%s\n' "${UPDATE_TO}" | write_atomic "${WEIR_DIR}/VERSION" 0644
+  remove_old_images "${UPDATE_TO}"
   enable_nightly
   publish_status
-  ok "Weir ${NEW_VERSION} is running"
+  close_update
+  ok "Weir ${UPDATE_TO} is running"
+}
+
+# Puts the old version back, with its data once the migrations have begun, and ends this process. Every
+# stage can be done again, so the next command goes on where this one was cut off.
+go_back() {
+  local work
+  warn "$1; going back to ${UPDATE_FROM}"
+  case "${UPDATE_STAGE}" in
+    backup) update_stage back ;;
+    migrate | start)
+      remove_apps || die "could not stop Weir ${UPDATE_TO}. The data from before the update is safe in ${UPDATE_BACKUP}"
+      update_stage restore
+      ;;
+  esac
+  [[ "${UPDATE_STAGE}" == finish ]] || put_files_back
+  if [[ "${UPDATE_STAGE}" == restore ]]; then
+    wait_for_postgres
+    [[ -f "${UPDATE_BACKUP}" ]] || die "could not put the data back: ${UPDATE_BACKUP} is missing"
+    work="$(mktemp -d "${WEIR_DIR}/backups/.restore.XXXXXX")"
+    open_backup "${UPDATE_BACKUP}" "${work}"
+    load_database "${work}/database.dump" ||
+      die "could not put the data back. It is safe in ${UPDATE_BACKUP}. Check the free disk space and: weirctl logs postgres"
+    update_stage back
+    drop_database weir_replaced || true
+    rm -rf "${work}"
+  fi
+  if [[ "${UPDATE_STAGE}" == back ]]; then
+    wait_for_postgres
+    start_all || die "${UPDATE_FROM} did not start again. See: sudo weirctl doctor"
+    update_stage finish
+  fi
+  # Last, because an older weirctl does not know the record.
+  put_file_back weirctl
+  close_update
+  [[ "${mode}" == resume ]] || die "the update to ${UPDATE_TO} failed. Weir ${UPDATE_FROM} is running again with its data"
+  ok "Weir ${UPDATE_FROM} is running again with its data"
+  exit 0
+}
+put_files_back() {
+  local file
+  for file in "${MANAGED_FILES[@]}"; do [[ "${file}" == weirctl ]] || put_file_back "${file}"; done
+  # If the new settings never went in, the ones in use can be newer than the saved ones.
+  [[ "$(env_value TAG)" == "${UPDATE_FROM}" ]] || put_file_back .env
+}
+put_file_back() {
+  [[ -f "${UPDATE_DIR}/previous/$1" ]] || return 0
+  cp -p "${UPDATE_DIR}/previous/$1" "${WEIR_DIR}/$1.previous"
+  mv -fT "${WEIR_DIR}/$1.previous" "${WEIR_DIR}/$1"
+}
+
+# Settles an update that was cut off. Only for a command that holds the lock.
+settle_update() {
+  local version
+  if [[ -f "${UPDATE_RECORD}" ]]; then
+    version="$(installed_version)"
+    # A record of other versions is from before somebody installed Weir again.
+    if [[ "${version}" == "$(env_value FROM "${UPDATE_RECORD}")" || "${version}" == "$(env_value TO "${UPDATE_RECORD}")" ]]; then
+      run_update resume || return 1
+    fi
+  fi
+  rm -rf "${UPDATE_DIR}"
+}
+
+# Settles it before the command $1 with its arguments, which then starts again: going back also puts back
+# the weirctl of the old version.
+settle_first() {
+  local stage
+  [[ "${EUID}" -eq 0 && -d "${UPDATE_DIR}" ]] || return 0
+  if [[ -f "${UPDATE_RECORD}" ]] && ! docker info >/dev/null 2>&1; then
+    [[ "$1" != doctor ]] || return 0
+    die "an update did not finish, and Docker is not running. Start it (systemctl start docker) and try again"
+  fi
+  try_lock || return 0 # the command waits for the lock, or says what is running
+  stage="$(env_value STAGE "${UPDATE_RECORD}")"
+  if settle_update; then
+    exec 9>&-
+    exec bash "${WEIR_DIR}/weirctl" "$@"
+  fi
+  case "$1" in
+    # Says what is wrong, which is what somebody needs now.
+    doctor) check_fail "an update did not finish, and it could not be completed or undone" ;;
+    # The new version and its data are in place, and other data may be what it needs to start.
+    restore) [[ "${stage}" == start ]] || exit 1 ;;
+    nightly-backup)
+      record LOCAL "an update did not finish"
+      ! storage_connected || record OFF_SERVER "an update did not finish"
+      exit 1
+      ;;
+    *) exit 1 ;;
+  esac
+  exec 9>&-
 }
 
 # Removes Weir's own images, except those of version $1 if given; never anyone else's.
@@ -1889,6 +2106,7 @@ cmd_doctor() {
     check_fail "Docker is not running. Start it: systemctl start docker"
     die "1 problem found"
   fi
+  if [[ -f "${UPDATE_RECORD}" ]] && ! flock -n "${LOCK_FILE}" true; then die "$(update_running)"; fi
   if (($(memory_mb) < MIN_MEMORY_MB)); then check_fail "only $(memory_mb) MB of memory; Weir needs an 8 GB server"; else ok "$(memory_mb) MB of memory"; fi
   disk="$(free_disk_gb "${WEIR_DIR}")"
   if ((disk < 2)); then check_fail "${disk} GB of free disk space"; elif ((disk < 5)); then warn "${disk} GB of free disk space"; else ok "${disk} GB of free disk space"; fi
@@ -1984,6 +2202,15 @@ cmd_uninstall() {
     [[ "${answer}" =~ ^[Yy]([Ee][Ss])?$ ]] || die "nothing was changed"
   fi
 
+  # An update that did not finish ends here. TAG tells the next install which version the data belongs to.
+  if [[ -f "${UPDATE_RECORD}" ]]; then
+    case "$(env_value STAGE "${UPDATE_RECORD}")" in
+      backup | back | finish) env_set TAG "$(env_value FROM "${UPDATE_RECORD}")" ;;
+      *) env_set TAG "$(env_value TO "${UPDATE_RECORD}")" ;;
+    esac
+    remove_leftovers
+  fi
+
   step "Removing Weir"
   if [[ "${delete}" == true ]]; then
     ! storage_connected || say "  the copies in $(storage_name) are left alone"
@@ -1993,6 +2220,8 @@ cmd_uninstall() {
   fi
   remove_old_images
   disable_nightly
+  close_update
+  rm -f "${UPDATE_LOG}"
   if [[ -L "${BIN_LINK}" && "$(readlink "${BIN_LINK}")" == "${WEIR_DIR}/weirctl" ]]; then rm -f "${BIN_LINK}"; fi
   if [[ "${delete}" == true ]]; then
     for file in data backups status storage kek caddy; do rm -rf "${WEIR_DIR:?}/${file}"; done
@@ -2049,11 +2278,15 @@ main() {
   local command="${1:-help}"
   (($# == 0)) || shift
   case "${command}" in
+    update | backup | nightly-backup | restore | doctor | restart) settle_first "${command}" "$@" ;;
+  esac
+  case "${command}" in
     install) cmd_install "$@" ;;
     status) cmd_status "$@" ;;
     logs) cmd_logs "$@" ;;
     update) cmd_update "$@" ;;
     apply-update) cmd_apply_update "$@" ;;
+    run-update) cmd_run_update "$@" ;;
     backup) cmd_backup "$@" ;;
     nightly-backup) cmd_nightly_backup ;;
     restore) cmd_restore "$@" ;;

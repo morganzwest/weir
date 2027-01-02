@@ -29,15 +29,23 @@ mkdir -p "${WORK}/stubs" "${WORK}/releases"
 cat >"${WORK}/stubs/docker" <<'STUB'
 #!/usr/bin/env bash
 # Real `compose config` and `compose version`; everything else is logged and simulated. The state of
-# the pretend stack is ${WEIR_DIR}.state: "up" when it runs.
+# the pretend stack is ${WEIR_DIR}.state: "up" when it runs. At a command that holds the text CUT_AT the
+# power fails for everything in the caller's process group; at HOLD_AT it waits for ${WORK}/go.
 args=" $* "
 case "${args}" in
   *" compose version "*) echo "${COMPOSE_VERSION:-2.40.0}"; exit ;;
   *" run "*" restic "*) ;; # restic has a `config` of its own
   *" compose "*" config "* | *" compose config "*) exec "${REAL_DOCKER}" "$@" ;;
 esac
-tag="$(sed -n 's/^TAG=//p' "${WEIR_DIR}/.env" 2>/dev/null | tail -n 1)"
+env_file="${WEIR_DIR}/.env"
+[[ "${args}" != *" --env-file "* ]] || { env_file="${args#* --env-file }"; env_file="${env_file%% *}"; }
+tag="$(sed -n 's/^TAG=//p' "${env_file}" 2>/dev/null | tail -n 1)"
 printf 'docker %s [TAG=%s]\n' "$*" "${tag}" >>"${CALLS}"
+[[ -z "${CUT_AT:-}" || "${args}" != *"${CUT_AT}"* ]] || kill -KILL 0
+if [[ -n "${HOLD_AT:-}" && "${args}" == *"${HOLD_AT}"* ]]; then
+  touch "${WORK}/held"
+  for ((i = 0; i < 300; i++)); do [[ ! -e "${WORK}/go" ]] || break; /bin/sleep 0.1; done
+fi
 state="${WEIR_DIR}.state"
 case "${args}" in
   *" info "*) ;;
@@ -46,7 +54,7 @@ case "${args}" in
   *" dist/cancel-unfinished.js "*) [[ "${FAIL_CANCEL:-}" != true ]] ;;
   *" up "*" postgres "*) mkdir -p "${WEIR_DIR}/data/postgres/pgdata" ;;
   *" up "*) [[ "${FAIL_UP:-}" != "${tag}" ]] && echo up >"${state}" ;;
-  *" down "* | *" stop "*) rm -f "${state}" ;;
+  *" down "* | *" stop "* | *" rm --stop --force caddy "*) rm -f "${state}" ;;
   *" run "*" restic "*) exec "${WORK}/stubs/fake-restic" "$@" ;;
   *" pg_dump "*) [[ -z "${DUMP_MB:-}" ]] || exec head -c "${DUMP_MB}M" /dev/zero
     [[ "${FAIL_DUMP:-}" != true ]] && echo "${DUMP:-dump of ${tag}}" ;;
@@ -618,7 +626,7 @@ FAIL_DUMP=true expect_error "an update that cannot back up says why" "the backup
 FAIL_MIGRATE=v1.1.0 expect_error "a failed update goes back" "is running again with its data" weirctl update --yes
 check "a failed update restores the data" called "alter database weir_incoming rename to weir"
 check "a failed update starts the old version" bash -c "tail -n 3 '${CALLS}' | grep -q 'up -d --remove-orphans.*TAG=v1.0.0'"
-check "a failed update puts the files back" test "$(fingerprint_host | grep -v backups | grep -v ' [0-9]*$')" = "$(grep -v ' [0-9]*$' <<<"${before}")"
+check "a failed update puts the files back" test "$(fingerprint_host | grep -v -e backups -e update.log | grep -v ' [0-9]*$')" = "$(grep -v ' [0-9]*$' <<<"${before}")"
 FAIL_UP=v1.1.0 expect_error "a new version that does not start goes back" "is running again with its data" weirctl update --yes
 : >"${CALLS}"
 rm "${WEIR_SYSTEMD_DIR}/on"
@@ -631,6 +639,107 @@ check "update keeps app.env" grep -qx '# mine' "${WEIR_DIR}/app.env"
 expect_error "update never goes to an older version" "is older than the installed" weirctl update --version v1.0.0 --yes
 expect_ok "the installer on an older release changes nothing" sh "${WORK}/releases/download/v1.0.0/install.sh" --yes --skip-checks
 check "the installed version stays" grep -qx v1.1.0 "${WEIR_DIR}/VERSION"
+
+# --- An update that is cut off --------------------------------------------------------------------
+
+# cut_off <text of a docker command> <weirctl arguments...>: the power fails at that command. In a process
+# group of its own, so that it does not take this script with it.
+cut_off() { CUT_AT="$1" setsid bash "${WEIR_DIR}/weirctl" "${@:2}" >"${WORK}/out.log" 2>&1; }
+runs_version() { [[ "$(cat "${WEIR_DIR}/VERSION") $(value TAG)" == "$1 $1" && -f "${WEIR_DIR}.state" ]]; }
+nothing_left() { not leftovers && [[ ! -e "${WEIR_DIR}/.update" && -z "$(compgen -G "${WEIR_DIR}/.update-previous.*")" ]]; }
+stage() { sed -n 's/^STAGE=//p' "${WEIR_DIR}/.update/record.env" 2>/dev/null; }
+
+release v1.2.0
+before="$(fingerprint_host | grep -v -e backups -e update.log)"
+check "the power fails during the download" not cut_off " pull " update --yes
+check "no file has changed then" test "$(fingerprint_host | grep -v -e backups -e update.log -e '\.update')" = "${before}"
+expect_ok "the next command works as always" weirctl restart
+check "and removes what was downloaded" nothing_left
+check "the old version runs" runs_version v1.1.0
+
+check "the power fails during the backup" not cut_off " pg_dump " update --yes
+check "it was written down" test "$(stage)" = backup
+check "the record and the saved settings are private" test "$(stat -c %a "${WEIR_DIR}/.update" "${WEIR_DIR}/.update/record.env" "${WEIR_DIR}/.update/previous/.env" | tr '\n' ' ')" = "700 600 600 "
+expect_error "status says that the update did not finish" "an update did not finish" weirctl status
+: >"${CALLS}"
+expect_ok "restart goes back" weirctl restart
+check "the old version runs again" runs_version v1.1.0
+check "the new version was never started" not called ' up .*TAG=v1.2.0'
+check "the data was left as it is" not called "alter database"
+check "nothing of the attempt is left" nothing_left
+
+: >"${CALLS}"
+check "the power fails during the migration" not cut_off " migrate " update --yes
+check "by then Docker cannot start the old version by itself" in_order 'rm --stop --force caddy web api engine' ' migrate '
+: >"${CALLS}"
+expect_ok "doctor completes the update" weirctl doctor
+check "the new version runs" runs_version v1.2.0
+check "the migrations ran before it started" in_order ' migrate ' ' up -d .* web'
+check "nothing of the attempt is left after completing it" nothing_left
+
+release v1.3.0
+check "the power fails during another migration" not cut_off " migrate " update --yes
+: >"${CALLS}"
+FAIL_MIGRATE=v1.3.0 expect_ok "an update that cannot be completed is undone" weirctl restart
+check "the version before it runs again" runs_version v1.2.0
+check "with the data of the backup" called "alter database weir_incoming rename to weir"
+
+check "the power fails while the new version starts" not cut_off " up -d --remove-orphans " update --yes
+check "the new version can have been in use" test "$(stage)" = start
+: >"${CALLS}"
+FAIL_UP=v1.3.0 expect_error "then its data is never replaced" "so its data was left" weirctl restart
+check "no data was replaced" not called "alter database"
+FAIL_UP=v1.3.0 expect_error "doctor still looks for problems" "could not be completed or undone" weirctl doctor
+expect_ok "a nightly backup completes the update first" weirctl nightly-backup
+check "the new version runs after all" runs_version v1.3.0
+
+release v1.4.0
+export FAIL_MIGRATE=v1.4.0
+check "the power fails while an update goes back" not cut_off " pg_restore -U postgres " update --yes
+check "the data was being put back" test "$(stage)" = restore
+unset FAIL_MIGRATE
+: >"${CALLS}"
+expect_ok "the next command goes on with that" weirctl restart
+check "it ends with the old version" runs_version v1.3.0
+check "and its data" called "alter database weir_incoming rename to weir"
+check "and nothing is left" nothing_left
+
+check "the power fails once more" not cut_off " pg_dump " update --yes
+FAIL_MIGRATE=v1.4.0 expect_error "a second update that fails goes back too" "Weir v1.3.0 is running again with its data" weirctl update --yes
+check "to the version that ran, not to half-installed files" runs_version v1.3.0
+
+# Up to v0.2.0 weirctl kept no record, only a copy of the files it had replaced.
+mkdir -p "${WEIR_DIR}/.update-previous.old/caddy"
+for file in .env docker-compose.yml docker-compose.local.yml caddy/Caddyfile caddy/Caddyfile.local caddy/common.caddy weirctl; do
+  cp -p "${WEIR_DIR}/${file}" "${WEIR_DIR}/.update-previous.old/${file}"
+done
+sed -i 's/^TAG=.*/TAG=v1.3.5/' "${WEIR_DIR}/.env"
+printf '# half installed\n' >>"${WEIR_DIR}/docker-compose.yml"
+FAIL_MIGRATE=v1.4.0 expect_error "an update after one that an older weirctl left half done" "Weir v1.3.0 is running again" weirctl update --yes
+check "goes back to the version before both" runs_version v1.3.0
+check "and its files" not grep -q 'half installed' "${WEIR_DIR}/docker-compose.yml"
+check "the copies of the older weirctl are removed" nothing_left
+
+# A closed connection: a hang-up for everything that the terminal started.
+rm -f "${WORK}/held" "${WORK}/go"
+HOLD_AT=" pg_dump " setsid bash "${WEIR_DIR}/weirctl" update --yes >"${WORK}/out.log" 2>&1 &
+terminal=$!
+for ((i = 0; i < 300; i++)); do [[ ! -e "${WORK}/held" ]] || break; /bin/sleep 0.1; done
+kill -HUP -- "-${terminal}"
+check "a closed connection ends the command" not wait "${terminal}"
+expect_error "but not the update, and a second command says so" "the update to v1.4.0 is still running" weirctl restart
+expect_error "doctor says so too" "the update to v1.4.0 is still running" weirctl doctor
+touch "${WORK}/go"
+flock "${WEIR_LOCK_FILE}" true
+check "the update finishes by itself" runs_version v1.4.0
+check "its messages can be read afterwards" grep -q "Weir v1.4.0 is running" "${WEIR_DIR}/update.log"
+check "and they are private" test "$(stat -c %a "${WEIR_DIR}/update.log")" = 600
+
+release v1.5.0
+check "the power fails before an uninstall" not cut_off " pg_dump " update --yes
+expect_ok "uninstalling then works" weirctl uninstall --yes
+check "no copy of the secrets is left" nothing_left
+check "the next install knows which version the data belongs to" test "$(value TAG)" = v1.4.0
 
 echo
 if ((failures > 0)); then
