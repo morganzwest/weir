@@ -9,6 +9,8 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import {
+  SANDBOX_FETCH_MAX_CALLS,
+  SANDBOX_FETCH_REQUEST_MAX_BYTES,
   SANDBOX_LOG_LEVELS,
   SANDBOX_LOG_MAX_ENTRIES,
   SANDBOX_LOG_MESSAGE_MAX_CHARS,
@@ -23,6 +25,7 @@ import {
 import ivm from 'isolated-vm';
 import { createFetchBridge, type FetchBridge } from './callback';
 import { compileStep, STEP_FILENAME } from './compile';
+import { shorten } from './shorten';
 
 export type ExecuteDeps = {
   /** Headers forwarded on capability callbacks, such as `traceparent`. */
@@ -35,14 +38,27 @@ export type ExecuteDeps = {
 /** Extra wall-clock time after the isolate's own timeout before the isolate is disposed. */
 const WALL_CLOCK_GRACE_MS = 250;
 
-// Runs inside the isolate once, before the step's code. `$0..$3` are the host callbacks and the
-// log message limit. Everything it defines is non-writable and non-configurable.
+// Runs inside the isolate once, before the step's code. `$0..$5` are the host callbacks and the
+// log message, request and call limits. What it adds is non-writable and non-configurable.
 const BOOTSTRAP = `
 'use strict';
 const hostLog = $0;
 const hostUuid = $1;
 const hostFetch = $2;
 const maxChars = $3;
+const maxRequest = $4;
+const maxCalls = $5;
+// Built-ins as they are before the step runs. The functions below use only these for limits, and
+// objects without a prototype, so a limit stays the same whatever the step does to the built-ins.
+const { apply, construct } = Reflect;
+const { ceil } = Math;
+const { slice } = String.prototype;
+const { stringify } = JSON;
+const { get: getCharge, set: setCharge } = WeakMap.prototype;
+const NativeTypeError = TypeError;
+// Like String(value), but refuses symbols as most built-ins do.
+const toText = (value) => \`\${value}\`;
+const cut = (text, max) => (text.length > max ? apply(slice, text, [0, max]) : text);
 const format = (value) => {
   if (typeof value === 'string') return value;
   if (value instanceof Error) return value.name + ': ' + value.message;
@@ -58,11 +74,11 @@ const format = (value) => {
 const logger = (level) => (...args) => {
   let message;
   try {
-    message = args.map(format).join(' ');
+    message = toText(args.map(format).join(' '));
   } catch {
     message = '[unprintable value]';
   }
-  hostLog(level, message.length > maxChars ? message.slice(0, maxChars) + '…' : message);
+  hostLog(level, message.length > maxChars ? cut(message, maxChars) + '…' : message);
 };
 const define = (name, value) =>
   Object.defineProperty(globalThis, name, {
@@ -80,16 +96,31 @@ define('console', {
   error: logger('error'),
 });
 define('crypto', { randomUUID: () => hostUuid() });
+const refuse = (message) => {
+  const error = new Error(message);
+  error.name = 'WeirFetchError';
+  return error;
+};
+let calls = 0;
 define('weir', {
   fetch: async (connectionId, request) => {
     let json;
     try {
-      json = JSON.stringify(request === undefined ? {} : request);
+      json = stringify(request === undefined ? {} : request);
     } catch {
       throw new TypeError('weir.fetch request must be JSON-serialisable.');
     }
+    // The engine refuses these too. Checked here so that they never reach the host.
+    if (json !== undefined && json.length > maxRequest) {
+      throw refuse('weir.fetch was refused: The request is larger than ' + maxRequest / 1048576 + ' MB.');
+    }
+    calls += 1;
+    if (calls > maxCalls) {
+      throw refuse('weir.fetch can be called at most ' + maxCalls + ' times per step.');
+    }
+    const id = typeof connectionId === 'string' ? cut(connectionId, maxChars) : undefined;
     const reply = JSON.parse(
-      await hostFetch.apply(undefined, [connectionId, json], {
+      await hostFetch.apply(undefined, [id, json], {
         arguments: { copy: true },
         result: { promise: true, copy: true },
       }),
@@ -103,20 +134,32 @@ define('weir', {
 // WebAssembly memory is allocated outside the V8 heap; code steps do not need it.
 delete globalThis.WebAssembly;
 
-// Every kind of buffer counts towards the memory limit. One made with maxByteLength counts at its
-// largest size: a fixed buffer of that size, its charge, is kept for as long as it exists. Only
-// built-ins captured here are used, and the proxy handler and options have no prototype, so the
-// count stays the same whatever the step does to the built-ins.
-const { apply, construct } = Reflect;
-const { ceil } = Math;
-const { get: getCharge, set: setCharge } = WeakMap.prototype;
+// Memory outside the V8 heap counts towards the memory limit through a charge: a fixed buffer of the
+// same size that is kept for as long as the object that uses the memory.
 const charges = new WeakMap();
-// V8 reserves whole pages for these buffers, so even the smallest counts as one 64 KB block.
-const blockBytes = 65536;
 const NativeArrayBuffer = ArrayBuffer;
-const countMemory = (name) => {
-  const counted = new Proxy(globalThis[name], {
-    __proto__: null,
+const reserve = (bytes) => ({ __proto__: null, bytes, memory: new NativeArrayBuffer(bytes) });
+const keep = (object, charge) => {
+  apply(setCharge, charges, [object, charge]);
+  return object;
+};
+const chargeOf = (object) => apply(getCharge, charges, [object]);
+const replaceConstructor = (holder, name, traps) => {
+  const counted = new Proxy(holder[name], { __proto__: null, ...traps });
+  Object.defineProperty(counted.prototype, 'constructor', { value: counted });
+  Object.defineProperty(holder, name, { value: counted });
+};
+const replaceMethod = (prototype, name, create) => {
+  const method = create(prototype[name]);
+  Object.defineProperty(method, 'name', { value: prototype[name].name });
+  Object.defineProperty(prototype, name, { value: method });
+};
+
+// A buffer made with maxByteLength counts at its largest size. V8 reserves whole pages for these
+// buffers, so even the smallest counts as one 64 KB block.
+const blockBytes = 65536;
+for (const name of ['ArrayBuffer', 'SharedArrayBuffer']) {
+  replaceConstructor(globalThis, name, {
     construct: (target, args, newTarget) => {
       const options = args[1];
       const isObject =
@@ -125,45 +168,133 @@ const countMemory = (name) => {
       if (max === undefined) return construct(target, [args[0]], newTarget);
       const length = +args[0];
       const maxByteLength = +max;
-      const charge = new NativeArrayBuffer((ceil(maxByteLength / blockBytes) || 1) * blockBytes);
-      const buffer = construct(target, [length, { __proto__: null, maxByteLength }], newTarget);
-      apply(setCharge, charges, [buffer, charge]);
-      return buffer;
+      const charge = reserve((ceil(maxByteLength / blockBytes) || 1) * blockBytes);
+      return keep(construct(target, [length, { __proto__: null, maxByteLength }], newTarget), charge);
     },
   });
-  Object.defineProperty(counted.prototype, 'constructor', { value: counted });
-  Object.defineProperty(globalThis, name, { value: counted });
-};
-countMemory('ArrayBuffer');
-countMemory('SharedArrayBuffer');
+}
 // transfer() moves the memory to a new buffer, so the charge moves with it.
-const { transfer: nativeTransfer } = NativeArrayBuffer.prototype;
-Object.defineProperty(NativeArrayBuffer.prototype, 'transfer', {
-  value: {
-    transfer(...args) {
-      const moved = apply(nativeTransfer, this, args);
-      const charge = apply(getCharge, charges, [this]);
-      if (charge !== undefined) apply(setCharge, charges, [moved, charge]);
-      return moved;
+replaceMethod(NativeArrayBuffer.prototype, 'transfer', (native) => ({
+  method(...args) {
+    const moved = apply(native, this, args);
+    const charge = chargeOf(this);
+    return charge === undefined ? moved : keep(moved, charge);
+  },
+}).method);
+
+// Intl objects keep their data outside the heap. Each counts at a little more than the largest size
+// measured for its kind. toLocaleString and localeCompare keep nothing, so they need no charge.
+const intlBytes = {
+  Collator: 16384,
+  // Formatting a range adds to the 30 KB a date format starts with.
+  DateTimeFormat: 98304,
+  DisplayNames: 16384,
+  DurationFormat: 16384,
+  ListFormat: 16384,
+  NumberFormat: 16384,
+  PluralRules: 16384,
+  RelativeTimeFormat: 16384,
+  Segmenter: 16384,
+};
+for (const name of Object.keys(intlBytes)) {
+  const bytes = intlBytes[name];
+  replaceConstructor(Intl, name, {
+    construct: (target, args, newTarget) => {
+      const charge = reserve(bytes);
+      return keep(construct(target, args, newTarget), charge);
     },
-  }.transfer,
+    // Some of these also work without new.
+    apply: (target, _self, args) => {
+      const charge = reserve(bytes);
+      return keep(apply(target, undefined, args), charge);
+    },
+  });
+}
+// A locale also keeps its tag.
+const { toString: localeToString } = Intl.Locale.prototype;
+const keepLocale = (locale) =>
+  keep(locale, reserve(4096 + 2 * apply(localeToString, locale, []).length));
+replaceConstructor(Intl, 'Locale', {
+  construct: (target, args, newTarget) => keepLocale(construct(target, args, newTarget)),
 });
+for (const name of ['maximize', 'minimize']) {
+  replaceMethod(Intl.Locale.prototype, name, (native) => ({
+    method() {
+      return keepLocale(apply(native, this, []));
+    },
+  }).method);
+}
+// Segments and their iterators each keep a copy of the text.
+replaceMethod(Intl.Segmenter.prototype, 'segment', (native) => ({
+  method(input) {
+    const text = toText(input);
+    const charge = reserve(4096 + 2 * text.length);
+    return keep(apply(native, this, [text]), charge);
+  },
+}).method);
+const segmentsPrototype = Object.getPrototypeOf(new Intl.Segmenter('en').segment(''));
+replaceMethod(segmentsPrototype, Symbol.iterator, (native) => ({
+  method() {
+    const source = chargeOf(this);
+    const charge = reserve(source === undefined ? 0 : source.bytes);
+    return keep(apply(native, this, []), charge);
+  },
+}).method);
+// Joining a list copies every item first, so the copies are charged while it runs.
+const iteratorSymbol = Symbol.iterator;
+for (const name of ['format', 'formatToParts']) {
+  replaceMethod(Intl.ListFormat.prototype, name, (native) => ({
+    method(list) {
+      const items = { __proto__: null };
+      let count = 0;
+      let bytes = 0;
+      if (list !== undefined) {
+        for (const item of list) {
+          if (typeof item !== 'string') throw new NativeTypeError('The list may hold only strings.');
+          items[count] = item;
+          count += 1;
+          bytes += 128 + 12 * item.length;
+        }
+      }
+      const charge = reserve(bytes);
+      let index = 0;
+      const next = () => {
+        const done = index >= count;
+        const value = done ? undefined : items[index];
+        index += 1;
+        return { __proto__: null, done, value };
+      };
+      const copy = { __proto__: null, [iteratorSymbol]: () => ({ __proto__: null, next }) };
+      const result = apply(native, this, [copy]);
+      // Keeps the charge until the work is done.
+      keep(copy, charge);
+      return result;
+    },
+  }).method);
+}
 `;
 
-// Runs the compiled step. `$0` is the input. Returns a tagged tuple so the host can tell the
+// Runs the compiled step. `$0` is the input. Returns a tagged object so the host can tell the
 // step's own errors apart from the isolate being stopped.
 const runner = (compiled: string) => `
 'use strict';
 const input = $0;
 const maxBytes = $1;
-// Taken before the step runs, so code that replaces JSON.stringify cannot change the result format.
+const maxChars = $2;
+// Taken before the step runs, so code that replaces these cannot change the result format or size.
 const stringify = JSON.stringify;
-const describe = (error) => {
+const text = String;
+const { apply } = Reflect;
+const { slice } = String.prototype;
+const cut = (value) => (value.length > maxChars ? apply(slice, value, [0, maxChars]) : value);
+// No prototype: the result is the same whatever the step does to the built-ins.
+const outcome = (tag, first, second) => ({ __proto__: null, tag, first, second });
+const failure = (tag, error) => {
   try {
-    if (error instanceof Error) return [String(error.name), String(error.message)];
-    return ['Error', typeof error === 'string' ? error : String(error)];
+    if (error instanceof Error) return outcome(tag, cut(text(error.name)), cut(text(error.message)));
+    return outcome(tag, 'Error', cut(text(error)));
   } catch {
-    return ['Error', 'The code threw a value that cannot be read.'];
+    return outcome(tag, 'Error', 'The code threw a value that cannot be read.');
   }
 };
 return (async () => {
@@ -173,19 +304,19 @@ return (async () => {
 ${compiled}
     }).call(undefined, module, module.exports);
   } catch (error) {
-    return ['throw', ...describe(error)];
+    return failure('throw', error);
   }
   const exported = module.exports;
   const main =
     exported !== null && typeof exported === 'object' && 'default' in exported
       ? exported.default
       : exported;
-  if (typeof main !== 'function') return ['invalid_source'];
+  if (typeof main !== 'function') return outcome('invalid_source');
   let value;
   try {
     value = await main(input);
   } catch (error) {
-    return ['throw', ...describe(error)];
+    return failure('throw', error);
   }
   let json;
   try {
@@ -197,12 +328,12 @@ ${compiled}
       return item;
     });
   } catch (error) {
-    return ['invalid_result', describe(error)[1]];
+    return failure('invalid_result', error);
   }
   if (json === undefined) json = 'null';
   // A UTF-16 code unit is at least one UTF-8 byte, so this bound is safe; the host checks bytes.
-  if (json.length > maxBytes) return ['too_large', String(json.length)];
-  return ['ok', json];
+  if (json.length > maxBytes) return outcome('too_large', json.length);
+  return outcome('ok', json);
 })();
 `;
 
@@ -230,7 +361,7 @@ class LogCollector {
     const known = SANDBOX_LOG_LEVELS.includes(level as SandboxLogLevel);
     this.entries.push({
       level: known ? (level as SandboxLogLevel) : 'info',
-      message: String(message).slice(0, SANDBOX_LOG_MESSAGE_MAX_CHARS + 1),
+      message: shorten(message, SANDBOX_LOG_MESSAGE_MAX_CHARS + 1),
       atMs: this.elapsed(),
     });
   };
@@ -278,8 +409,8 @@ const memoryLimit = (memoryMb: number): SandboxErrorBody => ({
 /** What V8 throws when the isolate's memory limit leaves no room for a buffer. */
 const BUFFER_REFUSED = 'Array buffer allocation failed';
 
-function interpret(tuple: unknown, memoryMb: number): RunOutcome {
-  const [tag, first, second] = Array.isArray(tuple) ? (tuple as unknown[]) : [];
+function interpret(result: unknown, memoryMb: number): RunOutcome {
+  const { tag, first, second } = (result ?? {}) as Record<string, unknown>;
   switch (tag) {
     case 'ok': {
       const json = String(first);
@@ -301,7 +432,7 @@ function interpret(tuple: unknown, memoryMb: number): RunOutcome {
         ok: false,
         error: {
           code: 'invalid_result',
-          message: `The return value must be JSON-serialisable: ${String(first).slice(0, 500)}.`,
+          message: `The return value must be JSON-serialisable: ${shorten(second, 500)}.`,
         },
       };
     case 'invalid_source':
@@ -321,8 +452,8 @@ function interpret(tuple: unknown, memoryMb: number): RunOutcome {
         ok: false,
         error: {
           code: 'runtime_error',
-          name: String(first).slice(0, 100),
-          message: String(second).slice(0, SANDBOX_LOG_MESSAGE_MAX_CHARS),
+          name: shorten(first, 100),
+          message: shorten(second, SANDBOX_LOG_MESSAGE_MAX_CHARS),
         },
       };
     default:
@@ -390,22 +521,28 @@ export async function executeStep(
         new ivm.Callback(() => randomUUID()),
         new ivm.Reference(settle(bridge)),
         SANDBOX_LOG_MESSAGE_MAX_CHARS,
+        SANDBOX_FETCH_REQUEST_MAX_BYTES,
+        SANDBOX_FETCH_MAX_CALLS,
       ],
       {
         timeout: Math.max(1, Math.ceil(deadline - performance.now())),
         filename: 'weir:bootstrap',
       },
     );
-    const tuple: unknown = await context.evalClosure(
+    const result: unknown = await context.evalClosure(
       runner(compiled.code),
-      [new ivm.ExternalCopy(request.input).copyInto(), SANDBOX_RESULT_MAX_BYTES],
+      [
+        new ivm.ExternalCopy(request.input).copyInto(),
+        SANDBOX_RESULT_MAX_BYTES,
+        SANDBOX_LOG_MESSAGE_MAX_CHARS,
+      ],
       {
         timeout: Math.max(1, Math.ceil(deadline - performance.now())),
         filename: STEP_FILENAME,
         result: { promise: true, copy: true },
       },
     );
-    return done(interpret(tuple, request.memoryMb));
+    return done(interpret(result, request.memoryMb));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/memory limit/i.test(message)) {

@@ -30,6 +30,7 @@ import {
   PROBLEM_CONTENT_TYPE,
   problemType,
   SANDBOX_FETCH_MAX_CALLS,
+  SANDBOX_FETCH_REQUEST_MAX_BYTES,
   SANDBOX_FETCH_RESPONSE_MAX_BYTES,
   type SandboxCallbackRequest,
   sandboxCallbackRequestSchema,
@@ -43,8 +44,6 @@ import type { Clock } from './types';
 
 /** Route the sandbox calls back on (the capability's `callbackUrl` ends with it). */
 export const CAPABILITY_CALLBACK_PATH = '/v1/capability/fetch';
-/** Largest callback body accepted (a `weir.fetch` request with its body). */
-const CAPABILITY_REQUEST_MAX_BYTES = 1024 * 1024;
 
 /** Copy returned to code as problem `detail` (shown in its error; no IDs beyond the connection). */
 export const CAPABILITY_COPY = {
@@ -53,7 +52,7 @@ export const CAPABILITY_COPY = {
     `Connection ${connectionId.slice(0, 100)} is not allowed for this step.`,
   attemptEnded: 'This step attempt is no longer running.',
   tooManyCalls: `weir.fetch can be called at most ${SANDBOX_FETCH_MAX_CALLS} times per step.`,
-  tooLarge: `The request is larger than ${CAPABILITY_REQUEST_MAX_BYTES / 1024 / 1024} MB.`,
+  tooLarge: `The request is larger than ${SANDBOX_FETCH_REQUEST_MAX_BYTES / 1024 / 1024} MB.`,
   invalid: 'The request does not match the capability callback protocol.',
   answerTooLarge: `The service's answer is larger than ${SANDBOX_FETCH_RESPONSE_MAX_BYTES / 1024 / 1024} MB.`,
   failed: 'The connection call failed. Try again later.',
@@ -222,7 +221,7 @@ async function handle(
     'weir.attempt': claims.attempt,
   });
 
-  if (Number(req.headers['content-length'] ?? 0) > CAPABILITY_REQUEST_MAX_BYTES) {
+  if (Number(req.headers['content-length'] ?? 0) > SANDBOX_FETCH_REQUEST_MAX_BYTES) {
     res.setHeader('connection', 'close');
     return sendProblem(res, PROBLEMS.tooLarge, CAPABILITY_COPY.tooLarge);
   }
@@ -231,7 +230,7 @@ async function handle(
   }
   let raw: unknown;
   try {
-    raw = JSON.parse((await readBody(req, CAPABILITY_REQUEST_MAX_BYTES)).toString('utf8'));
+    raw = JSON.parse((await readBody(req, SANDBOX_FETCH_REQUEST_MAX_BYTES)).toString('utf8'));
   } catch (error) {
     if (error instanceof BodyTooLarge) {
       res.setHeader('connection', 'close');
