@@ -31,7 +31,6 @@ import {
 } from '@weir/db';
 import { isModelProviderError } from '@weir/providers';
 import {
-  KNOWLEDGE_LIMITS,
   type KnowledgeDocumentError,
   type KnowledgeIngestJob,
   type KnowledgeMediaType,
@@ -39,9 +38,9 @@ import {
 } from '@weir/schemas';
 import { type Logger, span } from '@weir/telemetry';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { chunkText, type TextChunk } from './chunk';
 import { type EmbedAllResult, type Embedder, EmbeddingShapeError, embedAll } from './embed';
-import { ExtractionError, extractDocumentText } from './extract';
+import { ExtractionError } from './extract';
+import type { DocumentChunks, DocumentReader } from './read';
 
 /** The system actor of indexing (agents-pages §6 "Indexer"). */
 export const INDEXER_ACTOR = { kind: 'system', id: 'indexer', label: 'Indexer' } as const;
@@ -63,6 +62,8 @@ export interface SourceSettled {
 }
 
 export interface IngestDeps {
+  /** Extracts and chunks a document, within limits in the engine (`createDocumentReader`). */
+  readDocument: DocumentReader;
   /**
    * The organisation's embedding model, ready to call, or null when no provider with embeddings
    * is usable (D-121). May throw a retryable error (for example the vault is unreachable).
@@ -337,16 +338,12 @@ export async function ingestDocument(
       });
       if (!loaded) return { kind: 'stale' };
 
-      let chunks: TextChunk[];
-      let textChars: number;
+      let read: DocumentChunks;
       try {
-        const text = await extractDocumentText(loaded.content, loaded.mediaType);
-        textChars = text.length;
-        chunks = chunkText(text, { title: loaded.title });
-        if (chunks.length === 0) throw new ExtractionError('empty');
-        if (chunks.length > KNOWLEDGE_LIMITS.maxChunksPerDocument) {
-          throw new ExtractionError('too_long');
-        }
+        read = await deps.readDocument(
+          { title: loaded.title, mediaType: loaded.mediaType, content: loaded.content },
+          attempt.signal,
+        );
       } catch (error) {
         if (!(error instanceof ExtractionError)) {
           // A parser crash: retried, and the last attempt fails the document as unreadable so
@@ -370,6 +367,7 @@ export async function ingestDocument(
         );
         return settleFailed(tenant, job, workspaceId, error.code, deps, loaded.checksum);
       }
+      const { chunks, textChars } = read;
       s.setAttribute('weir.knowledge.chunks', chunks.length);
       await withTenant(tenant, (tx) => writeProgress(tx, job, workspaceId, 20));
 

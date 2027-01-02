@@ -7,6 +7,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./read": "./src/read.ts",
     "./retrieve": "./src/retrieve.ts",
     "./local": "./src/local.ts"
   },
@@ -19,7 +20,7 @@
     "@weir/config": "workspace:*",
     "@weir/testing": "workspace:*",
     "@types/node": "catalog:",
-    "jszip": "^3.10.2",
+    "tsx": "^4.23.16",
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
@@ -30,6 +31,7 @@
     "@weir/telemetry": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "htmlparser2": "^12.0.0",
+    "jszip": "^3.10.2",
     "mammoth": "^1.13.1",
     "unpdf": "^2.2.3"
   }

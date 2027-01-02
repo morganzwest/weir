@@ -35,6 +35,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adapterEmbedder, type Embedder } from './embed';
 import { ingestDocument } from './ingest';
+import { readDocument } from './read';
 import { type QueryEmbedder, retrieve } from './retrieve';
 
 const FIXTURES = join(import.meta.dirname, '..', 'fixtures', 'nqg');
@@ -135,7 +136,7 @@ async function indexedSource(
   for (const job of jobs) {
     const outcome = await ingestDocument(
       job,
-      { embedderFor: async () => embedder, now: () => NOW },
+      { readDocument, embedderFor: async () => embedder, now: () => NOW },
       { lastAttempt: false, signal: new AbortController().signal },
     );
     expect(outcome.kind).toBe('indexed');

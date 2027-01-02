@@ -55,7 +55,7 @@ const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' });
 
 const SOURCE_STATUSES = `'indexing', 'indexed', 'failed', 'connected'`;
 const DOCUMENT_STATUSES = `'queued', 'indexing', 'indexed', 'failed'`;
-const DOCUMENT_ERRORS = `'unreadable', 'empty', 'too_long', 'no_embedding_provider', 'embedding_failed', 'embedding_key_refused', 'embedding_over_limit', 'no_access', 'too_large'`;
+const DOCUMENT_ERRORS = `'unreadable', 'empty', 'too_long', 'too_complex', 'no_embedding_provider', 'embedding_failed', 'embedding_key_refused', 'embedding_over_limit', 'no_access', 'too_large'`;
 const MEDIA_TYPES = `'text/plain', 'text/markdown', 'text/html', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'`;
 const EMBEDDING_MODEL = `'^(local|openai|azure|google|mistral)/[A-Za-z0-9._:-]{1,100}$'`;
 

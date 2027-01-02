@@ -2,6 +2,7 @@
 // capability callback server the sandbox calls for weir.fetch (SPEC §7.5, D-108), and a
 // graceful shutdown on SIGTERM / SIGINT (finish active jobs, then exit).
 
+import { extname } from 'node:path';
 import { closeDatabase } from '@weir/core';
 import {
   agentTurnWorkerFromEnv,
@@ -25,6 +26,7 @@ import {
   systemClock,
   systemRandom,
 } from '@weir/engine';
+import { createDocumentReader } from '@weir/knowledge';
 import { initTelemetry } from '@weir/telemetry';
 import { PgBoss } from 'pg-boss';
 import { registerAlertsWorker } from './alerts-worker';
@@ -105,6 +107,12 @@ const callbacks = createCapabilityServer({
   logger,
 });
 
+// Documents are read in a process of their own (ADR 0011): read-document.js beside the bundle, or
+// the source file in development.
+const readDocument = createDocumentReader({
+  entry: new URL(`./read-document${extname(import.meta.url)}`, import.meta.url),
+});
+
 const engine = createEngine({
   boss,
   logger,
@@ -116,7 +124,10 @@ const engine = createEngine({
       { advanceConcurrency: config.runConcurrency },
     );
     // knowledge.ingest (D-121): its queue was created with the run queues above.
-    await registerKnowledgeWorker(boss, knowledgeWorkerFromEnv(process.env, systemClock, logger));
+    await registerKnowledgeWorker(boss, {
+      ...knowledgeWorkerFromEnv(process.env, systemClock, logger),
+      readDocument,
+    });
     // agent.turn (T3.8, D-123): conversation turns of subscribed agents.
     await registerAgentTurnWorker(boss, agentTurnWorkerFromEnv(process.env, systemClock, logger));
     // agent.test_run (D-290): agent test runs, with the agent.turn worker's dependencies.

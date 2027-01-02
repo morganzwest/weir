@@ -16,7 +16,7 @@ import {
   runMigrations,
   withTenant,
 } from '@weir/db';
-import { adapterEmbedder, ingestDocument } from '@weir/knowledge';
+import { adapterEmbedder, ingestDocument, readDocument } from '@weir/knowledge';
 import { fakeModelAdapter } from '@weir/providers';
 import { createFakeClock, startPostgres, type TestPostgres } from '@weir/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -93,7 +93,7 @@ async function indexedCheckIn(t: Tenant): Promise<KnowledgeSourceId> {
   });
   const outcome = await ingestDocument(
     { sourceId, documentId, generation: 1 },
-    { embedderFor: async () => embedder, now: () => clock.now().toISOString() },
+    { readDocument, embedderFor: async () => embedder, now: () => clock.now().toISOString() },
     { lastAttempt: false, signal: new AbortController().signal },
   );
   expect(outcome.kind).toBe('indexed');

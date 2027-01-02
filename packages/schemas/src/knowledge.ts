@@ -209,6 +209,8 @@ export const KNOWLEDGE_DOCUMENT_ERRORS = [
   'unreadable',
   'empty',
   'too_long',
+  // ADR 0011: reading it went over the time or memory limit.
+  'too_complex',
   'no_embedding_provider',
   'embedding_failed',
   'embedding_key_refused',
@@ -280,6 +282,8 @@ export const KNOWLEDGE_COPY = {
     unreadable: 'This file could not be read.',
     empty: 'No text was found in this file.',
     too_long: 'This file has more text than one document can hold. Split it into smaller files.',
+    too_complex:
+      'This file takes too much time or memory to read. Split it into smaller files, or save it again in a simpler format.',
     no_embedding_provider: 'No model provider with embeddings is connected.',
     embedding_failed: 'The embedding provider did not answer. Re-index to try again.',
     embedding_key_refused:

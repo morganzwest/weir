@@ -16,6 +16,7 @@ import {
 import {
   adapterEmbedder,
   builtInEmbeddingsUrl,
+  type DocumentReader,
   type Embedder,
   type IngestDeps,
   ingestDocument,
@@ -50,6 +51,8 @@ import type { WorkerBoss } from './workers';
 const ACTOR = { kind: 'system', id: 'indexer', label: 'Indexer' } as const;
 
 export interface KnowledgeWorkerDeps {
+  /** Reads a document outside this process, within its limits (ADR 0011). */
+  readDocument: DocumentReader;
   keys: ProviderKeyResolver;
   /** `modelAdapterFactoryFromEnv(process.env)`: live adapters, or fakes outside production. */
   adapters: ModelAdapterFactory;
@@ -66,12 +69,12 @@ export interface KnowledgeWorkerDeps {
 }
 
 export interface KnowledgeWorkerOptions {
-  /** Documents one process ingests at once. Default 2 (PDF parsing is CPU-bound). */
+  /** Documents one process ingests at once. Default 2; they are read one at a time (ADR 0011). */
   concurrency?: number;
 }
 
 /**
- * The worker's dependencies from the environment: provider keys opened with the engine's vault,
+ * The worker's dependencies from the environment, except the document reader: provider keys opened with the engine's vault,
  * live adapters (or the fakes with WEIR_MODEL_PROVIDERS=fake, never in production) and the
  * cached price list (D-118).
  */
@@ -79,7 +82,7 @@ export function knowledgeWorkerFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   clock: Clock,
   logger?: Logger,
-): KnowledgeWorkerDeps {
+): Omit<KnowledgeWorkerDeps, 'readDocument'> {
   const prices = cachedPriceBook(listPricedModels);
   return {
     keys: storedProviderKeys(engineVaultFromEnv(env)),
@@ -197,6 +200,7 @@ export async function registerKnowledgeWorker(
 ): Promise<void> {
   const embedderFor = knowledgeEmbedders(deps);
   const ingestDeps: IngestDeps = {
+    readDocument: deps.readDocument,
     embedderFor,
     onSettled: recordKnowledgeSettled,
     now: () => deps.clock.now().toISOString(),
