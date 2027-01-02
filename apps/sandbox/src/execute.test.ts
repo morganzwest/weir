@@ -190,6 +190,151 @@ describe('executeStep: limits and isolation (SEC-05)', () => {
     });
   });
 
+  // Each step keeps 16 buffers of 8 MB.
+  it.each([
+    ['ArrayBuffer', 'new ArrayBuffer(8 * MB)'],
+    ['SharedArrayBuffer', 'new SharedArrayBuffer(8 * MB)'],
+    ['typed array', 'new Float64Array(MB)'],
+    ['slice', 'new ArrayBuffer(8 * MB).slice(0)'],
+    ['transfer to a larger size', 'new ArrayBuffer(8).transfer(8 * MB)'],
+    ['resizable ArrayBuffer', 'new ArrayBuffer(8 * MB, { maxByteLength: 8 * MB })'],
+    ['resized ArrayBuffer', 'resized(new ArrayBuffer(8, { maxByteLength: 8 * MB }))'],
+    ['growable SharedArrayBuffer', 'grown(new SharedArrayBuffer(8, { maxByteLength: 8 * MB }))'],
+    ['transferred resizable', 'new ArrayBuffer(8 * MB, { maxByteLength: 8 * MB }).transfer()'],
+    [
+      'fixed copy of a resizable',
+      'new ArrayBuffer(8 * MB, { maxByteLength: 8 * MB }).transferToFixedLength()',
+    ],
+    ['subclass', 'new Sub(8 * MB, { maxByteLength: 8 * MB })'],
+    [
+      'constructor of an existing buffer',
+      'new (new Uint8Array(8).buffer.constructor)(8 * MB, { maxByteLength: 8 * MB })',
+    ],
+  ])('counts buffers towards the memory limit: %s', async (_kind, create) => {
+    const result = await run(
+      `
+        const MB = 1024 * 1024;
+        class Sub extends ArrayBuffer {}
+        const resized = (buffer: any) => { buffer.resize(8 * MB); return buffer; };
+        const grown = (buffer: any) => { buffer.grow(8 * MB); return buffer; };
+        export default () => {
+          const kept: unknown[] = [];
+          for (let i = 0; i < 16; i++) kept.push(${create});
+          return kept.length;
+        };
+      `,
+      { memoryMb: 32 },
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: 'memory_limit',
+        message: 'The code used more than 32 MB of memory and was stopped.',
+      },
+    });
+  });
+
+  it('counts small resizable buffers in blocks of 64 KB', async () => {
+    const result = await run(
+      `export default () => {
+        const kept: unknown[] = [];
+        for (let i = 0; i < 1000; i++) kept.push(new ArrayBuffer(1, { maxByteLength: 1 }));
+        return kept.length;
+      };`,
+      { memoryMb: 32 },
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: 'memory_limit' } });
+  });
+
+  it('counts buffers the same after the step changes built-ins', async () => {
+    const result = await run(
+      `export default () => {
+        let calls = 0;
+        const replaced = () => { calls += 1; };
+        const names = ['get', 'apply', 'construct', 'has'];
+        for (const name of names) (Object.prototype as any)[name] = replaced;
+        WeakMap.prototype.get = WeakMap.prototype.set = replaced as any;
+        Reflect.apply = Reflect.construct = Math.ceil = replaced as any;
+        const kept: unknown[] = [];
+        let refused = '';
+        try {
+          for (let i = 0; i < 16; i++) {
+            kept.push(new ArrayBuffer(8, { maxByteLength: 8 * 1024 * 1024 }).transfer());
+          }
+        } catch (error: any) {
+          refused = error.name;
+        }
+        for (const name of names) delete (Object.prototype as any)[name];
+        return { calls, refused, fits: kept.length <= 4 };
+      };`,
+      { memoryMb: 32 },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { calls: 0, refused: 'RangeError', fits: true },
+    });
+  });
+
+  it('frees the memory of buffers the step no longer uses', async () => {
+    const result = await run(
+      `export default () => {
+        for (let i = 0; i < 20; i++) {
+          new ArrayBuffer(8, { maxByteLength: 8 * 1024 * 1024 }).resize(8 * 1024 * 1024);
+        }
+        return 'done';
+      };`,
+      { memoryMb: 32 },
+    );
+    expect(result).toMatchObject({ ok: true, value: 'done' });
+  });
+
+  it('keeps the standard behaviour of buffers', async () => {
+    const result = await run(`
+      export default () => {
+        const resizable = new ArrayBuffer(8, { maxByteLength: 64 });
+        resizable.resize(32);
+        new Uint8Array(resizable)[31] = 7;
+        const moved = resizable.transfer();
+        const growable = new SharedArrayBuffer(4, { maxByteLength: 8 });
+        growable.grow(8);
+        class Sub extends ArrayBuffer { kind() { return 'sub'; } }
+        const errorOf = (make: () => unknown) => {
+          try { make(); return 'none'; } catch (error: any) { return error.name; }
+        };
+        return {
+          moved: [moved.resizable, moved.byteLength, moved.maxByteLength, new Uint8Array(moved)[31]],
+          detached: resizable.detached,
+          growable: [growable.growable, growable.byteLength],
+          fixed: [new ArrayBuffer(5).resizable, new ArrayBuffer(5, {}).byteLength],
+          identity: [
+            moved instanceof ArrayBuffer,
+            moved.constructor === ArrayBuffer,
+            new Uint8Array(2).buffer.constructor === ArrayBuffer,
+            growable instanceof SharedArrayBuffer,
+            ArrayBuffer.name,
+          ],
+          sub: new Sub(4).kind(),
+          errors: [
+            errorOf(() => (ArrayBuffer as any)(8)),
+            errorOf(() => new ArrayBuffer(8, { maxByteLength: 4 })),
+          ],
+        };
+      };
+    `);
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        moved: [true, 32, 64, 7],
+        detached: true,
+        growable: [true, 8],
+        fixed: [false, 5],
+        identity: [true, true, true, true, 'ArrayBuffer'],
+        sub: 'sub',
+        errors: ['TypeError', 'RangeError'],
+      },
+    });
+  });
+
   it('has no require, process, network, timers or WebAssembly', async () => {
     const result = await run(`
       export default () => ({
